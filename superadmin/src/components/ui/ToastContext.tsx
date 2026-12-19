@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
-import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
 
-type ToastVariant = 'success' | 'error' | 'info';
+type ToastVariant = 'success' | 'error' | 'warning' | 'info';
 
 interface ToastItem {
   id: number;
@@ -38,16 +38,19 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           <div
             key={t.id}
             role={t.variant === 'error' ? 'alert' : 'status'}
-            className={`pointer-events-auto flex items-start gap-3 rounded-xl px-4 py-3 shadow-lg border text-sm font-medium ${
+            className={`pointer-events-auto animate-ui-slide-up flex items-start gap-3 rounded-xl px-4 py-3 shadow-lg border text-sm font-medium ${
               t.variant === 'success'
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                 : t.variant === 'error'
                 ? 'bg-red-50 border-red-200 text-red-900'
+                : t.variant === 'warning'
+                ? 'bg-amber-50 border-amber-200 text-amber-950'
                 : 'bg-slate-900 border-slate-800 text-white'
             }`}
           >
             {t.variant === 'success' && <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />}
             {t.variant === 'error' && <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />}
+            {t.variant === 'warning' && <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />}
             {t.variant === 'info' && <Info className="w-5 h-5 text-orange-400 shrink-0 mt-0.5" />}
             <span className="flex-1">{t.message}</span>
             <button

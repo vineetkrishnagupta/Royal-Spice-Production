@@ -83,7 +83,7 @@ export interface SessionData {
     onboardingStep: number;
     address?: string | null;
     theme?: {
-      mode: 'light' | 'dark';
+      mode: 'light' | 'dark' | 'system';
       accent: string;
       sidebar: 'dark' | 'light' | 'brand';
     };

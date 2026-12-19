@@ -9,9 +9,14 @@ import {
   ChevronDown,
   LogOut,
   Menu,
-  X
+  X,
+  Search,
+  Sun,
+  Moon,
+  Monitor
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { CommandPalette } from './CommandPalette';
 import { ErrorBoundary } from './ErrorBoundary';
 import { NetworkStatusBanner } from './NetworkStatusBanner';
 import { api } from '../../services/api';
@@ -41,16 +46,29 @@ function getInitials(name?: string | null, fallback?: string | null) {
 }
 
 export function SuperAdminLayout({ title, children }: { title: string; children: React.ReactNode }) {
-  const { session, publicConfig, logout } = useAuth();
+  const { session, publicConfig, themeMode, setThemeMode, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setAccountOpen(false);
+    setCommandOpen(false);
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, []);
 
   useEffect(() => {
     if (!accountOpen) return;
@@ -84,8 +102,19 @@ export function SuperAdminLayout({ title, children }: { title: string; children:
 
   const initials = getInitials(session?.fullName, session?.username);
 
+  const nextThemeMode =
+    themeMode === 'light' ? 'dark' : themeMode === 'dark' ? 'system' : 'light';
+  const themeLabel =
+    themeMode === 'dark' ? 'Dark Mode' : themeMode === 'system' ? 'System Auto' : 'Light Mode';
+
   return (
     <div className="min-h-screen lg:h-[100dvh] lg:overflow-hidden flex bg-slate-50 text-slate-900">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:px-3.5 focus:py-2 focus:rounded-xl focus:bg-slate-900 focus:text-white focus:text-xs focus:font-bold focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       {sidebarOpen && (
         <div className="fixed inset-0 z-30 bg-slate-900/50 lg:hidden" onClick={() => setSidebarOpen(false)} />
       )}
@@ -137,8 +166,38 @@ export function SuperAdminLayout({ title, children }: { title: string; children:
             </button>
             <h1 className="text-base sm:text-xl font-bold text-slate-900 truncate">{title}</h1>
           </div>
-          <div className="flex items-center gap-2.5 shrink-0">
-            <span className="hidden md:inline-flex text-xs font-semibold px-3 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              aria-label="Open quick command palette (Ctrl+K or Cmd+K)"
+              title="Quick Jump & Search (⌘K)"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100 hover:text-slate-900 text-xs font-medium transition active:scale-[0.98]"
+            >
+              <Search className="w-3.5 h-3.5 text-slate-400" />
+              <span className="hidden md:inline">Quick Jump</span>
+              <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono text-slate-500">
+                ⌘K
+              </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setThemeMode(nextThemeMode)}
+              aria-label={`Theme: ${themeLabel}. Click to switch`}
+              title={`Theme: ${themeLabel}`}
+              className="w-9 h-9 inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition active:scale-[0.96]"
+            >
+              {themeMode === 'dark' ? (
+                <Moon className="w-4 h-4 text-indigo-500" />
+              ) : themeMode === 'system' ? (
+                <Monitor className="w-4 h-4 text-orange-600" />
+              ) : (
+                <Sun className="w-4 h-4 text-amber-500" />
+              )}
+            </button>
+
+            <span className="hidden lg:inline-flex text-xs font-semibold px-3 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
               Super Admin Server
             </span>
 
@@ -171,7 +230,7 @@ export function SuperAdminLayout({ title, children }: { title: string; children:
               {accountOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2 w-60 rounded-2xl bg-white border border-slate-200 shadow-xl py-2 z-50"
+                  className="animate-ui-pop absolute right-0 mt-2 w-60 rounded-2xl bg-white border border-slate-200 shadow-xl py-2 z-50"
                 >
                   <div className="px-4 py-2.5 border-b border-slate-100">
                     <div className="text-sm font-bold text-slate-900 truncate">
@@ -226,11 +285,16 @@ export function SuperAdminLayout({ title, children }: { title: string; children:
         <NetworkStatusBanner />
 
         <div className="flex-1 min-w-0 lg:overflow-y-auto">
-          <main className="p-3 sm:p-6 max-w-7xl w-full mx-auto">
-            <ErrorBoundary homePath="/">{children}</ErrorBoundary>
+          <main id="main-content" tabIndex={-1} className="p-3 sm:p-6 max-w-7xl w-full mx-auto focus:outline-none">
+            <ErrorBoundary homePath="/">
+              <div key={location.pathname} className="animate-ui-page">
+                {children}
+              </div>
+            </ErrorBoundary>
           </main>
         </div>
       </div>
+      <CommandPalette isOpen={commandOpen} onClose={() => setCommandOpen(false)} />
     </div>
   );
 }

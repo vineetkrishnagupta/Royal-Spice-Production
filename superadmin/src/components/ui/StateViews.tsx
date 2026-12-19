@@ -2,7 +2,7 @@ import React from 'react';
 import { Inbox, Loader2 } from 'lucide-react';
 
 export function Skeleton({ className = '' }: { className?: string }) {
-  return <div aria-hidden="true" className={`animate-pulse rounded-lg bg-slate-200/80 ${className}`} />;
+  return <div aria-hidden="true" className={`ui-shimmer rounded-lg ${className}`} />;
 }
 
 export function TableSkeleton({ columns = 5, rows = 6 }: { columns?: number; rows?: number }) {

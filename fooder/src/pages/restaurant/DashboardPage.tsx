@@ -10,6 +10,8 @@ import {
   Percent,
   RefreshCw,
   ShoppingBag,
+  Sparkles,
+  Copy,
   Users,
   UtensilsCrossed,
   Wallet
@@ -348,6 +350,79 @@ export function DashboardPage() {
                 </div>
               </div>
             </div>
+
+            {/* Live Operational Insights & One-Click Shift Digest */}
+            {(() => {
+              const payments = data.paymentSummary || [];
+              const topPayment = payments[0];
+              const cancelRate =
+                summary.ordersCount > 0
+                  ? Math.round((Number(summary.cancelledOrders || 0) / Number(summary.ordersCount)) * 100)
+                  : 0;
+              const openDueAmt = Number(live?.openOrders?.dueAmount || 0);
+              const copyDigest = async () => {
+                const lines = [
+                  `Shift Summary (${data.range.from} to ${data.range.to})`,
+                  `Gross Sales: ${formatInr(summary.grossSales)} | Net: ${formatInr(summary.netSales)}`,
+                  `Collected: ${formatInr(summary.paidTotal)} (${collectionPct}%) | Orders: ${summary.ordersCount}`,
+                  `GST Total: ${formatInr(totalTax)} (CGST ${formatInr(cgst)} + SGST ${formatInr(sgst)} + IGST ${formatInr(igst)})`,
+                  `Open Due Balance: ${formatInr(openDueAmt)} | Cancelled: ${summary.cancelledOrders} (${cancelRate}%)`
+                ];
+                if (topPayment) {
+                  lines.push(`Top Payment Mode: ${String(topPayment.payment_method).toUpperCase()} (${formatInr(topPayment.total)})`);
+                }
+                try {
+                  await navigator.clipboard.writeText(lines.join('\n'));
+                  showToast('Shift summary copied to clipboard', 'success');
+                } catch {
+                  showToast('Clipboard permission unavailable in browser', 'warning');
+                }
+              };
+
+              return (
+                <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600 min-w-0">
+                    <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
+                      <Sparkles className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                      Live Pulse:
+                    </span>
+                    <span>
+                      Collection <strong className="text-emerald-700 tabular-nums">{collectionPct}%</strong>
+                    </span>
+                    {topPayment && (
+                      <span>
+                        Top channel{' '}
+                        <strong className="text-slate-900 uppercase">
+                          {topPayment.payment_method}
+                        </strong>{' '}
+                        ({formatInr(topPayment.total)})
+                      </span>
+                    )}
+                    {openDueAmt > 0 && (
+                      <Link
+                        to={hasPermission('pos:view') ? '/app/pos' : '/app/orders'}
+                        className="text-rose-700 font-semibold hover:underline"
+                      >
+                        {formatInr(openDueAmt)} pending collection →
+                      </Link>
+                    )}
+                    {cancelRate > 5 && (
+                      <span className="text-amber-700 font-semibold">
+                        Cancellation rate {cancelRate}%
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={copyDigest}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition active:scale-[0.98] shrink-0"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy Shift Digest</span>
+                  </button>
+                </div>
+              );
+            })()}
 
             {/* Row 1 Charts: Hourly / Daily Sales Trend + Order Channel Donut */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

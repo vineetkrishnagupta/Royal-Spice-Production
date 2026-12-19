@@ -1,4 +1,4 @@
-export type ThemeMode = 'light' | 'dark';
+export type ThemeMode = 'light' | 'dark' | 'system';
 export type ThemeSidebarStyle = 'dark' | 'light' | 'brand';
 export type ThemeAccentKey =
   | 'orange'
@@ -181,8 +181,17 @@ export const ACCENT_PRESETS: AccentPreset[] = [
   }
 ];
 
+export function resolveEffectiveThemeMode(mode: ThemeMode): 'light' | 'dark' {
+  if (mode === 'dark' || mode === 'light') return mode;
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'light';
+}
+
 export function normalizeTheme(partial?: Partial<UiThemeConfig> | null): UiThemeConfig {
-  const mode: ThemeMode = partial?.mode === 'dark' ? 'dark' : 'light';
+  const mode: ThemeMode =
+    partial?.mode === 'dark' || partial?.mode === 'system' ? partial.mode : 'light';
   const sidebar: ThemeSidebarStyle =
     partial?.sidebar === 'light' || partial?.sidebar === 'brand' ? partial.sidebar : 'dark';
   const validAccent = ACCENT_PRESETS.some((p) => p.key === partial?.accent)
@@ -194,13 +203,27 @@ export function normalizeTheme(partial?: Partial<UiThemeConfig> | null): UiTheme
 export function applyUiTheme(input?: Partial<UiThemeConfig> | null) {
   if (typeof document === 'undefined') return;
   const theme = normalizeTheme(input);
+  const resolvedMode = resolveEffectiveThemeMode(theme.mode);
   const preset = ACCENT_PRESETS.find((p) => p.key === theme.accent) || ACCENT_PRESETS[0];
   const root = document.documentElement;
 
   for (const [shade, rgb] of Object.entries(preset.shades)) {
     root.style.setProperty(`--accent-${shade}`, rgb);
   }
-  root.setAttribute('data-theme-mode', theme.mode);
+  root.setAttribute('data-theme-preference', theme.mode);
+  root.setAttribute('data-theme-mode', resolvedMode);
   root.setAttribute('data-theme-accent', theme.accent);
   root.setAttribute('data-theme-sidebar', theme.sidebar);
+  root.style.colorScheme = resolvedMode;
+}
+
+export function subscribeSystemThemeChange(onChange: () => void): () => void {
+  if (typeof window === 'undefined' || !window.matchMedia) return () => undefined;
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  if (typeof mq.addEventListener === 'function') {
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }
+  mq.addListener(onChange);
+  return () => mq.removeListener(onChange);
 }
