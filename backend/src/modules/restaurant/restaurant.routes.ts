@@ -1,0 +1,695 @@
+import { Router } from 'express';
+import multer from 'multer';
+import { z } from 'zod';
+import { loadAppConfig } from '../../config/config.js';
+import {
+  authenticate,
+  requireActiveSubscription,
+  requirePermission,
+  requireTenantUser,
+  withReqTenant
+} from '../../middleware/auth.js';
+import { validateBody } from '../../middleware/validate.js';
+import { writeAuditLog } from '../../utils/audit.js';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
+import { storeUploadedImage } from '../files/storage.service.js';
+
+export const restaurantRouter = Router();
+const upload = multer({ storage: multer.memoryStorage() });
+
+restaurantRouter.use(authenticate, requireTenantUser);
+
+restaurantRouter.get('/profile', requirePermission('settings:view', 'pos:view', 'dashboard:view'), async (req, res, next) => {
+  try {
+    const data = await withReqTenant(req, async (client) => {
+      const tenantRes = await client.query(
+        `SELECT id, name, display_name, slug, business_type, status, onboarding_completed, onboarding_step, created_at
+         FROM tenants WHERE id = $1`,
+        [req.auth!.tenantId]
+      );
+      const settingsRes = await client.query(
+        `SELECT * FROM restaurant_settings WHERE tenant_id = $1`,
+        [req.auth!.tenantId]
+      );
+      const branchesRes = await client.query(
+        `SELECT * FROM branches WHERE tenant_id = $1 AND archived_at IS NULL ORDER BY is_default DESC, name ASC`,
+        [req.auth!.tenantId]
+      );
+      const taxRatesRes = await client.query(
+        `SELECT * FROM tax_rates WHERE tenant_id = $1 ORDER BY rate_percent ASC`,
+        [req.auth!.tenantId]
+      );
+      const printersRes = await client.query(
+        `SELECT p.*, b.name AS branch_name
+         FROM printers p
+         JOIN branches b ON b.id = p.branch_id
+         WHERE p.tenant_id = $1
+         ORDER BY p.printer_type ASC, p.name ASC`,
+        [req.auth!.tenantId]
+      );
+      return {
+        tenant: tenantRes.rows[0],
+        settings: settingsRes.rows[0],
+        branches: branchesRes.rows,
+        taxRates: taxRatesRes.rows,
+        printers: printersRes.rows
+      };
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const UpdateProfileSchema = z.object({
+  name: z.string().trim().min(2).max(150).optional(),
+  displayName: z.string().trim().min(2).max(150).optional(),
+  businessType: z.string().trim().max(50).optional(),
+  address: z.string().trim().max(500).optional().nullable(),
+  city: z.string().trim().max(100).optional().nullable(),
+  state: z.string().trim().max(100).optional().nullable(),
+  pinCode: z.string().trim().max(15).optional().nullable(),
+  phone: z.string().trim().max(25).optional().nullable(),
+  email: z.string().trim().email().optional().nullable().or(z.literal('')),
+  gstin: z.string().trim().max(20).optional().nullable(),
+  fssaiNumber: z.string().trim().max(20).optional().nullable(),
+  invoicePrefix: z.string().trim().min(1).max(20).optional(),
+  kotPrefix: z.string().trim().min(1).max(20).optional(),
+  orderPrefix: z.string().trim().min(1).max(20).optional(),
+  dateFormat: z.string().trim().max(30).optional(),
+  timeFormat: z.enum(['12h', '24h']).optional(),
+  receiptHeader: z.string().trim().max(500).optional().nullable(),
+  receiptFooter: z.string().trim().max(500).optional().nullable(),
+  gstMode: z.enum(['cgst_sgst', 'igst']).optional(),
+  taxInclusiveDefault: z.boolean().optional(),
+  serviceChargeEnabled: z.boolean().optional(),
+  serviceChargePercent: z.coerce.number().min(0).max(50).optional(),
+  serviceChargeLabel: z.string().trim().min(1).max(80).optional(),
+  enableRoundOff: z.boolean().optional(),
+  allowPartialPayments: z.boolean().optional(),
+  allowSplitPayments: z.boolean().optional(),
+  printPaperWidth: z.enum(['58mm', '80mm', 'A4']).optional(),
+  showLogoOnReceipt: z.boolean().optional(),
+  showReprintWatermark: z.boolean().optional(),
+  uiThemeMode: z.enum(['light', 'dark']).optional(),
+  uiThemeAccent: z.enum(['orange', 'indigo', 'emerald', 'blue', 'rose', 'amber', 'teal', 'violet']).optional(),
+  uiThemeSidebar: z.enum(['dark', 'light', 'brand']).optional()
+});
+
+restaurantRouter.patch(
+  '/profile',
+  requireActiveSubscription,
+  requirePermission('settings:manage'),
+  validateBody(UpdateProfileSchema),
+  async (req, res, next) => {
+    try {
+      const b = req.body;
+      const updated = await withReqTenant(req, async (client) => {
+        if (b.name || b.displayName || b.businessType) {
+          await client.query(
+            `UPDATE tenants
+             SET name = COALESCE($1, name),
+                 display_name = COALESCE($2, display_name),
+                 business_type = COALESCE($3, business_type)
+             WHERE id = $4`,
+            [b.name ?? null, b.displayName ?? null, b.businessType ?? null, req.auth!.tenantId]
+          );
+        }
+
+        const settingsRes = await client.query(
+          `UPDATE restaurant_settings
+           SET address = COALESCE($1, address),
+               city = COALESCE($2, city),
+               state = COALESCE($3, state),
+               pin_code = COALESCE($4, pin_code),
+               phone = COALESCE($5, phone),
+               email = COALESCE($6, email),
+               gstin = COALESCE($7, gstin),
+               fssai_number = COALESCE($8, fssai_number),
+               invoice_prefix = COALESCE($9, invoice_prefix),
+               kot_prefix = COALESCE($10, kot_prefix),
+               order_prefix = COALESCE($11, order_prefix),
+               date_format = COALESCE($12, date_format),
+               time_format = COALESCE($13, time_format),
+               receipt_header = COALESCE($14, receipt_header),
+               receipt_footer = COALESCE($15, receipt_footer),
+               gst_mode = COALESCE($16, gst_mode),
+               tax_inclusive_default = COALESCE($17, tax_inclusive_default),
+               service_charge_enabled = COALESCE($18, service_charge_enabled),
+               service_charge_percent = COALESCE($19, service_charge_percent),
+               service_charge_label = COALESCE($20, service_charge_label),
+               enable_round_off = COALESCE($21, enable_round_off),
+               allow_partial_payments = COALESCE($22, allow_partial_payments),
+               allow_split_payments = COALESCE($23, allow_split_payments),
+               print_paper_width = COALESCE($24, print_paper_width),
+               show_logo_on_receipt = COALESCE($25, show_logo_on_receipt),
+               show_reprint_watermark = COALESCE($26, show_reprint_watermark),
+               ui_theme_mode = COALESCE($27, ui_theme_mode),
+               ui_theme_accent = COALESCE($28, ui_theme_accent),
+               ui_theme_sidebar = COALESCE($29, ui_theme_sidebar)
+           WHERE tenant_id = $30
+           RETURNING *`,
+          [
+            b.address === undefined ? null : b.address,
+            b.city === undefined ? null : b.city,
+            b.state === undefined ? null : b.state,
+            b.pinCode === undefined ? null : b.pinCode,
+            b.phone === undefined ? null : b.phone,
+            b.email === '' ? null : (b.email ?? null),
+            b.gstin === undefined ? null : b.gstin,
+            b.fssaiNumber === undefined ? null : b.fssaiNumber,
+            b.invoicePrefix ?? null,
+            b.kotPrefix ?? null,
+            b.orderPrefix ?? null,
+            b.dateFormat ?? null,
+            b.timeFormat ?? null,
+            b.receiptHeader === undefined ? null : b.receiptHeader,
+            b.receiptFooter === undefined ? null : b.receiptFooter,
+            b.gstMode ?? null,
+            b.taxInclusiveDefault ?? null,
+            b.serviceChargeEnabled ?? null,
+            b.serviceChargePercent ?? null,
+            b.serviceChargeLabel ?? null,
+            b.enableRoundOff ?? null,
+            b.allowPartialPayments ?? null,
+            b.allowSplitPayments ?? null,
+            b.printPaperWidth ?? null,
+            b.showLogoOnReceipt ?? null,
+            b.showReprintWatermark ?? null,
+            b.uiThemeMode ?? null,
+            b.uiThemeAccent ?? null,
+            b.uiThemeSidebar ?? null,
+            req.auth!.tenantId
+          ]
+        );
+
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'RESTAURANT_SETTINGS_UPDATED',
+          entityType: 'restaurant_settings',
+          entityId: settingsRes.rows[0]?.id,
+          summary: 'Updated restaurant profile, GST, or invoice settings',
+          metadata: { changedFields: Object.keys(b) },
+          ipAddress: req.ip
+        });
+
+        return settingsRes.rows[0];
+      });
+
+      res.json({ success: true, data: { settings: updated } });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+restaurantRouter.post(
+  '/logo',
+  requireActiveSubscription,
+  requirePermission('settings:manage'),
+  upload.single('logo'),
+  async (req, res, next) => {
+    try {
+      if (!req.file) {
+        throw new BadRequestError('Logo image file is required (field name: logo)');
+      }
+      const cfg = loadAppConfig();
+      const stored = await storeUploadedImage({
+        tenantId: req.auth!.tenantId!,
+        entityType: 'logo',
+        file: req.file,
+        maxSizeMb: cfg.uploads.maxLogoSizeMb
+      });
+
+      const result = await withReqTenant(req, async (client) => {
+        await client.query(
+          `INSERT INTO file_uploads (
+            id, tenant_id, uploaded_by_user_id, storage_provider, storage_bucket,
+            storage_path, public_url, original_filename, mime_type, size_bytes, entity_type
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'logo')`,
+          [
+            stored.fileId,
+            req.auth!.tenantId,
+            req.auth!.userId,
+            stored.storageProvider,
+            stored.storageBucket,
+            stored.storagePath,
+            stored.publicUrl,
+            req.file!.originalname,
+            req.file!.mimetype,
+            req.file!.size
+          ]
+        );
+
+        await client.query(
+          `UPDATE restaurant_settings SET logo_file_id = $1, logo_url = $2 WHERE tenant_id = $3`,
+          [stored.fileId, stored.publicUrl, req.auth!.tenantId]
+        );
+
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'RESTAURANT_LOGO_UPLOADED',
+          entityType: 'file_upload',
+          entityId: stored.fileId,
+          summary: `Uploaded restaurant logo (${req.file!.originalname})`,
+          ipAddress: req.ip
+        });
+
+        return { logoUrl: stored.publicUrl, fileId: stored.fileId };
+      });
+
+      res.status(201).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+const OnboardingSchema = z.object({
+  step: z.coerce.number().int().min(1).max(6),
+  completed: z.boolean().optional()
+});
+
+restaurantRouter.post(
+  '/onboarding',
+  requirePermission('settings:manage'),
+  validateBody(OnboardingSchema),
+  async (req, res, next) => {
+    try {
+      const updated = await withReqTenant(req, async (client) => {
+        const r = await client.query(
+          `UPDATE tenants
+           SET onboarding_step = $1,
+               onboarding_completed = COALESCE($2, onboarding_completed)
+           WHERE id = $3
+           RETURNING id, onboarding_step, onboarding_completed`,
+          [req.body.step, req.body.completed ?? null, req.auth!.tenantId]
+        );
+        return r.rows[0];
+      });
+      res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Tax Rates
+const TaxRateSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  ratePercent: z.coerce.number().min(0).max(100),
+  isDefault: z.boolean().optional().default(false),
+  isActive: z.boolean().optional().default(true)
+});
+
+restaurantRouter.get('/tax-rates', requirePermission('settings:view', 'menu:view', 'pos:view'), async (req, res, next) => {
+  try {
+    const rows = await withReqTenant(req, async (client) => {
+      const r = await client.query(
+        `SELECT * FROM tax_rates WHERE tenant_id = $1 ORDER BY rate_percent ASC`,
+        [req.auth!.tenantId]
+      );
+      return r.rows;
+    });
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+restaurantRouter.post(
+  '/tax-rates',
+  requireActiveSubscription,
+  requirePermission('settings:manage'),
+  validateBody(TaxRateSchema),
+  async (req, res, next) => {
+    try {
+      const cfg = loadAppConfig();
+      if (!cfg.gst.allowRestaurantOverrides) {
+        throw new ForbiddenError('Tax slab overrides are disabled in platform configuration');
+      }
+      const { name, ratePercent, isDefault, isActive } = req.body;
+      const half = Number((ratePercent / 2).toFixed(2));
+      const row = await withReqTenant(req, async (client) => {
+        if (isDefault) {
+          await client.query(`UPDATE tax_rates SET is_default = FALSE WHERE tenant_id = $1`, [req.auth!.tenantId]);
+        }
+        const r = await client.query(
+          `INSERT INTO tax_rates (tenant_id, name, rate_percent, cgst_percent, sgst_percent, igst_percent, is_default, is_active)
+           VALUES ($1, $2, $3, $4, $4, $3, $5, $6) RETURNING *`,
+          [req.auth!.tenantId, name, ratePercent, half, isDefault, isActive]
+        );
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'TAX_RATE_CREATED',
+          entityType: 'tax_rate',
+          entityId: r.rows[0].id,
+          summary: `Created GST slab "${name}" (${ratePercent}%)`,
+          ipAddress: req.ip
+        });
+        return r.rows[0];
+      });
+      res.status(201).json({ success: true, data: row });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+restaurantRouter.patch(
+  '/tax-rates/:id',
+  requireActiveSubscription,
+  requirePermission('settings:manage'),
+  validateBody(TaxRateSchema.partial()),
+  async (req, res, next) => {
+    try {
+      const row = await withReqTenant(req, async (client) => {
+        if (req.body.isDefault) {
+          await client.query(`UPDATE tax_rates SET is_default = FALSE WHERE tenant_id = $1`, [req.auth!.tenantId]);
+        }
+        const existing = await client.query(`SELECT * FROM tax_rates WHERE id = $1 AND tenant_id = $2`, [
+          req.params.id,
+          req.auth!.tenantId
+        ]);
+        if (!existing.rows[0]) throw new NotFoundError('Tax rate not found');
+
+        const rate = req.body.ratePercent ?? Number(existing.rows[0].rate_percent);
+        const half = Number((rate / 2).toFixed(2));
+        const r = await client.query(
+          `UPDATE tax_rates
+           SET name = COALESCE($1, name),
+               rate_percent = $2,
+               cgst_percent = $3,
+               sgst_percent = $3,
+               igst_percent = $2,
+               is_default = COALESCE($4, is_default),
+               is_active = COALESCE($5, is_active)
+           WHERE id = $6 AND tenant_id = $7 RETURNING *`,
+          [
+            req.body.name ?? null,
+            rate,
+            half,
+            req.body.isDefault ?? null,
+            req.body.isActive ?? null,
+            req.params.id,
+            req.auth!.tenantId
+          ]
+        );
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'TAX_RATE_UPDATED',
+          entityType: 'tax_rate',
+          entityId: r.rows[0].id,
+          summary: `Updated GST slab "${r.rows[0].name}" (${r.rows[0].rate_percent}%)`,
+          ipAddress: req.ip
+        });
+        return r.rows[0];
+      });
+      res.json({ success: true, data: row });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Branches (Plan-limit enforced)
+const BranchSchema = z.object({
+  name: z.string().trim().min(2).max(150),
+  code: z.string().trim().min(2).max(40).toUpperCase(),
+  address: z.string().trim().max(500).optional().nullable(),
+  city: z.string().trim().max(100).optional().nullable(),
+  state: z.string().trim().max(100).optional().nullable(),
+  pinCode: z.string().trim().max(15).optional().nullable(),
+  phone: z.string().trim().max(25).optional().nullable(),
+  email: z.string().trim().email().optional().nullable().or(z.literal('')),
+  isActive: z.boolean().optional().default(true)
+});
+
+restaurantRouter.get('/branches', requirePermission('settings:view', 'pos:view', 'tables:view'), async (req, res, next) => {
+  try {
+    const rows = await withReqTenant(req, async (client) => {
+      const r = await client.query(
+        `SELECT * FROM branches WHERE tenant_id = $1 AND archived_at IS NULL ORDER BY is_default DESC, name ASC`,
+        [req.auth!.tenantId]
+      );
+      return r.rows;
+    });
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+restaurantRouter.post(
+  '/branches',
+  requireActiveSubscription,
+  requirePermission('settings:manage'),
+  validateBody(BranchSchema),
+  async (req, res, next) => {
+    try {
+      const row = await withReqTenant(req, async (client) => {
+        const countRes = await client.query<{ cnt: string }>(
+          `SELECT COUNT(*)::text AS cnt FROM branches WHERE tenant_id = $1 AND archived_at IS NULL`,
+          [req.auth!.tenantId]
+        );
+        const currentCount = Number(countRes.rows[0].cnt);
+        const limit = req.auth!.subscription?.limits.branches ?? 1;
+        if (currentCount >= limit) {
+          throw new ForbiddenError(
+            `Plan branch limit reached (${limit}). Upgrade your subscription to add more branches.`,
+            'PLAN_LIMIT_REACHED'
+          );
+        }
+
+        const r = await client.query(
+          `INSERT INTO branches (tenant_id, name, code, address, city, state, pin_code, phone, email, is_active)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+          [
+            req.auth!.tenantId,
+            req.body.name,
+            req.body.code,
+            req.body.address ?? null,
+            req.body.city ?? null,
+            req.body.state ?? null,
+            req.body.pinCode ?? null,
+            req.body.phone ?? null,
+            req.body.email || null,
+            req.body.isActive
+          ]
+        );
+        return r.rows[0];
+      });
+      res.status(201).json({ success: true, data: row });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+restaurantRouter.patch(
+  '/branches/:id',
+  requireActiveSubscription,
+  requirePermission('settings:manage'),
+  validateBody(BranchSchema.partial()),
+  async (req, res, next) => {
+    try {
+      const row = await withReqTenant(req, async (client) => {
+        const r = await client.query(
+          `UPDATE branches
+           SET name = COALESCE($1, name),
+               address = COALESCE($2, address),
+               city = COALESCE($3, city),
+               state = COALESCE($4, state),
+               pin_code = COALESCE($5, pin_code),
+               phone = COALESCE($6, phone),
+               email = COALESCE($7, email),
+               is_active = COALESCE($8, is_active)
+           WHERE id = $9 AND tenant_id = $10 AND archived_at IS NULL RETURNING *`,
+          [
+            req.body.name ?? null,
+            req.body.address ?? null,
+            req.body.city ?? null,
+            req.body.state ?? null,
+            req.body.pinCode ?? null,
+            req.body.phone ?? null,
+            req.body.email === '' ? null : (req.body.email ?? null),
+            req.body.isActive ?? null,
+            req.params.id,
+            req.auth!.tenantId
+          ]
+        );
+        if (!r.rows[0]) throw new NotFoundError('Branch not found');
+        return r.rows[0];
+      });
+      res.json({ success: true, data: row });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Printers
+const PrinterSchema = z.object({
+  branchId: z.string().uuid().optional(),
+  name: z.string().trim().min(1).max(100),
+  printerType: z.enum(['receipt', 'kot', 'token']),
+  stationName: z.string().trim().max(80).optional().nullable(),
+  paperWidth: z.enum(['58mm', '80mm', 'A4']).default('80mm'),
+  connectionType: z.enum(['browser_print', 'local_bridge_planned']).default('browser_print'),
+  notes: z.string().trim().max(300).optional().nullable(),
+  isDefault: z.boolean().optional().default(false),
+  isActive: z.boolean().optional().default(true)
+});
+
+restaurantRouter.get('/printers', requirePermission('settings:view', 'pos:view', 'kot:view'), async (req, res, next) => {
+  try {
+    const rows = await withReqTenant(req, async (client) => {
+      const r = await client.query(
+        `SELECT * FROM printers WHERE tenant_id = $1 ORDER BY printer_type ASC, is_default DESC, name ASC`,
+        [req.auth!.tenantId]
+      );
+      return r.rows;
+    });
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+restaurantRouter.post(
+  '/printers',
+  requireActiveSubscription,
+  requirePermission('settings:manage'),
+  validateBody(PrinterSchema),
+  async (req, res, next) => {
+    try {
+      const row = await withReqTenant(req, async (client) => {
+        let branchId = req.body.branchId || req.auth!.branchId;
+        if (!branchId) {
+          const bRes = await client.query<{ id: string }>(
+            `SELECT id FROM branches WHERE tenant_id = $1 AND archived_at IS NULL ORDER BY is_default DESC LIMIT 1`,
+            [req.auth!.tenantId]
+          );
+          branchId = bRes.rows[0]?.id;
+        }
+        if (!branchId) throw new BadRequestError('Branch is required');
+
+        if (req.body.isDefault) {
+          await client.query(
+            `UPDATE printers SET is_default = FALSE WHERE tenant_id = $1 AND printer_type = $2`,
+            [req.auth!.tenantId, req.body.printerType]
+          );
+        }
+
+        const r = await client.query(
+          `INSERT INTO printers (tenant_id, branch_id, name, printer_type, station_name, paper_width, connection_type, notes, is_default, is_active)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+          [
+            req.auth!.tenantId,
+            branchId,
+            req.body.name,
+            req.body.printerType,
+            req.body.stationName ?? null,
+            req.body.paperWidth,
+            req.body.connectionType,
+            req.body.notes ?? null,
+            req.body.isDefault,
+            req.body.isActive
+          ]
+        );
+        return r.rows[0];
+      });
+      res.status(201).json({ success: true, data: row });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+restaurantRouter.delete(
+  '/printers/:id',
+  requireActiveSubscription,
+  requirePermission('settings:manage'),
+  async (req, res, next) => {
+    try {
+      await withReqTenant(req, async (client) => {
+        const r = await client.query(`DELETE FROM printers WHERE id = $1 AND tenant_id = $2`, [
+          req.params.id,
+          req.auth!.tenantId
+        ]);
+        if (!r.rowCount) throw new NotFoundError('Printer not found');
+      });
+      res.json({ success: true, data: { deleted: true } });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+const UpdateThemeSchema = z.object({
+  mode: z.enum(['light', 'dark']),
+  accent: z.enum(['orange', 'indigo', 'emerald', 'blue', 'rose', 'amber', 'teal', 'violet']),
+  sidebar: z.enum(['dark', 'light', 'brand'])
+});
+
+restaurantRouter.patch(
+  '/theme',
+  requireActiveSubscription,
+  requirePermission('settings:manage'),
+  validateBody(UpdateThemeSchema),
+  async (req, res, next) => {
+    try {
+      const { mode, accent, sidebar } = req.body as z.infer<typeof UpdateThemeSchema>;
+      const updated = await withReqTenant(req, async (client) => {
+        const r = await client.query(
+          `UPDATE restaurant_settings
+           SET ui_theme_mode = $1,
+               ui_theme_accent = $2,
+               ui_theme_sidebar = $3
+           WHERE tenant_id = $4
+           RETURNING ui_theme_mode, ui_theme_accent, ui_theme_sidebar`,
+          [mode, accent, sidebar, req.auth!.tenantId]
+        );
+
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'RESTAURANT_THEME_UPDATED',
+          entityType: 'restaurant_settings',
+          summary: `Updated restaurant UI theme (${mode}, ${accent}, ${sidebar} sidebar)`,
+          metadata: { mode, accent, sidebar },
+          ipAddress: req.ip
+        });
+
+        return r.rows[0];
+      });
+
+      res.json({
+        success: true,
+        data: {
+          theme: {
+            mode: updated.ui_theme_mode,
+            accent: updated.ui_theme_accent,
+            sidebar: updated.ui_theme_sidebar
+          }
+        }
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);

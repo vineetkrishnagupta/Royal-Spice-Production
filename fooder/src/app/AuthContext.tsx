@@ -1,0 +1,136 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { API_BASE, api, setAccessToken } from '../services/api';
+import {
+  applyUiTheme,
+  normalizeTheme,
+  type UiThemeConfig
+} from '../theme/themes';
+import type { PublicConfig, SessionData } from '../types/api';
+
+interface AuthContextValue {
+  session: SessionData | null;
+  publicConfig: PublicConfig | null;
+  isInitializing: boolean;
+  theme: UiThemeConfig;
+  setThemePreview: (theme: UiThemeConfig | null) => void;
+  setAuthSession: (accessToken: string, session: SessionData) => void;
+  refreshMe: () => Promise<void>;
+  logout: () => Promise<void>;
+  hasPermission: (...codes: string[]) => boolean;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [session, setSession] = useState<SessionData | null>(null);
+  const [publicConfig, setPublicConfig] = useState<PublicConfig | null>(null);
+  const [isInitializing, setIsInitializing] = useState(true);
+  const [themePreview, setThemePreview] = useState<UiThemeConfig | null>(null);
+
+  const savedTheme = useMemo(
+    () => normalizeTheme(session?.tenant?.theme as Partial<UiThemeConfig> | undefined),
+    [
+      session?.tenant?.theme?.mode,
+      session?.tenant?.theme?.accent,
+      session?.tenant?.theme?.sidebar
+    ]
+  );
+
+  const theme = themePreview ?? savedTheme;
+
+  useEffect(() => {
+    applyUiTheme(theme);
+  }, [theme]);
+
+  const setAuthSession = useCallback((accessToken: string, newSession: SessionData) => {
+    if (newSession.scope !== 'tenant_user') {
+      throw new Error('Please sign in with a restaurant owner or staff account.');
+    }
+    setThemePreview(null);
+    setAccessToken(accessToken);
+    setSession(newSession);
+  }, []);
+
+  const refreshMe = useCallback(async () => {
+    const res = await api.get<{ session: SessionData }>('/auth/me');
+    setSession(res.session);
+    setThemePreview(null);
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      // clear client memory regardless
+    } finally {
+      setThemePreview(null);
+      setAccessToken(null);
+      setSession(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function bootstrap() {
+      try {
+        const [cfgRes, refreshRes] = await Promise.allSettled([
+          api.get<PublicConfig>('/public/config'),
+          fetch(`${API_BASE}/auth/refresh`, { method: 'POST', credentials: 'include' })
+        ]);
+
+        if (!active) return;
+
+        if (cfgRes.status === 'fulfilled') {
+          setPublicConfig(cfgRes.value);
+        }
+
+        if (refreshRes.status === 'fulfilled' && refreshRes.value.ok) {
+          const json = await refreshRes.value.json();
+          if (json?.success && json?.data?.accessToken && json?.data?.session?.scope === 'tenant_user') {
+            setAccessToken(json.data.accessToken);
+            setSession(json.data.session);
+          }
+        }
+      } finally {
+        if (active) setIsInitializing(false);
+      }
+    }
+    bootstrap();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const hasPermission = useCallback(
+    (...codes: string[]) => {
+      if (!session || session.scope !== 'tenant_user') return false;
+      if (session.roles.some((r) => r.slug === 'owner')) return true;
+      return codes.some((c) => session.permissions.includes(c));
+    },
+    [session]
+  );
+
+  return (
+    <AuthContext.Provider
+      value={{
+        session,
+        publicConfig,
+        isInitializing,
+        theme,
+        setThemePreview,
+        setAuthSession,
+        refreshMe,
+        logout,
+        hasPermission
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}
