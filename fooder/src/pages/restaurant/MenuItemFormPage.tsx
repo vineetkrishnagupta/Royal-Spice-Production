@@ -17,6 +17,7 @@ import {
   X
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
+import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
 import { useToast } from '../../components/ui/ToastContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
 import { formatInr } from '../../utils/format';
@@ -121,6 +122,7 @@ export function MenuItemFormPage() {
   const [existingImageUrl, setExistingImageUrl] = useState<string | null>(null);
   const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const [cropFile, setCropFile] = useState<File | null>(null);
 
   // Quick inline category creator
   const [quickCatOpen, setQuickCatOpen] = useState(false);
@@ -228,18 +230,24 @@ export function MenuItemFormPage() {
 
   const handleImagePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
       showToast('Please select a PNG, JPG, or WEBP image', 'error');
       return;
     }
+    setCropFile(file);
+  };
+
+  const handleCropConfirm = (croppedFile: File) => {
     if (objectUrlRef.current) {
       URL.revokeObjectURL(objectUrlRef.current);
     }
-    const url = URL.createObjectURL(file);
+    const url = URL.createObjectURL(croppedFile);
     objectUrlRef.current = url;
-    setSelectedImageFile(file);
+    setSelectedImageFile(croppedFile);
     setImagePreviewUrl(url);
+    setCropFile(null);
   };
 
   const handleCreateQuickCategory = async () => {
@@ -1003,7 +1011,7 @@ export function MenuItemFormPage() {
 
                 {activePreviewImage ? (
                   <div className="space-y-3">
-                    <div className="aspect-[4/3] w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                    <div className="aspect-square w-full max-w-[260px] mx-auto rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                       <img
                         src={activePreviewImage}
                         alt={form.name || 'Dish preview'}
@@ -1022,11 +1030,11 @@ export function MenuItemFormPage() {
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="w-full aspect-[4/3] rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 hover:bg-slate-100/70 hover:border-orange-400 transition-colors flex flex-col items-center justify-center gap-2 p-4 text-center"
+                    className="w-full aspect-square max-w-[260px] mx-auto rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 hover:bg-slate-100/70 hover:border-orange-400 transition-colors flex flex-col items-center justify-center gap-2 p-4 text-center"
                   >
                     <ImagePlus className="w-7 h-7 text-slate-400" />
                     <div className="text-xs font-semibold text-slate-700">Click to upload dish image</div>
-                    <div className="text-[11px] text-slate-400">PNG, JPG, or WEBP</div>
+                    <div className="text-[11px] text-slate-400">PNG, JPG, or WEBP · 1:1 Crop & Resize</div>
                   </button>
                 )}
               </section>
@@ -1115,6 +1123,18 @@ export function MenuItemFormPage() {
           </div>
         </form>
       )}
+
+      <ImageCropResizeModal
+        file={cropFile}
+        title="Crop & Resize Dish Photo (1:1)"
+        subtitle="Frame your dish cleanly in a 1:1 square and pick the output resolution."
+        confirmLabel="Use Cropped Photo"
+        defaultFitMode="cover"
+        defaultBgColor="transparent"
+        defaultOutputSize={800}
+        onCancel={() => setCropFile(null)}
+        onConfirm={handleCropConfirm}
+      />
     </AppLayout>
   );
 }

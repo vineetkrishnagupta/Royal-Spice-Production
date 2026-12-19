@@ -1400,16 +1400,16 @@ export function PosPage() {
               </div>
             )}
 
-            {/* Items list */}
+            {/* Compact Items List (high-density receipt rows so many dishes stay visible) */}
             <div
-              className={`flex-1 min-h-0 overflow-y-auto px-3.5 py-2.5 space-y-2 ${
-                !selectedOrder || visibleItems.length === 0 ? 'min-h-[160px]' : ''
+              className={`flex-1 min-h-0 overflow-y-auto ${
+                !selectedOrder || visibleItems.length === 0 ? 'px-3.5 py-4 min-h-[160px]' : 'divide-y divide-slate-100'
               }`}
             >
               {!selectedOrder || visibleItems.length === 0 ? (
-                <div className="h-full min-h-[180px] flex flex-col items-center justify-center text-center py-8 px-4 text-slate-400 gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400">
-                    <ShoppingCart className="w-5 h-5" />
+                <div className="h-full min-h-[180px] flex flex-col items-center justify-center text-center py-6 px-4 text-slate-400 gap-2">
+                  <div className="w-10 h-10 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400">
+                    <ShoppingCart className="w-4 h-4" />
                   </div>
                   <div className="text-sm font-bold text-slate-600">No items added yet</div>
                   <p className="text-xs text-slate-400 max-w-[220px]">
@@ -1435,120 +1435,115 @@ export function PosPage() {
                   return (
                     <div
                       key={oi.id}
-                      className={`rounded-xl border p-3 space-y-2 transition-colors ${
+                      className={`px-3 py-1.5 flex items-center justify-between gap-2 transition-colors ${
                         rowPending
-                          ? 'border-orange-300 bg-orange-50/40'
-                          : 'border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+                          ? 'bg-orange-50/50'
+                          : 'bg-white hover:bg-slate-50/70'
                       }`}
                     >
-                      {/* Row 1: Dish Title + Line Total */}
-                      <div className="flex items-start justify-between gap-2.5">
-                        <div className="flex-1 min-w-0">
-                          <div className="font-bold text-sm text-slate-900 leading-snug truncate">
-                            {oi.item_name_snapshot}
-                            {oi.variant_name_snapshot ? ` (${oi.variant_name_snapshot})` : ''}
-                          </div>
-                          {oi.modifiers?.length > 0 && (
-                            <div className="text-xs text-slate-500 mt-0.5 truncate">
-                              + {oi.modifiers.map((m: any) => m.option_name).join(', ')}
-                            </div>
-                          )}
-                          {oi.item_notes && (
-                            <div className="text-xs text-orange-700 italic mt-0.5 truncate">
-                              Note: {oi.item_notes}
-                            </div>
-                          )}
+                      {/* Left: Dish Title + Sub-rate + KOT Badge (+ optional modifiers/notes) */}
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-xs sm:text-[13px] text-slate-900 leading-tight truncate">
+                          {oi.item_name_snapshot}
+                          {oi.variant_name_snapshot ? ` (${oi.variant_name_snapshot})` : ''}
                         </div>
-                        <div className="font-extrabold text-sm text-slate-900 tabular-nums shrink-0">
-                          {formatInr(oi.line_total)}
-                        </div>
-                      </div>
-
-                      {/* Row 2: Unit Rate + KOT Status | Real-World Stepper & Void/Remove */}
-                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <span className="text-xs font-medium text-slate-500 tabular-nums whitespace-nowrap">
-                            {formatInr(unitWithMods)} each
+                        <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                          <span className="text-[11px] font-medium text-slate-500 tabular-nums whitespace-nowrap">
+                            {formatInr(unitWithMods)}
                           </span>
                           {rowPending || rowSyncing ? (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md border bg-amber-50 border-amber-200 text-amber-800">
+                            <span className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1 py-px rounded border bg-amber-50 border-amber-200 text-amber-800 whitespace-nowrap">
                               <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                              Saving
+                              Save
                             </span>
                           ) : kotComplete ? (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md border tabular-nums bg-emerald-50 border-emerald-200 text-emerald-700 whitespace-nowrap">
-                              KOT {sentQty}/{currentQty} · Fired
+                            <span className="text-[9px] font-bold px-1 py-px rounded border tabular-nums bg-emerald-50 border-emerald-200 text-emerald-700 whitespace-nowrap">
+                              KOT {sentQty}/{currentQty}
                             </span>
                           ) : isKitchenFired ? (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md border tabular-nums bg-sky-50 border-sky-200 text-sky-800 whitespace-nowrap">
-                              KOT {sentQty}/{currentQty} (+{unsentDelta} new)
+                            <span className="text-[9px] font-bold px-1 py-px rounded border tabular-nums bg-sky-50 border-sky-200 text-sky-800 whitespace-nowrap">
+                              KOT {sentQty}/{currentQty} (+{unsentDelta})
                             </span>
                           ) : (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md border tabular-nums bg-amber-50 border-amber-200 text-amber-900 whitespace-nowrap">
-                              KOT 0/{currentQty}
+                            <span className="text-[9px] font-bold px-1 py-px rounded border tabular-nums bg-amber-50 border-amber-200 text-amber-900 whitespace-nowrap">
+                              0/{currentQty}
                             </span>
                           )}
+                        </div>
+                        {(oi.modifiers?.length > 0 || oi.item_notes) && (
+                          <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                            {oi.modifiers?.length > 0 && `+ ${oi.modifiers.map((m: any) => m.option_name).join(', ')}`}
+                            {oi.modifiers?.length > 0 && oi.item_notes ? ' · ' : ''}
+                            {oi.item_notes && <span className="text-orange-700 italic">{oi.item_notes}</span>}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Right: Compact Stepper + Line Total + Void/Remove */}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {!orderClosed && (
+                          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 gap-0.5">
+                            <button
+                              type="button"
+                              disabled={!canDec}
+                              onClick={() => handleQtyDelta(oi, -1)}
+                              className="w-6 h-6 rounded-md bg-white text-slate-700 hover:bg-slate-50 shadow-2xs disabled:bg-transparent disabled:shadow-none disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
+                              aria-label="Decrease quantity"
+                              title={
+                                orderBilled
+                                  ? 'Reopen bill to modify quantity'
+                                  : isKitchenFired && currentQty <= sentQty
+                                  ? 'Already sent to kitchen — use Void button to cancel'
+                                  : 'Decrease quantity'
+                              }
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span className="min-w-[20px] text-center text-xs font-extrabold tabular-nums text-slate-900">
+                              {oi.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={!canInc}
+                              onClick={() => handleQtyDelta(oi, 1)}
+                              className="w-6 h-6 rounded-md bg-white text-slate-700 hover:bg-slate-50 shadow-2xs disabled:bg-transparent disabled:shadow-none disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
+                              aria-label="Increase quantity"
+                              title={orderBilled ? 'Reopen bill to add quantity' : 'Add 1 more'}
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="min-w-[58px] text-right font-extrabold text-xs text-slate-900 tabular-nums">
+                          {formatInr(oi.line_total)}
                         </div>
 
                         {!orderClosed && (
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100/80 p-0.5 gap-0.5">
-                              <button
-                                type="button"
-                                disabled={!canDec}
-                                onClick={() => handleQtyDelta(oi, -1)}
-                                className="w-8 h-8 rounded-lg bg-white text-slate-700 hover:bg-slate-50 shadow-sm disabled:bg-transparent disabled:shadow-none disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
-                                aria-label="Decrease quantity"
-                                title={
-                                  orderBilled
-                                    ? 'Reopen bill to modify quantity'
-                                    : isKitchenFired && currentQty <= sentQty
-                                    ? 'Already sent to kitchen — use Void button to cancel'
-                                    : 'Decrease quantity'
-                                }
-                              >
-                                <Minus className="w-3.5 h-3.5" />
-                              </button>
-                              <span className="min-w-[26px] text-center text-xs sm:text-sm font-extrabold tabular-nums text-slate-900">
-                                {oi.quantity}
-                              </span>
-                              <button
-                                type="button"
-                                disabled={!canInc}
-                                onClick={() => handleQtyDelta(oi, 1)}
-                                className="w-8 h-8 rounded-lg bg-white text-slate-700 hover:bg-slate-50 shadow-sm disabled:bg-transparent disabled:shadow-none disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
-                                aria-label="Increase quantity"
-                                title={orderBilled ? 'Reopen bill to add quantity' : 'Add 1 more'}
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-
-                            <button
-                              type="button"
-                              disabled={!canRemove}
-                              onClick={() => handleRemoveItem(oi)}
-                              className={`w-8 h-8 rounded-xl border transition-colors flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed ${
-                                isKitchenFired
-                                  ? 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
-                                  : 'border-slate-200 bg-white text-slate-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50'
-                              }`}
-                              title={
-                                orderBilled
-                                  ? 'Reopen bill to remove item'
-                                  : isKitchenFired
-                                  ? 'Void / Cancel kitchen-fired item'
-                                  : 'Remove unsent item'
-                              }
-                              aria-label={isKitchenFired ? 'Void kitchen item' : 'Remove item'}
-                            >
-                              {isKitchenFired ? (
-                                <Ban className="w-3.5 h-3.5" />
-                              ) : (
-                                <Trash2 className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            disabled={!canRemove}
+                            onClick={() => handleRemoveItem(oi)}
+                            className={`w-6 h-6 rounded-lg border transition-colors flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed ${
+                              isKitchenFired
+                                ? 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
+                                : 'border-slate-200 bg-white text-slate-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50'
+                            }`}
+                            title={
+                              orderBilled
+                                ? 'Reopen bill to remove item'
+                                : isKitchenFired
+                                ? 'Void / Cancel kitchen-fired item'
+                                : 'Remove unsent item'
+                            }
+                            aria-label={isKitchenFired ? 'Void kitchen item' : 'Remove item'}
+                          >
+                            {isKitchenFired ? (
+                              <Ban className="w-3 h-3" />
+                            ) : (
+                              <Trash2 className="w-3 h-3" />
+                            )}
+                          </button>
                         )}
                       </div>
                     </div>
@@ -1559,8 +1554,8 @@ export function PosPage() {
 
             {/* Totals & Actions */}
             {selectedOrder ? (
-              <div className="p-3 sm:p-3.5 border-t border-slate-200 bg-slate-50/70 space-y-2 shrink-0">
-                <div className="flex items-center justify-between text-xs">
+              <div className="px-3 py-2.5 border-t border-slate-200 bg-slate-50/70 space-y-1.5 shrink-0">
+                <div className="flex items-center justify-between text-[11px]">
                   {hasPermission('pos:apply_discount') && (
                     <button
                       type="button"
@@ -1568,7 +1563,7 @@ export function PosPage() {
                       onClick={() => setDiscountModalOpen(true)}
                       className="inline-flex items-center gap-1 font-semibold text-orange-700 hover:underline disabled:opacity-40"
                     >
-                      <Tag className="w-3.5 h-3.5" />
+                      <Tag className="w-3 h-3" />
                       {Number(selectedOrder.discount_amount) > 0
                         ? `Edit Discount (-${formatInr(selectedOrder.discount_amount)})`
                         : 'Apply Discount'}
@@ -1584,7 +1579,7 @@ export function PosPage() {
                   </button>
                 </div>
 
-                <div className="space-y-1 text-xs text-slate-600 tabular-nums">
+                <div className="space-y-0.5 text-[11px] text-slate-600 tabular-nums leading-tight">
                   <div className="flex justify-between">
                     <span>Subtotal</span>
                     <span>{formatInr(selectedOrder.subtotal)}</span>
@@ -1616,7 +1611,7 @@ export function PosPage() {
                       <span>{formatInr(selectedOrder.service_charge_amount)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between text-base font-extrabold text-slate-900 pt-2 border-t border-slate-200">
+                  <div className="flex justify-between text-sm sm:text-base font-extrabold text-slate-900 pt-1.5 border-t border-slate-200">
                     <span className="inline-flex items-center gap-1.5">
                       <span>Grand Total</span>
                       {isOrderSyncing && (

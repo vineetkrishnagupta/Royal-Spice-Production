@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, Upload } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
+import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
 import { FormSkeleton } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
@@ -15,6 +16,7 @@ export function OnboardingWizardPage() {
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [logoCropFile, setLogoCropFile] = useState<File | null>(null);
 
   const [profile, setProfile] = useState({
     displayName: '',
@@ -129,13 +131,22 @@ export function OnboardingWizardPage() {
     }
   };
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      showToast('Please select a PNG, JPG, or WEBP image', 'error');
+      return;
+    }
+    setLogoCropFile(file);
+  };
+
+  const uploadCroppedLogo = async (croppedFile: File) => {
     setSaving(true);
     try {
       const fd = new FormData();
-      fd.append('logo', file);
+      fd.append('logo', croppedFile);
       const res = await api.upload<{ logoUrl: string }>('/restaurant/logo', fd);
       setProfile((p) => ({ ...p, logoUrl: res.logoUrl }));
       showToast('Logo uploaded successfully', 'success');
@@ -411,7 +422,7 @@ export function OnboardingWizardPage() {
             <>
               <h2 className="text-lg font-bold">3. Upload Restaurant Logo</h2>
               <p className="text-sm text-slate-600">
-                Your logo appears on customer receipts and invoices (PNG, JPG, or WebP up to 2 MB).
+                Your logo appears on customer receipts and invoices (PNG, JPG, or WebP up to 2 MB · 1:1 Crop & Resize).
               </p>
               <div className="flex items-center gap-6">
                 <div className="w-28 h-28 rounded-2xl border border-dashed border-slate-300 flex items-center justify-center bg-slate-50 overflow-hidden">
@@ -640,6 +651,21 @@ export function OnboardingWizardPage() {
           )}
         </div>
       </div>
+
+      <ImageCropResizeModal
+        file={logoCropFile}
+        title="Crop & Resize Restaurant Logo (1:1)"
+        subtitle="Use Fit mode to keep wide logos intact or Fill mode to zoom tight."
+        confirmLabel="Crop & Upload Logo"
+        defaultFitMode="contain"
+        defaultBgColor="transparent"
+        defaultOutputSize={512}
+        onCancel={() => setLogoCropFile(null)}
+        onConfirm={(croppedFile) => {
+          setLogoCropFile(null);
+          void uploadCroppedLogo(croppedFile);
+        }}
+      />
     </AppLayout>
   );
 }

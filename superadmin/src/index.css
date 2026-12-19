@@ -146,40 +146,81 @@ html[data-theme-mode="dark"] .ui-shimmer {
   }
 
   html[data-theme-mode="dark"] .bg-white,
-  html[data-theme-mode="dark"] .bg-white\/95 {
+  html[data-theme-mode="dark"] .bg-white\/95,
+  html[data-theme-mode="dark"] .bg-white\/90 {
     background-color: #111827;
   }
 
-  html[data-theme-mode="dark"] .bg-slate-100,
   html[data-theme-mode="dark"] .bg-slate-50\/90,
+  html[data-theme-mode="dark"] .bg-slate-50\/70,
   html[data-theme-mode="dark"] .bg-slate-50\/60,
-  html[data-theme-mode="dark"] .bg-slate-50\/70 {
+  html[data-theme-mode="dark"] .bg-slate-50\/50,
+  html[data-theme-mode="dark"] .bg-slate-50\/40 {
+    background-color: #162032;
+  }
+
+  html[data-theme-mode="dark"] .bg-slate-100,
+  html[data-theme-mode="dark"] .bg-slate-100\/80,
+  html[data-theme-mode="dark"] .bg-slate-200,
+  html[data-theme-mode="dark"] .bg-slate-200\/70 {
     background-color: #1e293b;
   }
 
-  html[data-theme-mode="dark"] .bg-orange-50 {
-    background-color: rgba(234, 88, 12, 0.2);
+  html[data-theme-mode="dark"] .bg-slate-50\/70 .bg-white,
+  html[data-theme-mode="dark"] .bg-slate-100 .bg-white {
+    background-color: #293548;
   }
+
+  html[data-theme-mode="dark"] .bg-orange-50,
+  html[data-theme-mode="dark"] .bg-orange-100,
+  html[data-theme-mode="dark"] .hover\:bg-orange-50:hover {
+    background-color: rgba(234, 88, 12, 0.22);
+  }
+  html[data-theme-mode="dark"] .text-orange-700,
+  html[data-theme-mode="dark"] .text-orange-800,
   html[data-theme-mode="dark"] .text-orange-900 {
-    color: #fed7aa;
+    color: #fdba74;
   }
-  html[data-theme-mode="dark"] .bg-emerald-50 {
-    background-color: rgba(6, 78, 59, 0.35);
+  html[data-theme-mode="dark"] .bg-emerald-50,
+  html[data-theme-mode="dark"] .bg-emerald-100 {
+    background-color: rgba(6, 95, 70, 0.35);
   }
+  html[data-theme-mode="dark"] .text-emerald-700,
+  html[data-theme-mode="dark"] .text-emerald-800,
   html[data-theme-mode="dark"] .text-emerald-900 {
-    color: #a7f3d0;
+    color: #6ee7b7;
   }
-  html[data-theme-mode="dark"] .bg-amber-50 {
-    background-color: rgba(120, 53, 15, 0.35);
+  html[data-theme-mode="dark"] .bg-amber-50,
+  html[data-theme-mode="dark"] .bg-amber-100 {
+    background-color: rgba(146, 64, 14, 0.30);
   }
+  html[data-theme-mode="dark"] .text-amber-700,
+  html[data-theme-mode="dark"] .text-amber-800,
+  html[data-theme-mode="dark"] .text-amber-900,
   html[data-theme-mode="dark"] .text-amber-950 {
-    color: #fde68a;
+    color: #fcd34d;
   }
-  html[data-theme-mode="dark"] .bg-red-50 {
-    background-color: rgba(127, 29, 29, 0.35);
+  html[data-theme-mode="dark"] .bg-red-50,
+  html[data-theme-mode="dark"] .bg-red-100,
+  html[data-theme-mode="dark"] .bg-rose-50,
+  html[data-theme-mode="dark"] .bg-rose-100,
+  html[data-theme-mode="dark"] .hover\:bg-red-50:hover {
+    background-color: rgba(159, 18, 57, 0.30);
   }
-  html[data-theme-mode="dark"] .text-red-900 {
-    color: #fecaca;
+  html[data-theme-mode="dark"] .text-red-600,
+  html[data-theme-mode="dark"] .text-red-700,
+  html[data-theme-mode="dark"] .text-red-800,
+  html[data-theme-mode="dark"] .text-red-900,
+  html[data-theme-mode="dark"] .text-rose-700 {
+    color: #fda4af;
+  }
+  html[data-theme-mode="dark"] .bg-blue-50,
+  html[data-theme-mode="dark"] .bg-blue-100 {
+    background-color: rgba(30, 64, 175, 0.32);
+  }
+  html[data-theme-mode="dark"] .text-blue-700,
+  html[data-theme-mode="dark"] .text-blue-800 {
+    color: #93c5fd;
   }
 
   html[data-theme-mode="dark"] .even\:bg-slate-50\/40:nth-child(even) {
@@ -188,7 +229,7 @@ html[data-theme-mode="dark"] .ui-shimmer {
 
   html[data-theme-mode="dark"] .hover\:bg-slate-50:hover,
   html[data-theme-mode="dark"] .hover\:bg-slate-100:hover {
-    background-color: #1f2937;
+    background-color: #1f2b3d;
   }
 
   html[data-theme-mode="dark"] .border-slate-200,
@@ -220,6 +261,11 @@ html[data-theme-mode="dark"] .ui-shimmer {
     background-color: #1e293b;
     color: #f8fafc;
     border-color: #334155;
+  }
+
+  html[data-theme-mode="dark"] :is(header, main, [role="dialog"]) .bg-slate-900 {
+    background-color: #334155;
+    border-color: #475569;
   }
 }
 

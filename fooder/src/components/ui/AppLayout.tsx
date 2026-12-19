@@ -868,6 +868,7 @@ export function AppLayout({
             {...ticketResize.handleProps}
           />
           <aside
+            data-pos-ticket="true"
             style={{ '--ticket-width': `${ticketResize.size}px` } as React.CSSProperties}
             className="no-print hidden lg:flex lg:flex-col lg:w-[var(--ticket-width)] lg:h-full shrink-0 bg-white border-l border-slate-200 overflow-hidden"
           >
