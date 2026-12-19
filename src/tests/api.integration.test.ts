@@ -1,0 +1,758 @@
+import { beforeAll, afterAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { createApp } from '../app.js';
+import { pool } from '../db/pool.js';
+import { runMigrations } from '../db/migrate.js';
+import { seedSuperAdmin } from '../db/seedSuperAdmin.js';
+import { env } from '../config/env.js';
+
+const app = createApp();
+
+// 1x1 valid PNG binary
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+describe('Restaurant POS SaaS End-to-End Integration & Acceptance Tests', () => {
+  let superAdminToken = '';
+  let tenantAToken = '';
+  let tenantASlug = '';
+  let tenantAId = '';
+  let tenantACatId = '';
+  let tenantAItemId = '';
+  let tenantATableId = '';
+  let tenantALogoUrl = '';
+  let tenantAOrderId = '';
+  let tenantAInvoiceId = '';
+
+  let tenantBToken = '';
+  let tenantBSlug = '';
+  let tenantBId = '';
+
+  beforeAll(async () => {
+    await runMigrations(pool);
+    await seedSuperAdmin();
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it('1. Super Admin can login without Supabase Auth', async () => {
+    const res = await request(app).post('/api/v1/auth/login').send({
+      loginType: 'super_admin',
+      username: env.SUPER_ADMIN_USERNAME,
+      password: env.SUPER_ADMIN_PASSWORD
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.accessToken).toBeTruthy();
+    expect(res.body.data.session.scope).toBe('super_admin');
+    superAdminToken = res.body.data.accessToken;
+  });
+
+  it('2. Restaurant A and B can register and login using username/password', async () => {
+    const suffix = Date.now().toString().slice(-6);
+    tenantASlug = `alpha-bistro-${suffix}`;
+    tenantBSlug = `beta-cafe-${suffix}`;
+
+    const regA = await request(app).post('/api/v1/auth/register').send({
+      restaurantName: 'Alpha Bistro',
+      restaurantCode: tenantASlug,
+      ownerName: 'Aarav Mehta',
+      username: 'owner',
+      password: 'Password@123',
+      confirmPassword: 'Password@123',
+      mobile: '9800000001',
+      email: 'aarav@alpha.example',
+      city: 'Pune',
+      state: 'Maharashtra',
+      acceptTerms: true
+    });
+    expect(regA.status).toBe(201);
+    tenantAToken = regA.body.data.accessToken;
+    tenantAId = regA.body.data.session.tenantId;
+
+    const regB = await request(app).post('/api/v1/auth/register').send({
+      restaurantName: 'Beta Cafe',
+      restaurantCode: tenantBSlug,
+      ownerName: 'Neha Kapoor',
+      username: 'owner',
+      password: 'Password@123',
+      confirmPassword: 'Password@123',
+      mobile: '9800000002',
+      city: 'Jaipur',
+      state: 'Rajasthan',
+      acceptTerms: true
+    });
+    expect(regB.status).toBe(201);
+    tenantBToken = regB.body.data.accessToken;
+    tenantBId = regB.body.data.session.tenantId;
+
+    expect(tenantAId).not.toBe(tenantBId);
+
+    // Verify refresh cookie rotation works
+    const cookies = regA.headers['set-cookie'];
+    expect(cookies).toBeTruthy();
+    const refreshRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', cookies);
+    expect(refreshRes.status).toBe(200);
+    expect(refreshRes.body.data.accessToken).toBeTruthy();
+    tenantAToken = refreshRes.body.data.accessToken;
+  });
+
+  it('3. Restaurant A can configure GST, upload logo, create menu & tables; Restaurant B is strictly isolated', async () => {
+    // Update GST & settings on A
+    const profPatch = await request(app)
+      .patch('/api/v1/restaurant/profile')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        gstin: '27ABCDE1234F1Z2',
+        gstMode: 'cgst_sgst',
+        invoicePrefix: 'ALP',
+        enableRoundOff: true
+      });
+    expect(profPatch.status).toBe(200);
+
+    // Upload Logo on A
+    const logoRes = await request(app)
+      .post('/api/v1/restaurant/logo')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .attach('logo', TINY_PNG, 'logo.png');
+    expect(logoRes.status).toBe(201);
+    tenantALogoUrl = logoRes.body.data.logoUrl;
+    expect(tenantALogoUrl).toContain('/api/v1/files/');
+
+    // Verify Restaurant B CANNOT fetch Restaurant A's uploaded file via Bearer token
+    const fileId = tenantALogoUrl.split('/api/v1/files/')[1].split('/')[0];
+    const stolenFileRes = await request(app)
+      .get(`/api/v1/files/${fileId}/content`)
+      .set('Authorization', `Bearer ${tenantBToken}`);
+    expect([403, 404]).toContain(stolenFileRes.status);
+
+    // Create category, item, table on A
+    const catRes = await request(app)
+      .post('/api/v1/menu/categories')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ name: 'Mains' });
+    expect(catRes.status).toBe(201);
+    tenantACatId = catRes.body.data.id;
+
+    const itemRes = await request(app)
+      .post('/api/v1/menu/items')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        categoryId: tenantACatId,
+        name: 'Dal Tadka',
+        basePrice: 200,
+        foodType: 'veg'
+      });
+    expect(itemRes.status).toBe(201);
+    tenantAItemId = itemRes.body.data.id;
+
+    const tblRes = await request(app)
+      .post('/api/v1/tables')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ tableNumber: 'T1', capacity: 4 });
+    expect(tblRes.status).toBe(201);
+    tenantATableId = tblRes.body.data.id;
+
+    // Restaurant B CANNOT read or modify Restaurant A's menu items or tables
+    const bReadAItems = await request(app)
+      .get('/api/v1/menu/items')
+      .set('Authorization', `Bearer ${tenantBToken}`);
+    expect(bReadAItems.status).toBe(200);
+    expect(bReadAItems.body.data.find((i: any) => i.id === tenantAItemId)).toBeUndefined();
+
+    const bEditATable = await request(app)
+      .patch(`/api/v1/tables/${tenantATableId}`)
+      .set('Authorization', `Bearer ${tenantBToken}`)
+      .send({ status: 'cleaning' });
+    expect(bEditATable.status).toBe(404);
+  });
+
+  it('4. Staff RBAC permissions & Super Admin isolation from tenant transactions are enforced', async () => {
+    const rolesRes = await request(app)
+      .get('/api/v1/staff/roles')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    const kitchenRole = rolesRes.body.data.roles.find((r: any) => r.slug === 'kitchen');
+    expect(kitchenRole).toBeTruthy();
+
+    const staffRes = await request(app)
+      .post('/api/v1/staff/users')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        username: 'chef1',
+        fullName: 'Chef Ramesh',
+        password: 'Password@123',
+        roleId: kitchenRole.id
+      });
+    expect(staffRes.status).toBe(201);
+
+    const chefLogin = await request(app).post('/api/v1/auth/login').send({
+      loginType: 'restaurant',
+      restaurantCode: tenantASlug,
+      username: 'chef1',
+      password: 'Password@123'
+    });
+    expect(chefLogin.status).toBe(200);
+    const chefToken = chefLogin.body.data.accessToken;
+
+    // Kitchen staff CANNOT access settings or generate invoices
+    const deniedSettings = await request(app)
+      .patch('/api/v1/restaurant/profile')
+      .set('Authorization', `Bearer ${chefToken}`)
+      .send({ invoicePrefix: 'HACK' });
+    expect(deniedSettings.status).toBe(403);
+
+    // Super Admin CANNOT call tenant order/POS endpoints
+    const adminDeniedPos = await request(app)
+      .get('/api/v1/orders')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(adminDeniedPos.status).toBe(403);
+  });
+
+  it('5. Full POS order -> incremental KOT -> active table lock -> idempotent invoice & split payment', async () => {
+    // Create Dine-in order on Table T1
+    const ordRes = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        orderType: 'dine_in',
+        tableId: tenantATableId,
+        items: [{ menuItemId: tenantAItemId, quantity: 2 }]
+      });
+    expect(ordRes.status).toBe(201);
+    tenantAOrderId = ordRes.body.data.id;
+    // Server-side calc: 2 * 200 = 400 + 5% GST = 420.00
+    expect(ordRes.body.data.grand_total).toBe('420.00');
+
+    // Table with active unpaid order CANNOT be marked available
+    const releaseFail = await request(app)
+      .patch(`/api/v1/tables/${tenantATableId}`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ status: 'available' });
+    expect(releaseFail.status).toBe(409);
+
+    // Send first KOT
+    const kot1 = await request(app)
+      .post('/api/v1/kot/send')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ orderId: tenantAOrderId });
+    expect(kot1.status).toBe(201);
+    expect(kot1.body.data[0].items[0].quantity).toBe(2);
+
+    // Add 1 more quantity & send incremental KOT
+    await request(app)
+      .post(`/api/v1/orders/${tenantAOrderId}/items`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ items: [{ menuItemId: tenantAItemId, quantity: 1 }] });
+
+    const kot2 = await request(app)
+      .post('/api/v1/kot/send')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ orderId: tenantAOrderId });
+    expect(kot2.status).toBe(201);
+    expect(kot2.body.data[0].items[0].quantity).toBe(1);
+
+    // Reprint KOT increments count
+    const reprintKot = await request(app)
+      .post(`/api/v1/kot/${kot2.body.data[0].id}/reprint`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(reprintKot.status).toBe(200);
+    expect(reprintKot.body.data.isReprint).toBe(true);
+    expect(reprintKot.body.data.print_count).toBe(2);
+
+    // Generate Invoice with idempotency key (call twice -> same invoice!)
+    const invKey = `inv-${tenantAOrderId}`;
+    const inv1 = await request(app)
+      .post('/api/v1/billing/invoices')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .set('Idempotency-Key', invKey)
+      .send({ orderId: tenantAOrderId });
+    expect(inv1.status).toBe(201);
+    tenantAInvoiceId = inv1.body.data.id;
+
+    const inv2 = await request(app)
+      .post('/api/v1/billing/invoices')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .set('Idempotency-Key', invKey)
+      .send({ orderId: tenantAOrderId });
+    expect(inv2.status).toBe(201);
+    expect(inv2.body.data.id).toBe(tenantAInvoiceId);
+    expect(inv2.body.data.grand_total).toBe('630.00'); // 3 * 200 + 5% = 630.00
+
+    // Split payment (UPI 400 + Cash 230) with idempotency key sent twice
+    const payKey = `pay-${Date.now()}`;
+    const payPayload = {
+      invoiceId: tenantAInvoiceId,
+      idempotencyKey: payKey,
+      payments: [
+        { paymentMethod: 'upi', amount: 400, referenceNumber: 'UPI123456' },
+        { paymentMethod: 'cash', amount: 230 }
+      ]
+    };
+    const pay1 = await request(app)
+      .post('/api/v1/billing/payments')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send(payPayload);
+    expect(pay1.status).toBe(201);
+    expect(pay1.body.data.status).toBe('paid');
+
+    const pay2 = await request(app)
+      .post('/api/v1/billing/payments')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send(payPayload);
+    expect(pay2.status).toBe(201);
+    expect(pay2.body.data.paid_amount).toBe('630.00');
+    expect(pay2.body.data.payments.length).toBe(2);
+
+    // Table is now released & available
+    const tblsAfter = await request(app)
+      .get('/api/v1/tables')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    const t1 = tblsAfter.body.data.find((t: any) => t.id === tenantATableId);
+    expect(t1.status).toBe('available');
+    expect(t1.active_order_id).toBeNull();
+  });
+
+  it('6. Reports are tenant-isolated and Super Admin suspension blocks restaurant login & API', async () => {
+    const repA = await request(app)
+      .get('/api/v1/reports/dashboard')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(repA.status).toBe(200);
+    expect(repA.body.data.summary.grossSales).toBe(630);
+    expect(repA.body.data.summary.paidTotal).toBe(630);
+    expect(Array.isArray(repA.body.data.salesTrend)).toBe(true);
+    expect(Array.isArray(repA.body.data.orderTypeBreakdown)).toBe(true);
+    expect(Array.isArray(repA.body.data.categorySales)).toBe(true);
+    expect(Array.isArray(repA.body.data.recentOrders)).toBe(true);
+    expect(repA.body.data.liveStatus?.tables?.total).toBeGreaterThanOrEqual(1);
+
+    const repB = await request(app)
+      .get('/api/v1/reports/dashboard')
+      .set('Authorization', `Bearer ${tenantBToken}`);
+    expect(repB.status).toBe(200);
+    expect(repB.body.data.summary.grossSales).toBe(0);
+    expect(repB.body.data.recentOrders.length).toBe(0);
+
+    // Super Admin suspends Restaurant A
+    const suspRes = await request(app)
+      .patch(`/api/v1/super-admin/tenants/${tenantAId}`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ status: 'suspended', suspensionReason: 'Test suspension' });
+    expect(suspRes.status).toBe(200);
+
+    // Suspended Restaurant A is blocked from API and Login
+    const blockedApi = await request(app)
+      .get('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(blockedApi.status).toBe(403);
+
+    const blockedLogin = await request(app).post('/api/v1/auth/login').send({
+      loginType: 'restaurant',
+      restaurantCode: tenantASlug,
+      username: 'owner',
+      password: 'Password@123'
+    });
+    expect(blockedLogin.status).toBe(403);
+
+    // Reactivate Restaurant A
+    const reactivateRes = await request(app)
+      .patch(`/api/v1/super-admin/tenants/${tenantAId}`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ status: 'active' });
+    expect(reactivateRes.status).toBe(200);
+
+    const loginRestored = await request(app).post('/api/v1/auth/login').send({
+      loginType: 'restaurant',
+      restaurantCode: tenantASlug,
+      username: 'owner',
+      password: 'Password@123'
+    });
+    expect(loginRestored.status).toBe(200);
+  });
+
+  it('7. Super Admin can inspect details, edit restaurant, manage payments, archive and restore tenant', async () => {
+    // 1. Inspect detailed view (without leaking private order/invoice line items)
+    const detailRes = await request(app)
+      .get(`/api/v1/super-admin/tenants/${tenantBId}`)
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(detailRes.status).toBe(200);
+    expect(detailRes.body.data.tenant.slug).toBe(tenantBSlug);
+    expect(detailRes.body.data.usage.branches).toBeGreaterThanOrEqual(1);
+    expect(Array.isArray(detailRes.body.data.branches)).toBe(true);
+    expect(Array.isArray(detailRes.body.data.subscriptions)).toBe(true);
+
+    // 2. Edit restaurant & owner contact details
+    const editRes = await request(app)
+      .patch(`/api/v1/super-admin/tenants/${tenantBId}`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({
+        displayName: 'Beta Cafe Updated',
+        businessType: 'cafe',
+        city: 'Udaipur',
+        state: 'Rajasthan',
+        address: 'Lake Pichola Road',
+        pinCode: '313001',
+        ownerName: 'Neha Kapoor Updated',
+        unlockOwner: true
+      });
+    expect(editRes.status).toBe(200);
+    expect(editRes.body.data.display_name).toBe('Beta Cafe Updated');
+    expect(editRes.body.data.business_type).toBe('cafe');
+
+    // 3. Assign subscription with manual payment & update payment status
+    const plansRes = await request(app)
+      .get('/api/v1/super-admin/plans')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(plansRes.status).toBe(200);
+    const planId = plansRes.body.data[0].id;
+
+    const subAssign = await request(app)
+      .post(`/api/v1/super-admin/tenants/${tenantBId}/subscriptions`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({
+        planId,
+        status: 'active',
+        durationDays: 30,
+        amountInr: 499,
+        paymentMethod: 'upi',
+        referenceNumber: 'UPI-TEST-999'
+      });
+    expect(subAssign.status).toBe(201);
+
+    const detailAfterSub = await request(app)
+      .get(`/api/v1/super-admin/tenants/${tenantBId}`)
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(detailAfterSub.body.data.payments.length).toBeGreaterThanOrEqual(1);
+    const paymentId = detailAfterSub.body.data.payments[0].id;
+
+    const payPatch = await request(app)
+      .patch(`/api/v1/super-admin/tenants/${tenantBId}/payments/${paymentId}`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ status: 'refunded', notes: 'Test adjustment' });
+    expect(payPatch.status).toBe(200);
+    expect(payPatch.body.data.status).toBe('refunded');
+
+    // 4. Archive tenant and confirm login/API are blocked & tenant appears under status=archived
+    const archRes = await request(app)
+      .delete(`/api/v1/super-admin/tenants/${tenantBId}`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ reason: 'End of integration test' });
+    expect(archRes.status).toBe(200);
+
+    const blockedLoginAfterArchive = await request(app).post('/api/v1/auth/login').send({
+      loginType: 'restaurant',
+      restaurantCode: tenantBSlug,
+      username: 'owner',
+      password: 'Password@123'
+    });
+    expect(blockedLoginAfterArchive.status).toBe(401);
+
+    const blockedApiAfterArchive = await request(app)
+      .get('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantBToken}`);
+    expect(blockedApiAfterArchive.status).toBe(401);
+
+    const archivedList = await request(app)
+      .get('/api/v1/super-admin/tenants?status=archived')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(archivedList.status).toBe(200);
+    expect(archivedList.body.data.items.some((t: any) => t.id === tenantBId)).toBe(true);
+
+    // 5. Restore archived tenant and verify login works again
+    const restoreRes = await request(app)
+      .post(`/api/v1/super-admin/tenants/${tenantBId}/restore`)
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(restoreRes.status).toBe(200);
+
+    const loginAfterRestore = await request(app).post('/api/v1/auth/login').send({
+      loginType: 'restaurant',
+      restaurantCode: tenantBSlug,
+      username: 'owner',
+      password: 'Password@123'
+    });
+    expect(loginAfterRestore.status).toBe(200);
+  });
+
+  it('8. Menu categories support active/inactive POS filtering and delete with move or cascade archive', async () => {
+    const c1 = await request(app)
+      .post('/api/v1/menu/categories')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ name: 'Cat One', description: 'Source cat' });
+    expect(c1.status).toBe(201);
+    const cat1Id = c1.body.data.id;
+
+    const c2 = await request(app)
+      .post('/api/v1/menu/categories')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ name: 'Cat Two', description: 'Target cat' });
+    expect(c2.status).toBe(201);
+    const cat2Id = c2.body.data.id;
+
+    const itemRes = await request(app)
+      .post('/api/v1/menu/items')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        categoryId: cat1Id,
+        name: 'Cat Test Paneer Roll',
+        basePrice: 120,
+        foodType: 'veg',
+        kitchenStation: 'Main Kitchen'
+      });
+    expect(itemRes.status).toBe(201);
+    const rollId = itemRes.body.data.id;
+
+    // Deactivate Cat One -> hidden from POS activeOnly categories and available items
+    const deact = await request(app)
+      .patch(`/api/v1/menu/categories/${cat1Id}`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ isActive: false });
+    expect(deact.status).toBe(200);
+    expect(deact.body.data.is_active).toBe(false);
+
+    const posCats = await request(app)
+      .get('/api/v1/menu/categories?activeOnly=true')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(posCats.body.data.some((c: any) => c.id === cat1Id)).toBe(false);
+
+    const posItems = await request(app)
+      .get('/api/v1/menu/items?available=true')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(posItems.body.data.some((i: any) => i.id === rollId)).toBe(false);
+
+    // Deleting Cat One without itemAction fails when it still contains items
+    const delNoAction = await request(app)
+      .delete(`/api/v1/menu/categories/${cat1Id}`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(delNoAction.status).toBe(400);
+
+    // Deleting Cat One with itemAction: 'move' switches rollId to Cat Two
+    const delMove = await request(app)
+      .delete(`/api/v1/menu/categories/${cat1Id}`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ itemAction: 'move', targetCategoryId: cat2Id });
+    expect(delMove.status).toBe(200);
+    expect(delMove.body.data.movedItems).toBe(1);
+
+    const itemsAfterMove = await request(app)
+      .get('/api/v1/menu/items?available=true')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    const movedRoll = itemsAfterMove.body.data.find((i: any) => i.id === rollId);
+    expect(movedRoll).toBeTruthy();
+    expect(movedRoll.category_id).toBe(cat2Id);
+
+    // Deleting Cat Two with itemAction: 'delete' archives both Cat Two and its item(s)
+    const delCascade = await request(app)
+      .delete(`/api/v1/menu/categories/${cat2Id}`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ itemAction: 'delete' });
+    expect(delCascade.status).toBe(200);
+    expect(delCascade.body.data.archivedItems).toBe(1);
+
+    const itemsAfterDel = await request(app)
+      .get('/api/v1/menu/items')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(itemsAfterDel.body.data.some((i: any) => i.id === rollId)).toBe(false);
+  });
+
+  it('9. Staff management supports CSV template, bulk CSV import/update, and password-safe CSV export', async () => {
+    const tplRes = await request(app)
+      .get('/api/v1/staff/users/import-template')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(tplRes.status).toBe(200);
+    expect(tplRes.headers['content-type']).toContain('text/csv');
+    expect(tplRes.text).toContain('username,full_name,mobile,email,role,password,is_active,branch_code');
+    expect(tplRes.text).toContain('cashier_rahul');
+
+    // Import new cashier + invalid rows + attempt to deactivate primary owner
+    const importCsv1 = [
+      'username,full_name,mobile,email,role,password,is_active,branch_code',
+      'cashier_csv,Csv Cashier,9876500001,cashier@alpha.example,cashier,Staff@123,true,',
+      'owner,Owner Guard,9800000001,,owner,,false,',
+      'baduser,Missing Role User,9876500002,bad@alpha.example,nonexistent_role,,true,'
+    ].join('\n');
+
+    const impRes1 = await request(app)
+      .post('/api/v1/staff/users/import-csv')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ csvText: importCsv1 });
+    expect(impRes1.status).toBe(200);
+    expect(impRes1.body.data.created).toBe(1);
+    expect(impRes1.body.data.errors).toHaveLength(2);
+    expect(impRes1.body.data.errors.some((e: any) => e.error.includes('owner'))).toBe(true);
+
+    // Imported staff can log in immediately
+    const staffLogin = await request(app).post('/api/v1/auth/login').send({
+      loginType: 'restaurant',
+      restaurantCode: tenantASlug,
+      username: 'cashier_csv',
+      password: 'Staff@123'
+    });
+    expect(staffLogin.status).toBe(200);
+    expect(staffLogin.body.data.accessToken).toBeTruthy();
+
+    // Skipping duplicates when updateExisting=false
+    const impSkip = await request(app)
+      .post('/api/v1/staff/users/import-csv?updateExisting=false')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        csvText: 'username,full_name,mobile,email,role,password,is_active,branch_code\ncashier_csv,Ignored Name,9876500001,,cashier,,true,'
+      });
+    expect(impSkip.status).toBe(200);
+    expect(impSkip.body.data.skipped).toBe(1);
+    expect(impSkip.body.data.updated).toBe(0);
+
+    // Updating existing staff when updateExisting=true
+    const impUpdate = await request(app)
+      .post('/api/v1/staff/users/import-csv?updateExisting=true')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        csvText: 'username,full_name,mobile,email,role,password,is_active,branch_code\ncashier_csv,Csv Cashier Updated,9876500099,updated@alpha.example,captain,,true,'
+      });
+    expect(impUpdate.status).toBe(200);
+    expect(impUpdate.body.data.updated).toBe(1);
+    expect(impUpdate.body.data.created).toBe(0);
+
+    // Exporting staff CSV includes updated details without leaking passwords or hashes
+    const expRes = await request(app)
+      .get('/api/v1/staff/users/export')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(expRes.status).toBe(200);
+    expect(expRes.headers['content-type']).toContain('text/csv');
+    expect(expRes.text).toContain('cashier_csv,Csv Cashier Updated,9876500099,updated@alpha.example,captain,,true,');
+    expect(expRes.text).not.toContain('Staff@123');
+    expect(expRes.text).not.toContain('$2b$');
+
+    // Tenant B export must remain isolated
+    const expB = await request(app)
+      .get('/api/v1/staff/users/export')
+      .set('Authorization', `Bearer ${tenantBToken}`);
+    expect(expB.status).toBe(200);
+    expect(expB.text).not.toContain('cashier_csv');
+  });
+
+  it('10. Customers CRM supports creation, order auto-linking, history, CSV import/export, and tenant isolation', async () => {
+    // Create customer via API
+    const createRes = await request(app)
+      .post('/api/v1/customers')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        name: 'Ananya Roy',
+        phone: '9988776655',
+        email: 'ananya@alpha.example',
+        gstin: '27ABCDE1234F1Z5',
+        address: 'FC Road, Pune',
+        tags: 'VIP, Regular'
+      });
+    expect(createRes.status).toBe(201);
+    const custId = createRes.body.data.id;
+
+    // Reject duplicate active phone within same restaurant
+    const dupRes = await request(app)
+      .post('/api/v1/customers')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ name: 'Duplicate', phone: '9988776655' });
+    expect(dupRes.status).toBe(409);
+
+    // Order with new phone auto-creates & links customer in directory
+    const ordRes = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        orderType: 'takeaway',
+        customerName: 'Vikram Singh',
+        customerPhone: '9911223344',
+        items: []
+      });
+    expect(ordRes.status).toBe(201);
+    expect(ordRes.body.data.customer_id).toBeTruthy();
+
+    // Updating order customer phone links to existing customer Ananya Roy
+    const patchOrdRes = await request(app)
+      .patch(`/api/v1/orders/${ordRes.body.data.id}/details`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        customerName: 'Ananya Roy',
+        customerPhone: '9988776655',
+        orderNotes: 'Ring bell once'
+      });
+    expect(patchOrdRes.status).toBe(200);
+    expect(patchOrdRes.body.data.customer_id).toBe(custId);
+
+    // Detail endpoint includes linked orders
+    const detailRes = await request(app)
+      .get(`/api/v1/customers/${custId}`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(detailRes.status).toBe(200);
+    expect(detailRes.body.data.orders.some((o: any) => o.id === ordRes.body.data.id)).toBe(true);
+
+    // CSV template, import, and export
+    const tplRes = await request(app)
+      .get('/api/v1/customers/import-template')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(tplRes.status).toBe(200);
+    expect(tplRes.headers['content-type']).toContain('text/csv');
+
+    const impRes = await request(app)
+      .post('/api/v1/customers/import-csv')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        csvText:
+          'name,phone,email,gstin,address,tags,notes,is_active\n' +
+          'Meera Nair,9800112233,meera@alpha.example,,Kothrud,Regular,,true\n' +
+          'Ananya Roy Updated,9988776655,,,,,Prefers corner table,true'
+      });
+    expect(impRes.status).toBe(200);
+    expect(impRes.body.data.created).toBe(1);
+    expect(impRes.body.data.updated).toBe(1);
+
+    const expRes = await request(app)
+      .get('/api/v1/customers/export')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(expRes.status).toBe(200);
+    expect(expRes.text).toContain('Ananya Roy Updated,9988776655');
+    expect(expRes.text).toContain('Meera Nair,9800112233');
+
+    // Tenant isolation: Restaurant B cannot view Restaurant A's customer
+    const isoRes = await request(app)
+      .get(`/api/v1/customers/${custId}`)
+      .set('Authorization', `Bearer ${tenantBToken}`);
+    expect(isoRes.status).toBe(404);
+
+    // Archive customer
+    const delRes = await request(app)
+      .delete(`/api/v1/customers/${custId}`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(delRes.status).toBe(200);
+  });
+
+  it('11. Orders API supports combined takeaway,delivery filter and returns total summary counts', async () => {
+    const delOrdRes = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        orderType: 'delivery',
+        customerName: 'Rohan Kulkarni',
+        customerPhone: '9822001122',
+        deliveryAddress: 'FC Road Pune',
+        items: [{ menuItemId: tenantAItemId, quantity: 1 }]
+      });
+    expect(delOrdRes.status).toBe(201);
+
+    const tdListRes = await request(app)
+      .get('/api/v1/orders?orderType=takeaway,delivery&limit=100')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(tdListRes.status).toBe(200);
+    const tdData = tdListRes.body.data;
+    expect(tdData.items.length).toBeGreaterThanOrEqual(2);
+    expect(tdData.items.every((o: any) => o.order_type === 'takeaway' || o.order_type === 'delivery')).toBe(true);
+    expect(tdData.summary.totalOrders).toBe(tdData.total);
+    expect(tdData.summary.takeawayOrders).toBeGreaterThanOrEqual(1);
+    expect(tdData.summary.deliveryOrders).toBeGreaterThanOrEqual(1);
+    expect(tdData.summary.totalAmount).toBeGreaterThan(0);
+  });
+});

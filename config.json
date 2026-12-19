@@ -1,0 +1,46 @@
+{
+  "app": {
+    "name": "VyaparBite Restaurant POS",
+    "defaultCurrency": "INR",
+    "defaultTimeZone": "Asia/Kolkata",
+    "defaultLocale": "en-IN",
+    "supportEmail": "support@example.com"
+  },
+  "features": {
+    "enableDelivery": true,
+    "enableTableManagement": true,
+    "enableSubscriptions": true,
+    "enableCsvExport": true,
+    "requireEmailOnRegistration": false,
+    "enableSplitPayments": true,
+    "enablePartialPayments": true
+  },
+  "printing": {
+    "defaultPaperWidth": "80mm",
+    "supportedPaperWidths": ["58mm", "80mm", "A4"],
+    "showLogo": true,
+    "showReprintWatermark": true
+  },
+  "gst": {
+    "defaultRates": [0, 5, 12, 18, 28],
+    "defaultTaxRate": 5,
+    "allowRestaurantOverrides": true,
+    "defaultTaxMode": "cgst_sgst"
+  },
+  "auth": {
+    "accessTokenTtlMinutes": 15,
+    "refreshTokenTtlDays": 7,
+    "maxFailedLoginAttempts": 5,
+    "lockoutMinutes": 15,
+    "minPasswordLength": 8
+  },
+  "subscriptions": {
+    "defaultTrialPlanCode": "trial",
+    "defaultGracePeriodDays": 7
+  },
+  "uploads": {
+    "maxLogoSizeMb": 2,
+    "maxImageSizeMb": 3,
+    "allowedMimeTypes": ["image/png", "image/jpeg", "image/webp"]
+  }
+}
