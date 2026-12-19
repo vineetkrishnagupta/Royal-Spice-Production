@@ -29,11 +29,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-4 z-50 flex flex-col gap-2 sm:max-w-sm sm:w-full pointer-events-none">
+      <div
+        aria-live="polite"
+        aria-atomic="true"
+        className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-4 z-50 flex flex-col gap-2 sm:max-w-sm sm:w-full pointer-events-none"
+      >
         {toasts.map((t) => (
           <div
             key={t.id}
-            role="status"
+            role={t.variant === 'error' ? 'alert' : 'status'}
             className={`pointer-events-auto flex items-start gap-3 rounded-xl px-4 py-3 shadow-lg border text-sm font-medium ${
               t.variant === 'success'
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
@@ -46,7 +50,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             {t.variant === 'error' && <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />}
             {t.variant === 'info' && <Info className="w-5 h-5 text-orange-400 shrink-0 mt-0.5" />}
             <span className="flex-1">{t.message}</span>
-            <button type="button" onClick={() => dismiss(t.id)} className="opacity-60 hover:opacity-100">
+            <button
+              type="button"
+              onClick={() => dismiss(t.id)}
+              className="opacity-60 hover:opacity-100"
+              aria-label="Close notification"
+            >
               <X className="w-4 h-4" />
             </button>
           </div>

@@ -12,6 +12,8 @@ import {
   X
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { ErrorBoundary } from './ErrorBoundary';
+import { NetworkStatusBanner } from './NetworkStatusBanner';
 import { api } from '../../services/api';
 
 function prefetchSuperAdminRoute(target: string) {
@@ -221,8 +223,12 @@ export function SuperAdminLayout({ title, children }: { title: string; children:
           </div>
         </header>
 
+        <NetworkStatusBanner />
+
         <div className="flex-1 min-w-0 lg:overflow-y-auto">
-          <main className="p-3 sm:p-6 max-w-7xl w-full mx-auto">{children}</main>
+          <main className="p-3 sm:p-6 max-w-7xl w-full mx-auto">
+            <ErrorBoundary homePath="/">{children}</ErrorBoundary>
+          </main>
         </div>
       </div>
     </div>
