@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Archive, CreditCard, Edit2, Eye, KeyRound, Plus, RotateCcw } from 'lucide-react';
 import { SuperAdminLayout } from '../components/ui/SuperAdminLayout';
 import { DataTable } from '../components/ui/DataTable';
 import { RowActionsMenu } from '../components/ui/RowActionsMenu';
 import { Modal } from '../components/ui/Modal';
-import { TenantDetailModal } from '../components/tenants/TenantDetailModal';
 import { useToast } from '../components/ui/ToastContext';
 import { api, ApiError } from '../services/api';
 import { formatDateIst } from '../utils/format';
@@ -19,6 +19,7 @@ const BUSINESS_TYPES = [
 
 export function TenantsPage() {
   const { showToast } = useToast();
+  const navigate = useNavigate();
   const [tenants, setTenants] = useState<any[]>(
     () => api.peek<{ items: any[] }>('/super-admin/tenants?limit=50')?.items || []
   );
@@ -27,10 +28,6 @@ export function TenantsPage() {
     () => !(api.peek('/super-admin/tenants?limit=50') && api.peek('/super-admin/plans'))
   );
   const [statusFilter, setStatusFilter] = useState('');
-
-  // Detail modal state
-  const [detailTenantId, setDetailTenantId] = useState<string | null>(null);
-  const [detailReloadKey, setDetailReloadKey] = useState(0);
 
   // Create modal state
   const [createOpen, setCreateOpen] = useState(false);
@@ -46,25 +43,6 @@ export function TenantsPage() {
     city: '',
     state: 'Karnataka',
     planCode: 'trial'
-  });
-
-  // Edit modal state
-  const [editTarget, setEditTarget] = useState<any>(null);
-  const [editForm, setEditForm] = useState({
-    name: '',
-    displayName: '',
-    businessType: 'restaurant',
-    status: 'active' as 'active' | 'suspended' | 'inactive',
-    suspensionReason: '',
-    city: '',
-    state: '',
-    pinCode: '',
-    address: '',
-    phone: '',
-    email: '',
-    ownerName: '',
-    ownerMobile: '',
-    ownerEmail: ''
   });
 
   // Subscription modal state
@@ -117,7 +95,6 @@ export function TenantsPage() {
       ]);
       setTenants(tRes.items || []);
       setPlans(pRes);
-      setDetailReloadKey((k) => k + 1);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to load tenants', 'error');
     } finally {
@@ -154,54 +131,6 @@ export function TenantsPage() {
       loadData();
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to create tenant', 'error');
-    }
-  };
-
-  const openEditModal = (t: any) => {
-    setEditTarget(t);
-    setEditForm({
-      name: t.name || '',
-      displayName: t.display_name || '',
-      businessType: t.business_type || 'restaurant',
-      status: t.status || 'active',
-      suspensionReason: t.suspension_reason || '',
-      city: t.city || '',
-      state: t.state || '',
-      pinCode: t.pin_code || '',
-      address: t.address || '',
-      phone: t.restaurant_phone || t.owner_mobile || '',
-      email: t.restaurant_email || '',
-      ownerName: t.owner_name || '',
-      ownerMobile: t.owner_mobile || '',
-      ownerEmail: t.owner_email || ''
-    });
-  };
-
-  const handleSaveEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editTarget) return;
-    try {
-      await api.patch(`/super-admin/tenants/${editTarget.id}`, {
-        name: editForm.name,
-        displayName: editForm.displayName,
-        businessType: editForm.businessType,
-        status: editForm.status,
-        suspensionReason: editForm.status === 'active' ? null : editForm.suspensionReason || null,
-        city: editForm.city || null,
-        state: editForm.state || null,
-        pinCode: editForm.pinCode || null,
-        address: editForm.address || null,
-        phone: editForm.phone || null,
-        email: editForm.email.trim(),
-        ownerName: editForm.ownerName || undefined,
-        ownerMobile: editForm.ownerMobile || undefined,
-        ownerEmail: editForm.ownerEmail.trim()
-      });
-      setEditTarget(null);
-      showToast('Restaurant details updated', 'success');
-      loadData();
-    } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Failed to update restaurant', 'error');
     }
   };
 
@@ -305,9 +234,6 @@ export function TenantsPage() {
       }
       setArchiveTarget(null);
       setArchiveReason('');
-      if (detailTenantId === archiveTarget.id && !isArchived) {
-        setDetailTenantId(null);
-      }
       loadData();
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Action failed', 'error');
@@ -360,7 +286,9 @@ export function TenantsPage() {
             render: (t) => (
               <button
                 type="button"
-                onClick={() => setDetailTenantId(t.id)}
+                onMouseEnter={() => api.prefetch(`/super-admin/tenants/${t.id}`)}
+                onFocus={() => api.prefetch(`/super-admin/tenants/${t.id}`)}
+                onClick={() => navigate(`/tenants/${t.id}`)}
                 className="text-left group"
               >
                 <div className="font-bold text-slate-900 group-hover:text-orange-600 transition-colors">
@@ -458,14 +386,14 @@ export function TenantsPage() {
                     key: 'details',
                     label: 'View Details & Usage',
                     icon: <Eye className="w-3.5 h-3.5" />,
-                    onClick: () => setDetailTenantId(t.id)
+                    onClick: () => navigate(`/tenants/${t.id}`)
                   },
                   {
                     key: 'edit',
                     label: 'Edit Restaurant',
                     icon: <Edit2 className="w-3.5 h-3.5" />,
                     hidden: Boolean(t.archived_at),
-                    onClick: () => openEditModal(t)
+                    onClick: () => navigate(`/tenants/${t.id}?tab=edit`)
                   },
                   {
                     key: 'plan',
@@ -500,21 +428,6 @@ export function TenantsPage() {
         ]}
       />
 
-      {/* Tenant Comprehensive Detail Modal */}
-      <TenantDetailModal
-        tenantId={detailTenantId}
-        reloadKey={detailReloadKey}
-        onClose={() => setDetailTenantId(null)}
-        onEdit={(t) => openEditModal(t)}
-        onManageSub={(t) => openSubModal(t)}
-        onResetOwner={(t) => openResetModal(t)}
-        onArchiveOrRestore={(t) => {
-          setArchiveReason('');
-          setArchiveTarget(t);
-        }}
-        onRefreshParent={loadData}
-      />
-
       {/* Create Restaurant Modal */}
       <Modal isOpen={createOpen} onClose={() => setCreateOpen(false)} title="Create Restaurant Tenant" size="lg">
         <form onSubmit={handleCreateTenant} className="space-y-4">
@@ -542,92 +455,6 @@ export function TenantsPage() {
           <div className="flex justify-end gap-3">
             <button type="button" onClick={() => setCreateOpen(false)} className="px-4 py-2 rounded-xl border text-sm">Cancel</button>
             <button type="submit" className="px-5 py-2 rounded-xl bg-orange-600 text-white text-sm font-semibold">Create Restaurant</button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Edit Restaurant & Owner Modal */}
-      <Modal
-        isOpen={Boolean(editTarget)}
-        onClose={() => setEditTarget(null)}
-        title={`Edit Restaurant — ${editTarget?.display_name || ''}`}
-        size="lg"
-      >
-        <form onSubmit={handleSaveEdit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Legal Name *</label>
-              <input type="text" required value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Display Name *</label>
-              <input type="text" required value={editForm.displayName} onChange={(e) => setEditForm({ ...editForm, displayName: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Business Type</label>
-              <select value={editForm.businessType} onChange={(e) => setEditForm({ ...editForm, businessType: e.target.value })} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2">
-                {BUSINESS_TYPES.map((bt) => (
-                  <option key={bt.value} value={bt.value}>{bt.label}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Account Status</label>
-              <select value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value as any })} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2">
-                <option value="active">Active</option>
-                <option value="suspended">Suspended</option>
-                <option value="inactive">Inactive</option>
-              </select>
-            </div>
-            {editForm.status !== 'active' && (
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-600 mb-1">Suspension / Inactive Reason</label>
-                <input type="text" value={editForm.suspensionReason} onChange={(e) => setEditForm({ ...editForm, suspensionReason: e.target.value })} placeholder="Reason visible in logs / enforcement" className="w-full rounded-xl border border-slate-300 px-3 py-2" />
-              </div>
-            )}
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Address</label>
-              <input type="text" value={editForm.address} onChange={(e) => setEditForm({ ...editForm, address: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">PIN Code</label>
-              <input type="text" value={editForm.pinCode} onChange={(e) => setEditForm({ ...editForm, pinCode: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">City</label>
-              <input type="text" value={editForm.city} onChange={(e) => setEditForm({ ...editForm, city: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">State</label>
-              <input type="text" value={editForm.state} onChange={(e) => setEditForm({ ...editForm, state: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Restaurant Phone</label>
-              <input type="tel" value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Restaurant Email</label>
-              <input type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
-            </div>
-            <div className="sm:col-span-2 border-t border-slate-200 pt-2 text-xs font-bold text-slate-500 uppercase">
-              Owner Contact Details
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Owner Name</label>
-              <input type="text" value={editForm.ownerName} onChange={(e) => setEditForm({ ...editForm, ownerName: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Owner Mobile</label>
-              <input type="tel" value={editForm.ownerMobile} onChange={(e) => setEditForm({ ...editForm, ownerMobile: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-600 mb-1">Owner Email</label>
-              <input type="email" value={editForm.ownerEmail} onChange={(e) => setEditForm({ ...editForm, ownerEmail: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
-            </div>
-          </div>
-          <div className="flex justify-end gap-3">
-            <button type="button" onClick={() => setEditTarget(null)} className="px-4 py-2 rounded-xl border text-sm">Cancel</button>
-            <button type="submit" className="px-5 py-2 rounded-xl bg-orange-600 text-white text-sm font-semibold">Save Changes</button>
           </div>
         </form>
       </Modal>

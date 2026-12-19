@@ -11,85 +11,316 @@ import { provisionTenantDefaults } from '../tenants/provisioning.service.js';
 import { writeAuditLog } from '../../utils/audit.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors.js';
 import { parsePagination } from '../../utils/pagination.js';
+import { superAdminTenantDataRouter } from './superAdminTenantData.routes.js';
 
 export const superAdminRouter = Router();
 superAdminRouter.use(authenticate, requireSuperAdmin);
+superAdminRouter.use('/tenants/:id', superAdminTenantDataRouter);
 
 const cfg = loadAppConfig();
 
 superAdminRouter.get('/dashboard', async (_req, res, next) => {
   try {
     const data = await withSuperAdminContext(async (client) => {
-      const tenantCounts = await client.query<{
-        total: string;
-        active: string;
-        suspended: string;
-        inactive: string;
+      const overviewRes = await client.query<{
+        t_total: string;
+        t_active: string;
+        t_suspended: string;
+        t_inactive: string;
+        t_archived: string;
+        t_onboarded: string;
+        t_pending_onboarding: string;
+        t_new_7d: string;
+        t_new_30d: string;
+        s_trial: string;
+        s_active: string;
+        s_grace: string;
+        s_expired: string;
+        s_suspended: string;
+        s_cancelled: string;
+        s_expiring_7d: string;
+        active_branches: number;
+        active_users: number;
+        locked_users: number;
+        active_logins_24h: number;
+        pending_reset_tokens: number;
+        rev_total: string;
+        rev_count: string;
+        rev_month: string;
+        rev_month_count: string;
+        rev_pending: string;
+        rev_pending_count: string;
+        rev_refunded: string;
+        rev_failed_count: string;
       }>(
-        `SELECT
-          COUNT(*)::text AS total,
-          COUNT(*) FILTER (WHERE status = 'active')::text AS active,
-          COUNT(*) FILTER (WHERE status = 'suspended')::text AS suspended,
-          COUNT(*) FILTER (WHERE status = 'inactive')::text AS inactive
-         FROM tenants WHERE archived_at IS NULL`
-      );
-
-      const subCounts = await client.query<{
-        trial: string;
-        active: string;
-        grace_period: string;
-        expired: string;
-      }>(
-        `WITH latest_sub AS (
-          SELECT DISTINCT ON (tenant_id) tenant_id, status
-          FROM tenant_subscriptions
-          ORDER BY tenant_id, created_at DESC
+        `WITH tenant_agg AS (
+          SELECT
+            COUNT(*) FILTER (WHERE archived_at IS NULL)::text AS t_total,
+            COUNT(*) FILTER (WHERE archived_at IS NULL AND status = 'active')::text AS t_active,
+            COUNT(*) FILTER (WHERE archived_at IS NULL AND status = 'suspended')::text AS t_suspended,
+            COUNT(*) FILTER (WHERE archived_at IS NULL AND status = 'inactive')::text AS t_inactive,
+            COUNT(*) FILTER (WHERE archived_at IS NOT NULL)::text AS t_archived,
+            COUNT(*) FILTER (WHERE archived_at IS NULL AND onboarding_completed = TRUE)::text AS t_onboarded,
+            COUNT(*) FILTER (WHERE archived_at IS NULL AND onboarding_completed = FALSE)::text AS t_pending_onboarding,
+            COUNT(*) FILTER (WHERE archived_at IS NULL AND created_at >= NOW() - INTERVAL '7 days')::text AS t_new_7d,
+            COUNT(*) FILTER (WHERE archived_at IS NULL AND created_at >= NOW() - INTERVAL '30 days')::text AS t_new_30d
+          FROM tenants
+        ),
+        latest_sub AS (
+          SELECT DISTINCT ON (ts.tenant_id) ts.tenant_id, ts.status, ts.expires_at
+          FROM tenant_subscriptions ts
+          JOIN tenants t ON t.id = ts.tenant_id
+          WHERE t.archived_at IS NULL
+          ORDER BY ts.tenant_id, ts.created_at DESC
+        ),
+        sub_agg AS (
+          SELECT
+            COUNT(*) FILTER (WHERE status = 'trial')::text AS s_trial,
+            COUNT(*) FILTER (WHERE status = 'active')::text AS s_active,
+            COUNT(*) FILTER (WHERE status = 'grace_period')::text AS s_grace,
+            COUNT(*) FILTER (WHERE status = 'expired')::text AS s_expired,
+            COUNT(*) FILTER (WHERE status = 'suspended')::text AS s_suspended,
+            COUNT(*) FILTER (WHERE status = 'cancelled')::text AS s_cancelled,
+            COUNT(*) FILTER (
+              WHERE status IN ('trial', 'active')
+                AND expires_at > NOW()
+                AND expires_at <= NOW() + INTERVAL '7 days'
+            )::text AS s_expiring_7d
+          FROM latest_sub
+        ),
+        rev_agg AS (
+          SELECT
+            COALESCE(SUM(CASE WHEN status = 'paid' THEN amount_inr ELSE 0 END), 0)::text AS rev_total,
+            COUNT(*) FILTER (WHERE status = 'paid')::text AS rev_count,
+            COALESCE(SUM(CASE WHEN status = 'paid' AND (paid_at AT TIME ZONE 'Asia/Kolkata') >= date_trunc('month', NOW() AT TIME ZONE 'Asia/Kolkata') THEN amount_inr ELSE 0 END), 0)::text AS rev_month,
+            COUNT(*) FILTER (WHERE status = 'paid' AND (paid_at AT TIME ZONE 'Asia/Kolkata') >= date_trunc('month', NOW() AT TIME ZONE 'Asia/Kolkata'))::text AS rev_month_count,
+            COALESCE(SUM(CASE WHEN status = 'pending' THEN amount_inr ELSE 0 END), 0)::text AS rev_pending,
+            COUNT(*) FILTER (WHERE status = 'pending')::text AS rev_pending_count,
+            COALESCE(SUM(CASE WHEN status = 'refunded' THEN amount_inr ELSE 0 END), 0)::text AS rev_refunded,
+            COUNT(*) FILTER (WHERE status = 'failed')::text AS rev_failed_count
+          FROM subscription_payments
         )
         SELECT
-          COUNT(*) FILTER (WHERE status = 'trial')::text AS trial,
-          COUNT(*) FILTER (WHERE status = 'active')::text AS active,
-          COUNT(*) FILTER (WHERE status = 'grace_period')::text AS grace_period,
-          COUNT(*) FILTER (WHERE status = 'expired')::text AS expired
-        FROM latest_sub`
+          ta.*,
+          sa.*,
+          ra.*,
+          (SELECT COUNT(*)::int FROM branches b JOIN tenants t ON t.id = b.tenant_id WHERE t.archived_at IS NULL AND b.archived_at IS NULL) AS active_branches,
+          (SELECT COUNT(*)::int FROM app_users u JOIN tenants t ON t.id = u.tenant_id WHERE t.archived_at IS NULL AND u.user_scope = 'tenant_user' AND u.is_active = TRUE AND u.archived_at IS NULL) AS active_users,
+          (SELECT COUNT(*)::int FROM app_users u JOIN tenants t ON t.id = u.tenant_id WHERE t.archived_at IS NULL AND u.user_scope = 'tenant_user' AND u.archived_at IS NULL AND u.locked_until IS NOT NULL AND u.locked_until > NOW()) AS locked_users,
+          (SELECT COUNT(*)::int FROM app_users u JOIN tenants t ON t.id = u.tenant_id WHERE t.archived_at IS NULL AND u.user_scope = 'tenant_user' AND u.last_login_at >= NOW() - INTERVAL '24 hours') AS active_logins_24h,
+          (SELECT COUNT(*)::int FROM password_reset_tokens prt JOIN tenants t ON t.id = prt.tenant_id WHERE t.archived_at IS NULL AND prt.used_at IS NULL AND prt.expires_at > NOW()) AS pending_reset_tokens
+        FROM tenant_agg ta
+        CROSS JOIN sub_agg sa
+        CROSS JOIN rev_agg ra`
+      );
+      const ov = overviewRes.rows[0];
+
+      const revByMethodRes = await client.query<{ payment_method: string; total_inr: string; count: number }>(
+        `SELECT payment_method,
+                COALESCE(SUM(amount_inr), 0)::text AS total_inr,
+                COUNT(*)::int AS count
+         FROM subscription_payments
+         WHERE status = 'paid'
+         GROUP BY payment_method
+         ORDER BY SUM(amount_inr) DESC`
       );
 
-      const revRes = await client.query<{ total_revenue: string; payment_count: string }>(
-        `SELECT COALESCE(SUM(amount_inr), 0)::text AS total_revenue,
-                COUNT(*)::text AS payment_count
-         FROM subscription_payments WHERE status = 'paid'`
+      const monthlyRevRes = await client.query<{ month_key: string; label: string; revenue_inr: string; payment_count: number }>(
+        `SELECT to_char(date_trunc('month', paid_at AT TIME ZONE 'Asia/Kolkata'), 'YYYY-MM') AS month_key,
+                to_char(date_trunc('month', paid_at AT TIME ZONE 'Asia/Kolkata'), 'Mon YYYY') AS label,
+                COALESCE(SUM(amount_inr), 0)::text AS revenue_inr,
+                COUNT(*)::int AS payment_count
+         FROM subscription_payments
+         WHERE status = 'paid'
+           AND (paid_at AT TIME ZONE 'Asia/Kolkata') >= date_trunc('month', (NOW() AT TIME ZONE 'Asia/Kolkata') - INTERVAL '5 months')
+         GROUP BY 1, 2
+         ORDER BY 1 ASC`
       );
 
       const planDistRes = await client.query(
         `WITH latest_sub AS (
-          SELECT DISTINCT ON (tenant_id) tenant_id, plan_id
+          SELECT DISTINCT ON (ts.tenant_id) ts.tenant_id, ts.plan_id, ts.status
+          FROM tenant_subscriptions ts
+          JOIN tenants t ON t.id = ts.tenant_id
+          WHERE t.archived_at IS NULL
+          ORDER BY ts.tenant_id, ts.created_at DESC
+        ),
+        plan_rev AS (
+          SELECT plan_id, COALESCE(SUM(amount_inr), 0) AS revenue_inr
+          FROM subscription_payments
+          WHERE status = 'paid'
+          GROUP BY plan_id
+        )
+        SELECT sp.id, sp.name, sp.code, sp.price_inr, sp.billing_cycle,
+               COUNT(ls.tenant_id)::int AS tenant_count,
+               COUNT(*) FILTER (WHERE ls.status = 'active')::int AS active_count,
+               COUNT(*) FILTER (WHERE ls.status = 'trial')::int AS trial_count,
+               COUNT(*) FILTER (WHERE ls.status IN ('grace_period', 'expired'))::int AS at_risk_count,
+               COALESCE(pr.revenue_inr, 0)::text AS revenue_inr
+        FROM subscription_plans sp
+        LEFT JOIN latest_sub ls ON ls.plan_id = sp.id
+        LEFT JOIN plan_rev pr ON pr.plan_id = sp.id
+        GROUP BY sp.id, pr.revenue_inr
+        ORDER BY sp.sort_order ASC`
+      );
+
+      const businessTypeRes = await client.query<{ business_type: string; count: number; active_count: number }>(
+        `SELECT business_type,
+                COUNT(*)::int AS count,
+                COUNT(*) FILTER (WHERE status = 'active')::int AS active_count
+         FROM tenants
+         WHERE archived_at IS NULL
+         GROUP BY business_type
+         ORDER BY count DESC`
+      );
+
+      const topCitiesRes = await client.query<{ city: string; state: string | null; count: number }>(
+        `SELECT COALESCE(NULLIF(TRIM(rs.city), ''), 'Unspecified') AS city,
+                NULLIF(TRIM(rs.state), '') AS state,
+                COUNT(*)::int AS count
+         FROM tenants t
+         LEFT JOIN restaurant_settings rs ON rs.tenant_id = t.id
+         WHERE t.archived_at IS NULL
+         GROUP BY 1, 2
+         ORDER BY count DESC
+         LIMIT 8`
+      );
+
+      const dailySignupsRes = await client.query<{ day_key: string; signups: number }>(
+        `SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'Asia/Kolkata'), 'YYYY-MM-DD') AS day_key,
+                COUNT(*)::int AS signups
+         FROM tenants
+         WHERE archived_at IS NULL
+           AND (created_at AT TIME ZONE 'Asia/Kolkata') >= date_trunc('day', (NOW() AT TIME ZONE 'Asia/Kolkata') - INTERVAL '13 days')
+         GROUP BY 1
+         ORDER BY 1 ASC`
+      );
+
+      const expiringTenantsRes = await client.query(
+        `WITH latest_sub AS (
+          SELECT DISTINCT ON (tenant_id) tenant_id, plan_id, status, expires_at, grace_ends_at
           FROM tenant_subscriptions
           ORDER BY tenant_id, created_at DESC
         )
-        SELECT sp.name, sp.code, COUNT(ls.tenant_id)::int AS tenant_count
-        FROM subscription_plans sp
-        LEFT JOIN latest_sub ls ON ls.plan_id = sp.id
-        GROUP BY sp.id
-        ORDER BY sp.sort_order ASC`
+        SELECT t.id, t.display_name, t.slug, t.status AS tenant_status,
+               sp.name AS plan_name, ls.status AS subscription_status, ls.expires_at, ls.grace_ends_at,
+               u.full_name AS owner_name, u.mobile AS owner_mobile,
+               rs.city, rs.state
+        FROM tenants t
+        JOIN latest_sub ls ON ls.tenant_id = t.id
+        JOIN subscription_plans sp ON sp.id = ls.plan_id
+        LEFT JOIN app_users u ON u.id = t.owner_user_id
+        LEFT JOIN restaurant_settings rs ON rs.tenant_id = t.id
+        WHERE t.archived_at IS NULL
+          AND (ls.status IN ('grace_period', 'expired') OR ls.expires_at <= NOW() + INTERVAL '14 days')
+        ORDER BY ls.expires_at ASC
+        LIMIT 8`
+      );
+
+      const recentTenantsRes = await client.query(
+        `WITH latest_sub AS (
+          SELECT DISTINCT ON (tenant_id) tenant_id, plan_id, status
+          FROM tenant_subscriptions
+          ORDER BY tenant_id, created_at DESC
+        )
+        SELECT t.id, t.display_name, t.slug, t.business_type, t.status, t.onboarding_completed, t.created_at,
+               rs.city, rs.state,
+               sp.name AS plan_name, ls.status AS subscription_status,
+               (SELECT COUNT(*)::int FROM app_users u WHERE u.tenant_id = t.id AND u.archived_at IS NULL) AS user_count,
+               (SELECT COUNT(*)::int FROM branches b WHERE b.tenant_id = t.id AND b.archived_at IS NULL) AS branch_count
+        FROM tenants t
+        LEFT JOIN restaurant_settings rs ON rs.tenant_id = t.id
+        LEFT JOIN latest_sub ls ON ls.tenant_id = t.id
+        LEFT JOIN subscription_plans sp ON sp.id = ls.plan_id
+        WHERE t.archived_at IS NULL
+        ORDER BY t.created_at DESC
+        LIMIT 8`
+      );
+
+      const recentPaymentsRes = await client.query(
+        `SELECT p.id, p.tenant_id, p.amount_inr, p.payment_method, p.reference_number, p.status, p.paid_at,
+                t.display_name AS tenant_name, t.slug AS tenant_slug,
+                sp.name AS plan_name
+         FROM subscription_payments p
+         JOIN tenants t ON t.id = p.tenant_id
+         JOIN subscription_plans sp ON sp.id = p.plan_id
+         ORDER BY p.paid_at DESC
+         LIMIT 8`
+      );
+
+      const recentAuditRes = await client.query(
+        `SELECT al.id, al.tenant_id, al.actor_username, al.actor_scope, al.action, al.summary, al.created_at,
+                t.display_name AS tenant_name
+         FROM audit_logs al
+         LEFT JOIN tenants t ON t.id = al.tenant_id
+         ORDER BY al.created_at DESC
+         LIMIT 10`
       );
 
       return {
         tenants: {
-          total: Number(tenantCounts.rows[0].total),
-          active: Number(tenantCounts.rows[0].active),
-          suspended: Number(tenantCounts.rows[0].suspended),
-          inactive: Number(tenantCounts.rows[0].inactive)
+          total: Number(ov.t_total),
+          active: Number(ov.t_active),
+          suspended: Number(ov.t_suspended),
+          inactive: Number(ov.t_inactive),
+          archived: Number(ov.t_archived),
+          onboardingCompleted: Number(ov.t_onboarded),
+          onboardingPending: Number(ov.t_pending_onboarding),
+          newLast7d: Number(ov.t_new_7d),
+          newLast30d: Number(ov.t_new_30d)
         },
         subscriptions: {
-          trial: Number(subCounts.rows[0].trial),
-          active: Number(subCounts.rows[0].active),
-          gracePeriod: Number(subCounts.rows[0].grace_period),
-          expired: Number(subCounts.rows[0].expired)
+          trial: Number(ov.s_trial),
+          active: Number(ov.s_active),
+          gracePeriod: Number(ov.s_grace),
+          expired: Number(ov.s_expired),
+          suspended: Number(ov.s_suspended),
+          cancelled: Number(ov.s_cancelled),
+          expiringSoon7d: Number(ov.s_expiring_7d)
+        },
+        infrastructure: {
+          activeBranches: Number(ov.active_branches || 0),
+          activeUsers: Number(ov.active_users || 0),
+          lockedUsers: Number(ov.locked_users || 0),
+          activeLogins24h: Number(ov.active_logins_24h || 0),
+          pendingResetTokens: Number(ov.pending_reset_tokens || 0)
         },
         revenue: {
-          totalSubscriptionRevenueInr: Number(revRes.rows[0].total_revenue),
-          subscriptionPaymentsCount: Number(revRes.rows[0].payment_count)
+          totalSubscriptionRevenueInr: Number(ov.rev_total),
+          subscriptionPaymentsCount: Number(ov.rev_count),
+          paidThisMonthInr: Number(ov.rev_month),
+          paidThisMonthCount: Number(ov.rev_month_count),
+          pendingInr: Number(ov.rev_pending),
+          pendingCount: Number(ov.rev_pending_count),
+          refundedInr: Number(ov.rev_refunded),
+          failedCount: Number(ov.rev_failed_count),
+          byMethod: revByMethodRes.rows.map((r) => ({
+            payment_method: r.payment_method,
+            total_inr: Number(r.total_inr),
+            count: r.count
+          })),
+          monthlyRevenueTrend: monthlyRevRes.rows.map((r) => ({
+            monthKey: r.month_key,
+            label: r.label,
+            revenueInr: Number(r.revenue_inr),
+            paymentCount: r.payment_count
+          }))
         },
-        planDistribution: planDistRes.rows
+        planDistribution: planDistRes.rows.map((p: any) => ({
+          ...p,
+          price_inr: Number(p.price_inr),
+          revenue_inr: Number(p.revenue_inr)
+        })),
+        businessTypes: businessTypeRes.rows,
+        topCities: topCitiesRes.rows,
+        dailySignups: dailySignupsRes.rows,
+        expiringTenants: expiringTenantsRes.rows,
+        recentTenants: recentTenantsRes.rows,
+        recentPayments: recentPaymentsRes.rows.map((p: any) => ({
+          ...p,
+          amount_inr: Number(p.amount_inr)
+        })),
+        recentAuditLogs: recentAuditRes.rows
       };
     });
 
@@ -199,12 +430,26 @@ superAdminRouter.get('/tenants/:id', async (req, res, next) => {
           branches: number;
           tables: number;
           monthly_orders: number;
+          total_orders: number;
+          customers: number;
+          menu_items: number;
+          categories: number;
+          printers: number;
+          paid_sales_inr: string;
+          due_balance_inr: string;
         }>(
           `SELECT
             (SELECT COUNT(*)::int FROM app_users WHERE tenant_id = $1 AND is_active = TRUE AND archived_at IS NULL) AS users,
             (SELECT COUNT(*)::int FROM branches WHERE tenant_id = $1 AND archived_at IS NULL) AS branches,
             (SELECT COUNT(*)::int FROM dining_tables WHERE tenant_id = $1 AND archived_at IS NULL) AS tables,
-            (SELECT COUNT(*)::int FROM orders WHERE tenant_id = $1 AND created_at >= date_trunc('month', NOW())) AS monthly_orders`,
+            (SELECT COUNT(*)::int FROM orders WHERE tenant_id = $1 AND created_at >= date_trunc('month', NOW())) AS monthly_orders,
+            (SELECT COUNT(*)::int FROM orders WHERE tenant_id = $1) AS total_orders,
+            (SELECT COUNT(*)::int FROM customers WHERE tenant_id = $1 AND archived_at IS NULL) AS customers,
+            (SELECT COUNT(*)::int FROM menu_items WHERE tenant_id = $1 AND archived_at IS NULL) AS menu_items,
+            (SELECT COUNT(*)::int FROM categories WHERE tenant_id = $1 AND archived_at IS NULL) AS categories,
+            (SELECT COUNT(*)::int FROM printers WHERE tenant_id = $1 AND is_active = TRUE) AS printers,
+            (SELECT COALESCE(SUM(paid_amount), 0)::text FROM orders WHERE tenant_id = $1 AND status <> 'cancelled') AS paid_sales_inr,
+            (SELECT COALESCE(SUM(due_amount), 0)::text FROM orders WHERE tenant_id = $1 AND status NOT IN ('paid', 'cancelled')) AS due_balance_inr`,
           [req.params.id]
         ),
         client.query(
@@ -237,7 +482,11 @@ superAdminRouter.get('/tenants/:id', async (req, res, next) => {
       return {
         tenant,
         branches: branchesRes.rows,
-        usage: usageRes.rows[0],
+        usage: {
+          ...usageRes.rows[0],
+          paid_sales_inr: Number(usageRes.rows[0]?.paid_sales_inr || 0),
+          due_balance_inr: Number(usageRes.rows[0]?.due_balance_inr || 0)
+        },
         currentSubscription: subsRes.rows[0] || null,
         subscriptions: subsRes.rows,
         payments: paymentsRes.rows,

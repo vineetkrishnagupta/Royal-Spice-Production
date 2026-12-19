@@ -340,7 +340,7 @@ export function SuperAdminLayout({ title, children }: { title: string; children:
         <NetworkStatusBanner />
 
         <div className="flex-1 min-w-0 lg:overflow-y-auto">
-          <main id="main-content" tabIndex={-1} className="p-3 sm:p-6 max-w-7xl w-full mx-auto focus:outline-none">
+          <main id="main-content" tabIndex={-1} className="p-3 sm:p-4 lg:p-5 w-full focus:outline-none">
             <ErrorBoundary homePath="/">
               <div key={location.pathname} className="animate-ui-page">
                 {children}

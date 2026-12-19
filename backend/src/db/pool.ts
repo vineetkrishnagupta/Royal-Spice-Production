@@ -59,8 +59,9 @@ export async function withTenantContext<T>(
 }
 
 /**
- * Executes queries as Super Admin. Note: RLS policies STILL block Super Admin
- * from reading tenant POS transactional tables (orders, invoices, payments, KOT).
+ * Executes queries as Super Admin. Note: RLS permits Super Admin inspection
+ * on SaaS tables and SELECT inspection on tenant operational tables while
+ * tenant routes remain strictly blocked from Super Admin tokens.
  */
 export async function withSuperAdminContext<T>(
   fn: (client: PoolClient) => Promise<T>

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { createApp } from '../app.js';
+import { createApp, isCorsOriginAllowed, parseAllowedCorsOrigins } from '../app.js';
 import { pool } from '../db/pool.js';
 
 const app = createApp();
@@ -55,5 +55,29 @@ describe('Reliability, Observability & Security Header Quality Tests', () => {
     expect(authRes.status).toBe(400);
     expect(authRes.headers['cache-control']).toContain('no-store');
     expect(authRes.headers['pragma']).toBe('no-cache');
+  });
+
+  it('allows configured CORS origins and rejects disallowed origins with 403', async () => {
+    const allowedRes = await request(app)
+      .get('/api/v1/health')
+      .set('Origin', 'http://localhost:5173');
+    expect(allowedRes.status).toBe(200);
+    expect(allowedRes.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+
+    const blockedRes = await request(app)
+      .get('/api/v1/health')
+      .set('Origin', 'https://untrusted.example');
+    expect(blockedRes.status).toBe(403);
+    expect(blockedRes.body.error.code).toBe('CORS_ORIGIN_NOT_ALLOWED');
+    expect(blockedRes.body.error.message).toContain('https://untrusted.example');
+
+    // In development mode, any loopback host/port (e.g. Vite fallback 5175 or 127.0.0.1) is allowed;
+    // in production mode, only normalized explicit CORS_ORIGIN entries are allowed.
+    const parsed = parseAllowedCorsOrigins('http://localhost:5173/, http://localhost:5174');
+    expect(parsed).toEqual(['http://localhost:5173', 'http://localhost:5174']);
+    expect(isCorsOriginAllowed('http://localhost:5175', parsed, 'development')).toBe(true);
+    expect(isCorsOriginAllowed('http://127.0.0.1:4173', parsed, 'development')).toBe(true);
+    expect(isCorsOriginAllowed('http://localhost:5175', parsed, 'production')).toBe(false);
+    expect(isCorsOriginAllowed('https://untrusted.example', parsed, 'development')).toBe(false);
   });
 });

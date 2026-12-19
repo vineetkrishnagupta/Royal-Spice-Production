@@ -101,7 +101,7 @@ export function CommandPalette({
         label: t.name,
         subtitle: `${t.slug} · ${t.status} · ${t.city || ''}`,
         icon: <Building2 className="w-4 h-4 text-emerald-600" />,
-        run: () => navigate('/tenants')
+        run: () => navigate(`/tenants/${t.id}`)
       });
     }
 

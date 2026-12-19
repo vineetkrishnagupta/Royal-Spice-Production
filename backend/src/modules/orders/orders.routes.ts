@@ -247,7 +247,7 @@ function validateDiscountLimit(
   }
 }
 
-async function fetchHydratedOrder(client: PoolClient, tenantId: string, orderId: string) {
+export async function fetchHydratedOrder(client: PoolClient, tenantId: string, orderId: string) {
   const ordRes = await client.query(
     `SELECT o.*, dt.table_number, dt.floor_section, b.name AS branch_name,
             u.full_name AS created_by_name,
