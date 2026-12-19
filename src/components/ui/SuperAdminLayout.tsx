@@ -1,0 +1,212 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import {
+  LayoutDashboard,
+  Building2,
+  Layers,
+  ShieldCheck,
+  KeyRound,
+  ChevronDown,
+  LogOut,
+  Menu,
+  X
+} from 'lucide-react';
+import { useAuth } from '../../app/AuthContext';
+
+function getInitials(name?: string | null, fallback?: string | null) {
+  const src = (name || fallback || 'SA').trim();
+  const parts = src.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return src.slice(0, 2).toUpperCase();
+}
+
+export function SuperAdminLayout({ title, children }: { title: string; children: React.ReactNode }) {
+  const { session, publicConfig, logout } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setAccountOpen(false);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (!accountOpen) return;
+    const handlePointer = (e: MouseEvent) => {
+      if (accountRef.current && !accountRef.current.contains(e.target as Node)) {
+        setAccountOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAccountOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointer);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handlePointer);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [accountOpen]);
+
+  const navItems = [
+    { label: 'Platform Overview', to: '/', icon: <LayoutDashboard className="w-5 h-5" /> },
+    { label: 'Restaurants (Tenants)', to: '/tenants', icon: <Building2 className="w-5 h-5" /> },
+    { label: 'SaaS Plans', to: '/plans', icon: <Layers className="w-5 h-5" /> },
+    { label: 'Audit & Settings', to: '/settings', icon: <ShieldCheck className="w-5 h-5" /> }
+  ];
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
+
+  const initials = getInitials(session?.fullName, session?.username);
+
+  return (
+    <div className="min-h-screen lg:h-[100dvh] lg:overflow-hidden flex bg-slate-50 text-slate-900">
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-30 bg-slate-900/50 lg:hidden" onClick={() => setSidebarOpen(false)} />
+      )}
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 h-[100dvh] w-72 max-w-[85vw] lg:w-64 bg-slate-950 text-slate-100 flex flex-col transition-transform lg:static lg:h-full lg:translate-x-0 shrink-0 ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-slate-800">
+          <Link to="/" className="flex items-center gap-2.5 font-bold text-base tracking-tight">
+            <span className="w-8 h-8 rounded-lg bg-orange-600 flex items-center justify-center text-white text-xs font-extrabold">
+              SA
+            </span>
+            <span className="truncate">{publicConfig?.app.name || 'VyaparBite'} Admin</span>
+          </Link>
+          <button type="button" className="lg:hidden text-slate-400" onClick={() => setSidebarOpen(false)}>
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <nav className="flex-1 min-h-0 px-3 py-4 space-y-1 overflow-y-auto">
+          {navItems.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/'}
+              onClick={() => setSidebarOpen(false)}
+              className={({ isActive }) =>
+                `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                  isActive ? 'bg-orange-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`
+              }
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </NavLink>
+          ))}
+        </nav>
+      </aside>
+
+      <div className="flex-1 flex flex-col min-w-0 lg:h-full">
+        <header className="shrink-0 sticky top-0 z-20 bg-white border-b border-slate-200 px-3 sm:px-6 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <button type="button" onClick={() => setSidebarOpen(true)} className="lg:hidden p-2 -ml-1 rounded-lg text-slate-600 hover:bg-slate-100 shrink-0" aria-label="Open menu">
+              <Menu className="w-5 h-5" />
+            </button>
+            <h1 className="text-base sm:text-xl font-bold text-slate-900 truncate">{title}</h1>
+          </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="hidden md:inline-flex text-xs font-semibold px-3 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+              Super Admin Server
+            </span>
+
+            <div ref={accountRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setAccountOpen((o) => !o)}
+                aria-expanded={accountOpen}
+                aria-haspopup="menu"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 sm:px-2.5 py-1.5 hover:bg-slate-50 transition-colors"
+              >
+                <span className="w-7 h-7 rounded-lg bg-slate-950 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                  {initials}
+                </span>
+                <span className="hidden sm:flex flex-col text-left leading-tight max-w-[135px]">
+                  <span className="text-xs font-bold text-slate-900 truncate">
+                    {session?.fullName || session?.username}
+                  </span>
+                  <span className="text-[11px] text-orange-600 font-medium truncate">
+                    Super Admin
+                  </span>
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-400 transition-transform shrink-0 ${
+                    accountOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {accountOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-60 rounded-2xl bg-white border border-slate-200 shadow-xl py-2 z-50"
+                >
+                  <div className="px-4 py-2.5 border-b border-slate-100">
+                    <div className="text-sm font-bold text-slate-900 truncate">
+                      {session?.fullName}
+                    </div>
+                    <div className="text-xs text-slate-500 truncate">
+                      @{session?.username} · Platform Super Admin
+                    </div>
+                  </div>
+
+                  <div className="py-1">
+                    <Link
+                      to="/settings"
+                      onClick={() => setAccountOpen(false)}
+                      role="menuitem"
+                      className="flex items-center gap-2.5 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 font-medium"
+                    >
+                      <ShieldCheck className="w-4 h-4 text-slate-500" />
+                      <span>Platform & Audit Settings</span>
+                    </Link>
+                    <Link
+                      to="/settings?tab=password"
+                      onClick={() => setAccountOpen(false)}
+                      role="menuitem"
+                      className="flex items-center gap-2.5 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 font-medium"
+                    >
+                      <KeyRound className="w-4 h-4 text-slate-500" />
+                      <span>Change Password</span>
+                    </Link>
+                  </div>
+
+                  <div className="border-t border-slate-100 pt-1">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAccountOpen(false);
+                        handleLogout();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-4 py-2 text-sm text-red-600 hover:bg-red-50 font-semibold"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        <div className="flex-1 min-w-0 lg:overflow-y-auto">
+          <main className="p-3 sm:p-6 max-w-7xl w-full mx-auto">{children}</main>
+        </div>
+      </div>
+    </div>
+  );
+}
