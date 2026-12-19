@@ -28,10 +28,12 @@ export function StaffPage() {
   const canManage = hasPermission('staff:manage');
 
   const [tab, setTab] = useState<'users' | 'roles'>('users');
-  const [users, setUsers] = useState<any[]>([]);
-  const [roles, setRoles] = useState<any[]>([]);
-  const [allPermissions, setAllPermissions] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [users, setUsers] = useState<any[]>(() => api.peek<{ items: any[] }>('/staff/users')?.items || []);
+  const [roles, setRoles] = useState<any[]>(() => api.peek<{ roles: any[] }>('/staff/roles')?.roles || []);
+  const [allPermissions, setAllPermissions] = useState<any[]>(
+    () => api.peek<{ allPermissions: any[] }>('/staff/roles')?.allPermissions || []
+  );
+  const [loading, setLoading] = useState(() => !(api.peek('/staff/users') && api.peek('/staff/roles')));
 
   const [userModalOpen, setUserModalOpen] = useState(false);
   const [userForm, setUserForm] = useState({
@@ -65,7 +67,7 @@ export function StaffPage() {
   } | null>(null);
 
   const loadData = async () => {
-    setLoading(true);
+    if (!(api.peek('/staff/users') && api.peek('/staff/roles'))) setLoading(true);
     try {
       const [uRes, rRes] = await Promise.all([
         api.get<{ items: any[] }>('/staff/users'),

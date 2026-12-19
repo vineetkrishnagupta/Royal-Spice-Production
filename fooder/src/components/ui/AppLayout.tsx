@@ -24,7 +24,48 @@ import {
   Printer
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
-import { formatDateIst } from '../../utils/format';
+import { api } from '../../services/api';
+import { formatDateIst, todayDateInputIst } from '../../utils/format';
+
+function prefetchFooderRoute(target: string) {
+  const path = target.split('?')[0];
+  if (path === '/app/pos') {
+    api.prefetch('/menu/categories?activeOnly=true');
+    api.prefetch('/menu/items?available=true');
+    api.prefetch('/tables');
+    api.prefetch('/orders?activeOnly=true&limit=100');
+    api.prefetch('/orders?heldOnly=true&limit=100');
+    api.prefetch('/orders?orderType=takeaway&limit=100');
+    api.prefetch('/orders?orderType=delivery&limit=100');
+    api.prefetch('/customers?status=active&limit=100');
+  } else if (path === '/app/kitchen') {
+    api.prefetch('/kot?activeOnly=true');
+    api.prefetch('/kot?status=completed&limit=30');
+  } else if (path === '/app/dashboard') {
+    const today = todayDateInputIst();
+    api.prefetch(`/reports/dashboard?from=${today}&to=${today}`);
+  } else if (path === '/app/orders') {
+    api.prefetch('/orders?limit=100');
+  } else if (path === '/app/customers') {
+    api.prefetch('/customers?limit=200');
+  } else if (path === '/app/menu') {
+    api.prefetch('/menu/categories');
+    api.prefetch('/menu/items');
+    api.prefetch('/menu/modifiers');
+  } else if (path === '/app/tables') {
+    api.prefetch('/tables');
+  } else if (path === '/app/staff') {
+    api.prefetch('/staff/users');
+    api.prefetch('/staff/roles');
+  } else if (path === '/app/reports') {
+    const today = todayDateInputIst();
+    api.prefetch(`/reports/sales?from=${today}&to=${today}&groupBy=day`);
+  } else if (path === '/app/settings') {
+    api.prefetch('/restaurant/profile');
+  } else if (path === '/app/subscription') {
+    api.prefetch('/subscriptions/current');
+  }
+}
 
 function getInitials(name?: string | null, fallback?: string | null) {
   const src = (name || fallback || 'U').trim();
@@ -244,6 +285,8 @@ export function AppLayout({
               key={item.to}
               to={item.to}
               onClick={() => setAccountOpen(false)}
+              onMouseEnter={() => prefetchFooderRoute(item.to)}
+              onFocus={() => prefetchFooderRoute(item.to)}
               role="menuitem"
               className="flex items-center gap-2.5 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 font-medium"
             >
@@ -388,6 +431,8 @@ export function AppLayout({
                   key={item.to}
                   to={item.to}
                   onClick={() => setSidebarOpen(false)}
+                  onMouseEnter={() => prefetchFooderRoute(item.to)}
+                  onFocus={() => prefetchFooderRoute(item.to)}
                   className={({ isActive }) =>
                     `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                       isActive
@@ -559,6 +604,8 @@ export function AppLayout({
           {isPosOrKotScreen && navItems.length > 0 && (
             <Link
               to={backofficeTarget}
+              onMouseEnter={() => prefetchFooderRoute(backofficeTarget)}
+              onFocus={() => prefetchFooderRoute(backofficeTarget)}
               className="min-h-[40px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-100 shadow-sm"
               title="Backoffice"
             >
@@ -580,6 +627,8 @@ export function AppLayout({
           {hasPermission('pos:view') && !isPosScreen && (
             <NavLink
               to="/app/pos"
+              onMouseEnter={() => prefetchFooderRoute('/app/pos')}
+              onFocus={() => prefetchFooderRoute('/app/pos')}
               className="min-h-[40px] inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-orange-600 text-white hover:bg-orange-700 shadow-sm active:scale-[0.98] transition"
             >
               <ShoppingBag className="w-4 h-4 shrink-0" />
@@ -590,6 +639,8 @@ export function AppLayout({
           {hasPermission('kot:view') && !isKotScreen && (isPosScreen || !hasPermission('pos:view')) && (
             <NavLink
               to="/app/kitchen"
+              onMouseEnter={() => prefetchFooderRoute('/app/kitchen')}
+              onFocus={() => prefetchFooderRoute('/app/kitchen')}
               className="min-h-[40px] inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-900 text-white hover:bg-slate-800 shadow-sm active:scale-[0.98] transition"
             >
               <ChefHat className="w-4 h-4 shrink-0" />

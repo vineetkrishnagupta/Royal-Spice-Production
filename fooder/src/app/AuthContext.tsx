@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { API_BASE, api, setAccessToken } from '../services/api';
+import { API_BASE, api, clearApiCache, setAccessToken } from '../services/api';
 import {
   applyUiTheme,
   normalizeTheme,
@@ -46,13 +46,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (newSession.scope !== 'tenant_user') {
       throw new Error('Please sign in with a restaurant owner or staff account.');
     }
+    clearApiCache();
     setThemePreview(null);
     setAccessToken(accessToken);
     setSession(newSession);
   }, []);
 
   const refreshMe = useCallback(async () => {
-    const res = await api.get<{ session: SessionData }>('/auth/me');
+    const res = await api.get<{ session: SessionData }>('/auth/me', { forceRefresh: true });
     setSession(res.session);
     setThemePreview(null);
   }, []);
@@ -63,6 +64,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // clear client memory regardless
     } finally {
+      clearApiCache();
       setThemePreview(null);
       setAccessToken(null);
       setSession(null);

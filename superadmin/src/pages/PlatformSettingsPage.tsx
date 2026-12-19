@@ -34,7 +34,11 @@ export function PlatformSettingsPage() {
   const [savingPassword, setSavingPassword] = useState(false);
 
   const loadAll = async () => {
-    setLoading(true);
+    const hasWarm = Boolean(
+      api.peek('/super-admin/settings', { allowStale: false }) &&
+        api.peek('/super-admin/audit-logs?limit=40', { allowStale: false })
+    );
+    if (!hasWarm) setLoading(true);
     try {
       const [settings, logsRes] = await Promise.all([
         api.get<any[]>('/super-admin/settings'),

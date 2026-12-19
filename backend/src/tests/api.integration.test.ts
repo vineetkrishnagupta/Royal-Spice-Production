@@ -755,4 +755,199 @@ describe('Restaurant POS SaaS End-to-End Integration & Acceptance Tests', () => 
     expect(tdData.summary.deliveryOrders).toBeGreaterThanOrEqual(1);
     expect(tdData.summary.totalAmount).toBeGreaterThan(0);
   });
+
+  it('12. Authorized POS customUnitPrice recalculates totals server-side and audits override', async () => {
+    const customOrdRes = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        orderType: 'takeaway',
+        items: [{ menuItemId: tenantAItemId, quantity: 2, customUnitPrice: 150 }]
+      });
+    expect(customOrdRes.status).toBe(201);
+    // Server-side calc: 2 * 150 = 300 + 5% GST = 315.00
+    expect(customOrdRes.body.data.items[0].unit_price).toBe('150.00');
+    expect(customOrdRes.body.data.grand_total).toBe('315.00');
+  });
+
+  it('13. Enforces real-world item qty/void/reopen lifecycle across draft, KOT-sent, and billed orders', async () => {
+    // 1. Create order with 1 draft item and update quantity (+ and -)
+    const ordRes = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        orderType: 'takeaway',
+        items: [{ menuItemId: tenantAItemId, quantity: 1 }]
+      });
+    expect(ordRes.status).toBe(201);
+    const ordId = ordRes.body.data.id;
+    const item1Id = ordRes.body.data.items[0].id;
+
+    const incRes = await request(app)
+      .patch(`/api/v1/orders/${ordId}/items/${item1Id}`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ quantity: 2 });
+    expect(incRes.status).toBe(200);
+    expect(incRes.body.data.items[0].quantity).toBe(2);
+
+    // 2. Fire KOT for 2 units, then cannot reduce qty below kot_sent_qty (2)
+    const kotRes = await request(app)
+      .post('/api/v1/kot/send')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ orderId: ordId });
+    expect(kotRes.status).toBe(201);
+
+    const badDec = await request(app)
+      .patch(`/api/v1/orders/${ordId}/items/${item1Id}`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ quantity: 1 });
+    expect(badDec.status).toBe(409);
+
+    // 3. Can still add 2nd unsent line, generate unpaid invoice, block direct edit, reopen bill, and void with reason
+    const add2 = await request(app)
+      .post(`/api/v1/orders/${ordId}/items`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ items: [{ menuItemId: tenantAItemId, quantity: 1 }] });
+    expect(add2.status).toBe(200);
+    const draftItem2Id = add2.body.data.items[1].id;
+
+    const inv1 = await request(app)
+      .post('/api/v1/billing/invoices')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ orderId: ordId, idempotencyKey: `inv-${ordId}-v1` });
+    expect(inv1.status).toBe(201);
+
+    // Billed order rejects direct item delete until reopened
+    const blockedDel = await request(app)
+      .delete(`/api/v1/orders/${ordId}/items/${draftItem2Id}`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(blockedDel.status).toBe(409);
+
+    // Reopen voids unpaid invoice and restores order editability
+    const reopenRes = await request(app)
+      .post(`/api/v1/orders/${ordId}/reopen`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({});
+    expect(reopenRes.status).toBe(200);
+    expect(reopenRes.body.data.status).toBe('placed');
+
+    // Now unsent item removes cleanly (marked cancelled because inv1 retained historical snapshot), and KOT-sent item voids with reason
+    const delDraft = await request(app)
+      .delete(`/api/v1/orders/${ordId}/items/${draftItem2Id}`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(delDraft.status).toBe(200);
+    const activeAfterDraftDel = delDraft.body.data.items.filter((i: any) => i.prep_status !== 'cancelled');
+    expect(activeAfterDraftDel).toHaveLength(1);
+
+    const voidFired = await request(app)
+      .delete(`/api/v1/orders/${ordId}/items/${item1Id}`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ reason: 'Guest cancelled' });
+    expect(voidFired.status).toBe(200);
+    expect(voidFired.body.data.items.filter((i: any) => i.prep_status !== 'cancelled')).toHaveLength(0);
+    expect(voidFired.body.data.grand_total).toBe('0.00');
+  });
+
+  it('14. Partial payment keeps dine-in table occupied, Hold Payment supports keeping or freeing table, and final settlement clears hold', async () => {
+    const tblRes = await request(app)
+      .post('/api/v1/tables')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ tableNumber: 'T-HOLD', capacity: 4 });
+    expect(tblRes.status).toBe(201);
+    const holdTableId = tblRes.body.data.id;
+
+    const ordRes = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        orderType: 'dine_in',
+        tableId: holdTableId,
+        items: [{ menuItemId: tenantAItemId, quantity: 2 }]
+      });
+    expect(ordRes.status).toBe(201);
+    const holdOrderId = ordRes.body.data.id;
+    expect(ordRes.body.data.grand_total).toBe('420.00');
+
+    const invRes = await request(app)
+      .post('/api/v1/billing/invoices')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .set('Idempotency-Key', `inv-hold-${holdOrderId}`)
+      .send({ orderId: holdOrderId });
+    expect(invRes.status).toBe(201);
+    const holdInvId = invRes.body.data.id;
+
+    // 1. Partial payment keeps table occupied & still blocks manual release (409)
+    const partialPay = await request(app)
+      .post('/api/v1/billing/payments')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        invoiceId: holdInvId,
+        idempotencyKey: `partial-pay-${Date.now()}`,
+        payments: [{ paymentMethod: 'cash', amount: 200 }]
+      });
+    expect(partialPay.status).toBe(201);
+    expect(partialPay.body.data.status).toBe('partially_paid');
+    expect(partialPay.body.data.paid_amount).toBe('200.00');
+    expect(partialPay.body.data.due_amount).toBe('220.00');
+
+    const tablesAfterPartial = await request(app)
+      .get('/api/v1/tables')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    const partialTable = tablesAfterPartial.body.data.find((t: any) => t.id === holdTableId);
+    expect(partialTable.status).toBe('occupied');
+    expect(partialTable.active_order_id).toBe(holdOrderId);
+
+    const freeBlocked = await request(app)
+      .patch(`/api/v1/tables/${holdTableId}`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ status: 'available' });
+    expect(freeBlocked.status).toBe(409);
+
+    // 2. Explicit Hold Payment & Free Table moves bill to Hold queue and releases table
+    const holdRes = await request(app)
+      .post(`/api/v1/billing/invoices/${holdInvId}/hold`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        releaseTable: true,
+        note: 'Regular guest will settle tonight'
+      });
+    expect(holdRes.status).toBe(200);
+    expect(holdRes.body.data.is_payment_held).toBe(true);
+    expect(holdRes.body.data.payment_hold_note).toBe('Regular guest will settle tonight');
+
+    const tablesAfterHold = await request(app)
+      .get('/api/v1/tables')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    const releasedTable = tablesAfterHold.body.data.find((t: any) => t.id === holdTableId);
+    expect(releasedTable.status).toBe('available');
+    expect(releasedTable.active_order_id).toBeNull();
+
+    const heldQueue = await request(app)
+      .get('/api/v1/orders?heldOnly=true')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(heldQueue.status).toBe(200);
+    const heldEntry = heldQueue.body.data.items.find((o: any) => o.id === holdOrderId);
+    expect(heldEntry).toBeTruthy();
+    expect(heldEntry.is_payment_held).toBe(true);
+    expect(heldEntry.due_amount).toBe('220.00');
+
+    // 3. Final payment settles invoice & clears Hold status
+    const finalPay = await request(app)
+      .post('/api/v1/billing/payments')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        invoiceId: holdInvId,
+        idempotencyKey: `final-pay-${Date.now()}`,
+        payments: [{ paymentMethod: 'upi', amount: 220, referenceNumber: 'UPI-HOLD-1' }]
+      });
+    expect(finalPay.status).toBe(201);
+    expect(finalPay.body.data.status).toBe('paid');
+    expect(finalPay.body.data.due_amount).toBe('0.00');
+    expect(finalPay.body.data.is_payment_held).toBe(false);
+
+    const heldQueueAfter = await request(app)
+      .get('/api/v1/orders?heldOnly=true')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(heldQueueAfter.body.data.items.find((o: any) => o.id === holdOrderId)).toBeUndefined();
+  });
 });

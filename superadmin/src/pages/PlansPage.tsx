@@ -10,8 +10,8 @@ import { formatInr } from '../utils/format';
 
 export function PlansPage() {
   const { showToast } = useToast();
-  const [plans, setPlans] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [plans, setPlans] = useState<any[]>(() => api.peek<any[]>('/super-admin/plans') || []);
+  const [loading, setLoading] = useState(() => !api.peek('/super-admin/plans'));
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [form, setForm] = useState({
@@ -31,7 +31,7 @@ export function PlansPage() {
   });
 
   const loadPlans = async () => {
-    setLoading(true);
+    if (!api.peek('/super-admin/plans')) setLoading(true);
     try {
       const data = await api.get<any[]>('/super-admin/plans');
       setPlans(data);

@@ -36,6 +36,7 @@ const OrderItemInputSchema = z.object({
   variantId: z.string().uuid().optional().nullable(),
   modifierOptionIds: z.array(z.string().uuid()).optional().default([]),
   quantity: z.coerce.number().int().min(1).max(200),
+  customUnitPrice: z.coerce.number().min(0).max(999999).optional().nullable(),
   itemNotes: z.string().trim().max(300).optional().nullable()
 });
 
@@ -45,6 +46,9 @@ async function insertOrderItemsServerValidated(
     tenantId: string;
     orderId: string;
     userId: string;
+    username: string;
+    canOverridePrice: boolean;
+    ipAddress?: string;
     items: Array<z.infer<typeof OrderItemInputSchema>>;
   }
 ) {
@@ -101,6 +105,22 @@ async function insertOrderItemsServerValidated(
       unitPrice = variant.price;
       variantName = variant.name;
       if (variant.sku) sku = variant.sku;
+    }
+
+    let priceOverrideInfo: { catalogPrice: string; overridePrice: string } | null = null;
+    if (itemIn.customUnitPrice !== undefined && itemIn.customUnitPrice !== null) {
+      const customNum = Number(itemIn.customUnitPrice);
+      const catalogNum = Number(unitPrice);
+      if (Math.abs(customNum - catalogNum) > 0.009) {
+        if (!opts.canOverridePrice) {
+          throw new ForbiddenError('Missing pos:apply_discount permission to change item prices');
+        }
+        priceOverrideInfo = {
+          catalogPrice: unitPrice,
+          overridePrice: customNum.toFixed(2)
+        };
+        unitPrice = customNum.toFixed(2);
+      }
     }
 
     let modifiersUnitTotal = 0;
@@ -184,6 +204,26 @@ async function insertOrderItemsServerValidated(
           ms.priceDelta
         ]
       );
+    }
+
+    if (priceOverrideInfo) {
+      await writeAuditLog(client, {
+        tenantId: opts.tenantId,
+        actorUserId: opts.userId,
+        actorUsername: opts.username,
+        actorScope: 'tenant_user',
+        action: 'ORDER_ITEM_PRICE_OVERRIDE',
+        entityType: 'order_item',
+        entityId: insertedItem.rows[0].id,
+        summary: `Price override on "${menu.name}": ₹${priceOverrideInfo.catalogPrice} -> ₹${priceOverrideInfo.overridePrice}`,
+        metadata: {
+          orderId: opts.orderId,
+          menuItemId: menu.id,
+          catalogUnitPrice: priceOverrideInfo.catalogPrice,
+          overrideUnitPrice: priceOverrideInfo.overridePrice
+        },
+        ipAddress: opts.ipAddress
+      });
     }
   }
 }
@@ -306,6 +346,7 @@ ordersRouter.get('/', requirePermission('pos:view', 'billing:view', 'reports:vie
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const orderType = typeof req.query.orderType === 'string' ? req.query.orderType : undefined;
     const activeOnly = req.query.activeOnly === 'true';
+    const heldOnly = req.query.heldOnly === 'true';
 
     const allowedOrderTypes = new Set(['dine_in', 'takeaway', 'delivery']);
     const parsedOrderTypes = orderType
@@ -318,7 +359,9 @@ ordersRouter.get('/', requirePermission('pos:view', 'billing:view', 'reports:vie
     const data = await withReqTenant(req, async (client) => {
       const params: unknown[] = [req.auth!.tenantId];
       let where = `o.tenant_id = $1`;
-      if (activeOnly) {
+      if (heldOnly) {
+        where += ` AND o.is_payment_held = TRUE AND o.status IN ('billed', 'partially_paid') AND o.due_amount > 0`;
+      } else if (activeOnly) {
         where += ` AND o.status NOT IN ('paid', 'cancelled')`;
       } else if (status) {
         params.push(status);
@@ -546,10 +589,16 @@ ordersRouter.post(
         }
 
         if (b.items.length > 0) {
+          const canOverridePrice =
+            req.auth!.permissions.includes('pos:apply_discount') ||
+            req.auth!.roles.some((r) => r.slug === 'owner');
           await insertOrderItemsServerValidated(client, {
             tenantId: req.auth!.tenantId!,
             orderId,
             userId: req.auth!.userId,
+            username: req.auth!.username,
+            canOverridePrice,
+            ipAddress: req.ip,
             items: b.items
           });
         }
@@ -592,14 +641,23 @@ ordersRouter.post(
         );
         const ord = ordRes.rows[0];
         if (!ord) throw new NotFoundError('Order not found');
-        if (['paid', 'cancelled'].includes(ord.status)) {
-          throw new ConflictError(`Cannot add items to a ${ord.status} order`);
+        if (ord.status === 'billed') {
+          throw new ConflictError('Order already has an active bill. Reopen the bill to modify items.');
+        }
+        if (['partially_paid', 'paid', 'cancelled'].includes(ord.status)) {
+          throw new ConflictError(`Cannot add items to a ${ord.status.replace('_', ' ')} order`);
         }
 
+        const canOverridePrice =
+          req.auth!.permissions.includes('pos:apply_discount') ||
+          req.auth!.roles.some((r) => r.slug === 'owner');
         await insertOrderItemsServerValidated(client, {
           tenantId: req.auth!.tenantId!,
           orderId: ord.id,
           userId: req.auth!.userId,
+          username: req.auth!.username,
+          canOverridePrice,
+          ipAddress: req.ip,
           items: req.body.items
         });
 
@@ -637,8 +695,11 @@ ordersRouter.patch(
         );
         const ord = ordRes.rows[0];
         if (!ord) throw new NotFoundError('Order not found');
-        if (['paid', 'cancelled'].includes(ord.status)) {
-          throw new ConflictError(`Cannot edit items on a ${ord.status} order`);
+        if (ord.status === 'billed') {
+          throw new ConflictError('Order already has an active bill. Reopen the bill to modify items.');
+        }
+        if (['partially_paid', 'paid', 'cancelled'].includes(ord.status)) {
+          throw new ConflictError(`Cannot edit items on a ${ord.status.replace('_', ' ')} order`);
         }
 
         const itemRes = await client.query<{
@@ -707,6 +768,7 @@ ordersRouter.delete(
   requirePermission('pos:update_order'),
   async (req, res, next) => {
     try {
+      const rawReason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
       const hydrated = await withReqTenant(req, async (client) => {
         const ordRes = await client.query<{ id: string; status: string }>(
           `SELECT id, status FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
@@ -714,22 +776,48 @@ ordersRouter.delete(
         );
         const ord = ordRes.rows[0];
         if (!ord) throw new NotFoundError('Order not found');
-        if (['billed', 'partially_paid', 'paid', 'cancelled'].includes(ord.status)) {
-          throw new ConflictError(`Cannot remove items from a ${ord.status} order`);
+        if (ord.status === 'billed') {
+          throw new ConflictError('Order already has an active bill. Reopen the bill to remove items.');
+        }
+        if (['partially_paid', 'paid', 'cancelled'].includes(ord.status)) {
+          throw new ConflictError(`Cannot remove items from a ${ord.status.replace('_', ' ')} order`);
         }
 
-        const itemRes = await client.query<{ id: string; item_name_snapshot: string; kot_sent_qty: number }>(
-          `SELECT id, item_name_snapshot, kot_sent_qty
-           FROM order_items WHERE id = $1 AND order_id = $2 AND tenant_id = $3`,
+        const itemRes = await client.query<{
+          id: string;
+          item_name_snapshot: string;
+          kot_sent_qty: number;
+          prep_status: string;
+        }>(
+          `SELECT id, item_name_snapshot, kot_sent_qty, prep_status
+           FROM order_items WHERE id = $1 AND order_id = $2 AND tenant_id = $3 FOR UPDATE`,
           [req.params.itemId, ord.id, req.auth!.tenantId]
         );
         const item = itemRes.rows[0];
         if (!item) throw new NotFoundError('Order item not found');
+        if (item.prep_status === 'cancelled') {
+          return fetchHydratedOrder(client, req.auth!.tenantId!, ord.id);
+        }
 
-        if (item.kot_sent_qty > 0) {
+        const refCheck = await client.query<{ has_refs: boolean }>(
+          `SELECT (
+             EXISTS (SELECT 1 FROM invoice_items WHERE order_item_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM kot_items WHERE order_item_id = $1 AND tenant_id = $2)
+           ) AS has_refs`,
+          [item.id, req.auth!.tenantId]
+        );
+        const hasRefs = Boolean(refCheck.rows[0]?.has_refs);
+
+        if (item.kot_sent_qty > 0 || hasRefs) {
           await client.query(
             `UPDATE order_items SET prep_status = 'cancelled' WHERE id = $1 AND tenant_id = $2`,
             [item.id, req.auth!.tenantId]
+          );
+          await client.query(
+            `UPDATE kot_items
+             SET status = 'cancelled', updated_by_user_id = $3
+             WHERE order_item_id = $1 AND tenant_id = $2 AND status <> 'cancelled'`,
+            [item.id, req.auth!.tenantId, req.auth!.userId]
           );
           await writeAuditLog(client, {
             tenantId: req.auth!.tenantId!,
@@ -739,7 +827,10 @@ ordersRouter.delete(
             action: 'ORDER_ITEM_CANCELLED',
             entityType: 'order_item',
             entityId: item.id,
-            summary: `Cancelled kitchen-sent item "${item.item_name_snapshot}" on order`,
+            summary: `Cancelled ${item.kot_sent_qty > 0 ? 'kitchen-sent' : 'billed-ref'} item "${item.item_name_snapshot}" on order${
+              rawReason ? ` (${rawReason})` : ''
+            }`,
+            metadata: { orderId: ord.id, kotSentQty: item.kot_sent_qty, reason: rawReason || null },
             ipAddress: req.ip
           });
         } else {
@@ -747,6 +838,90 @@ ordersRouter.delete(
         }
 
         await recalculateAndSaveOrder(client, req.auth!.tenantId!, ord.id);
+        return fetchHydratedOrder(client, req.auth!.tenantId!, ord.id);
+      });
+      res.json({ success: true, data: hydrated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+ordersRouter.post(
+  '/:id/reopen',
+  requireActiveSubscription,
+  requirePermission('pos:update_order'),
+  async (req, res, next) => {
+    try {
+      const hydrated = await withReqTenant(req, async (client) => {
+        const ordRes = await client.query<{ id: string; status: string; paid_amount: string }>(
+          `SELECT id, status, paid_amount FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [req.params.id, req.auth!.tenantId]
+        );
+        const ord = ordRes.rows[0];
+        if (!ord) throw new NotFoundError('Order not found');
+        if (ord.status !== 'billed') {
+          throw new ConflictError(`Only unpaid billed orders can be reopened (current: ${ord.status})`);
+        }
+        if (Number(ord.paid_amount || 0) > 0) {
+          throw new ConflictError('Cannot reopen an order that already has recorded payments');
+        }
+
+        const payCheck = await client.query<{ cnt: string }>(
+          `SELECT COUNT(*)::text AS cnt FROM payments WHERE order_id = $1 AND tenant_id = $2`,
+          [ord.id, req.auth!.tenantId]
+        );
+        if (Number(payCheck.rows[0].cnt) > 0) {
+          throw new ConflictError('Cannot reopen an order with recorded payment transactions');
+        }
+
+        const voidedRes = await client.query<{ id: string; invoice_number: string }>(
+          `UPDATE invoices
+           SET status = 'void',
+               voided_at = NOW(),
+               voided_by_user_id = $3,
+               void_reason = 'Reopened from POS for order edit',
+               idempotency_key = NULL
+           WHERE order_id = $1 AND tenant_id = $2 AND status = 'issued'
+           RETURNING id, invoice_number`,
+          [ord.id, req.auth!.tenantId, req.auth!.userId]
+        );
+
+        const kotSentRes = await client.query<{ cnt: string }>(
+          `SELECT COUNT(*)::text AS cnt
+           FROM order_items
+           WHERE order_id = $1 AND tenant_id = $2 AND prep_status <> 'cancelled' AND kot_sent_qty > 0`,
+          [ord.id, req.auth!.tenantId]
+        );
+        const nextStatus = Number(kotSentRes.rows[0].cnt) > 0 ? 'placed' : 'draft';
+
+        await client.query(
+          `UPDATE orders
+           SET status = $1,
+               billed_at = NULL,
+               is_payment_held = FALSE,
+               payment_hold_note = NULL,
+               payment_held_at = NULL,
+               payment_held_by_user_id = NULL,
+               updated_by_user_id = $2
+           WHERE id = $3 AND tenant_id = $4`,
+          [nextStatus, req.auth!.userId, ord.id, req.auth!.tenantId]
+        );
+
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'ORDER_REOPENED',
+          entityType: 'order',
+          entityId: ord.id,
+          summary: `Reopened billed order for item modification${
+            voidedRes.rows[0] ? ` (voided unpaid ${voidedRes.rows[0].invoice_number})` : ''
+          }`,
+          ipAddress: req.ip
+        });
+
         return fetchHydratedOrder(client, req.auth!.tenantId!, ord.id);
       });
       res.json({ success: true, data: hydrated });

@@ -38,15 +38,22 @@ export function CustomersPage() {
   const { showToast } = useToast();
   const canManage = hasPermission('customers:manage');
 
-  const [loading, setLoading] = useState(true);
-  const [customers, setCustomers] = useState<any[]>([]);
+  const [loading, setLoading] = useState(() => !api.peek('/customers?limit=200'));
+  const [customers, setCustomers] = useState<any[]>(
+    () => api.peek<{ items: any[] }>('/customers?limit=200')?.items || []
+  );
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
-  const [summary, setSummary] = useState({
-    totalCustomers: 0,
-    activeCustomers: 0,
-    repeatCustomers: 0,
-    totalRevenue: 0
-  });
+  const [summary, setSummary] = useState(
+    () =>
+      api.peek<{ summary?: { totalCustomers: number; activeCustomers: number; repeatCustomers: number; totalRevenue: number } }>(
+        '/customers?limit=200'
+      )?.summary || {
+        totalCustomers: 0,
+        activeCustomers: 0,
+        repeatCustomers: 0,
+        totalRevenue: 0
+      }
+  );
 
   // Add / Edit Modal
   const [formOpen, setFormOpen] = useState(false);
@@ -84,10 +91,21 @@ export function CustomersPage() {
   } | null>(null);
 
   const loadCustomers = useCallback(async () => {
-    setLoading(true);
+    const params = new URLSearchParams({ limit: '200' });
+    if (statusFilter !== 'all') params.set('status', statusFilter);
+    const key = `/customers?${params.toString()}`;
+    const cached = api.peek<{
+      items: any[];
+      summary?: { totalCustomers: number; activeCustomers: number; repeatCustomers: number; totalRevenue: number };
+    }>(key);
+    if (cached) {
+      setCustomers(cached.items || []);
+      if (cached.summary) setSummary(cached.summary);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const params = new URLSearchParams({ limit: '200' });
-      if (statusFilter !== 'all') params.set('status', statusFilter);
       const res = await api.get<{
         items: any[];
         total: number;
@@ -97,7 +115,7 @@ export function CustomersPage() {
           repeatCustomers: number;
           totalRevenue: number;
         };
-      }>(`/customers?${params.toString()}`);
+      }>(key);
       setCustomers(res.items || []);
       if (res.summary) setSummary(res.summary);
     } catch (err) {

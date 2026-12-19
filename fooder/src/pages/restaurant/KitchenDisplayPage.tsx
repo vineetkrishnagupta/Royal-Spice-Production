@@ -45,9 +45,11 @@ export function KitchenDisplayPage() {
   const { showToast } = useToast();
   const canUpdate = hasPermission('kot:update_status');
 
-  const [tickets, setTickets] = useState<any[]>([]);
-  const [completedTickets, setCompletedTickets] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [tickets, setTickets] = useState<any[]>(() => api.peek<any[]>('/kot?activeOnly=true') || []);
+  const [completedTickets, setCompletedTickets] = useState<any[]>(
+    () => api.peek<any[]>('/kot?status=completed&limit=30') || []
+  );
+  const [loading, setLoading] = useState(() => !api.peek<any[]>('/kot?activeOnly=true'));
   const [refreshing, setRefreshing] = useState(false);
   const [printTicket, setPrintTicket] = useState<any>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -67,12 +69,13 @@ export function KitchenDisplayPage() {
     setSearchParams(next, { replace: true });
   };
 
-  const loadKots = async (manual = false) => {
+  const loadKots = async (manual = false, forceRefresh = manual) => {
     if (manual) setRefreshing(true);
     try {
+      const opts = forceRefresh ? { forceRefresh: true } : { staleTimeMs: 4_000 };
       const [activeData, completedData] = await Promise.all([
-        api.get<any[]>('/kot?activeOnly=true'),
-        api.get<any[]>('/kot?status=completed&limit=30').catch(() => [])
+        api.get<any[]>('/kot?activeOnly=true', opts),
+        api.get<any[]>('/kot?status=completed&limit=30', opts).catch(() => [])
       ]);
       setTickets(activeData || []);
       setCompletedTickets(completedData || []);
@@ -86,8 +89,8 @@ export function KitchenDisplayPage() {
   };
 
   useEffect(() => {
-    loadKots();
-    const timer = setInterval(() => loadKots(), 10000);
+    loadKots(false, false);
+    const timer = setInterval(() => loadKots(false, true), 10000);
     const clockTimer = setInterval(() => setNowMs(Date.now()), 30000);
     return () => {
       clearInterval(timer);

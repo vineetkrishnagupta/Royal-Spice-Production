@@ -24,35 +24,47 @@ export function ReportsPage() {
   const [rows, setRows] = useState<any[]>([]);
   const [extraData, setExtraData] = useState<any>(null);
 
+  const getReportKey = () => {
+    const qs = `from=${from}&to=${to}`;
+    if (tab === 'sales') return `/reports/sales?${qs}&groupBy=${groupBy}`;
+    if (tab === 'items') return `/reports/items?${qs}`;
+    if (tab === 'payments') return `/reports/payments?${qs}`;
+    if (tab === 'taxes') return `/reports/taxes?${qs}`;
+    if (tab === 'discounts') return `/reports/discounts?${qs}`;
+    if (tab === 'cancellations') return `/reports/cancellations?${qs}`;
+    if (tab === 'cashiers') return `/reports/cashiers?${qs}`;
+    return '/reports/audit-logs?limit=50';
+  };
+
+  const applyReportPayload = (payload: any) => {
+    if (tab === 'items') {
+      setRows(payload?.items || []);
+      setExtraData(payload?.categories || []);
+    } else if (tab === 'cancellations') {
+      setRows(payload?.cancelledOrders || []);
+      setExtraData(payload?.refunds || []);
+    } else if (tab === 'audit') {
+      setRows(payload?.items || []);
+    } else {
+      setRows(Array.isArray(payload) ? payload : []);
+    }
+  };
+
   const loadReport = async () => {
-    setLoading(true);
+    const key = getReportKey();
+    const cached = api.peek<any>(key);
+    if (cached) {
+      applyReportPayload(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const qs = `from=${from}&to=${to}`;
-      if (tab === 'sales') {
-        setRows(await api.get<any[]>(`/reports/sales?${qs}&groupBy=${groupBy}`));
-      } else if (tab === 'items') {
-        const res = await api.get<{ items: any[]; categories: any[] }>(`/reports/items?${qs}`);
-        setRows(res.items || []);
-        setExtraData(res.categories || []);
-      } else if (tab === 'payments') {
-        setRows(await api.get<any[]>(`/reports/payments?${qs}`));
-      } else if (tab === 'taxes') {
-        setRows(await api.get<any[]>(`/reports/taxes?${qs}`));
-      } else if (tab === 'discounts') {
-        setRows(await api.get<any[]>(`/reports/discounts?${qs}`));
-      } else if (tab === 'cancellations') {
-        const res = await api.get<{ cancelledOrders: any[]; refunds: any[] }>(`/reports/cancellations?${qs}`);
-        setRows(res.cancelledOrders || []);
-        setExtraData(res.refunds || []);
-      } else if (tab === 'cashiers') {
-        setRows(await api.get<any[]>(`/reports/cashiers?${qs}`));
-      } else if (tab === 'audit') {
-        const res = await api.get<{ items: any[] }>('/reports/audit-logs?limit=50');
-        setRows(res.items || []);
-      }
+      const payload = await api.get<any>(key);
+      applyReportPayload(payload);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to load report', 'error');
-      setRows([]);
+      if (!cached) setRows([]);
     } finally {
       setLoading(false);
     }

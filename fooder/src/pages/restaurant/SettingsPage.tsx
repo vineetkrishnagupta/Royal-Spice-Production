@@ -54,10 +54,21 @@ export function SettingsPage() {
     requestedTab && allowedTabs.includes(requestedTab) ? requestedTab : allowedTabs[0];
 
   const [tab, setTab] = useState<SettingsTab>(initialTab);
-  const [loading, setLoading] = useState(canViewSettings);
+  const [initialProfile] = useState(() =>
+    canViewSettings ? api.peek<any>('/restaurant/profile', { allowStale: false }) : null
+  );
+  const [loading, setLoading] = useState(canViewSettings && !initialProfile);
   const [saving, setSaving] = useState(false);
 
-  const [themeForm, setThemeForm] = useState<UiThemeConfig>(theme);
+  const [themeForm, setThemeForm] = useState<UiThemeConfig>(() =>
+    initialProfile?.settings
+      ? normalizeTheme({
+          mode: initialProfile.settings.ui_theme_mode,
+          accent: initialProfile.settings.ui_theme_accent,
+          sidebar: initialProfile.settings.ui_theme_sidebar
+        })
+      : theme
+  );
   const [savingTheme, setSavingTheme] = useState(false);
 
   const [pwForm, setPwForm] = useState({
@@ -67,11 +78,11 @@ export function SettingsPage() {
   });
   const [savingPassword, setSavingPassword] = useState(false);
 
-  const [tenant, setTenant] = useState<any>(null);
-  const [settings, setSettings] = useState<any>({});
-  const [taxRates, setTaxRates] = useState<any[]>([]);
-  const [branches, setBranches] = useState<any[]>([]);
-  const [printers, setPrinters] = useState<any[]>([]);
+  const [tenant, setTenant] = useState<any>(() => initialProfile?.tenant || null);
+  const [settings, setSettings] = useState<any>(() => initialProfile?.settings || {});
+  const [taxRates, setTaxRates] = useState<any[]>(() => initialProfile?.taxRates || []);
+  const [branches, setBranches] = useState<any[]>(() => initialProfile?.branches || []);
+  const [printers, setPrinters] = useState<any[]>(() => initialProfile?.printers || []);
 
   const [newTax, setNewTax] = useState({ name: '', ratePercent: '5', isDefault: false });
   const [newBranch, setNewBranch] = useState({ name: '', code: '', city: '', state: '', phone: '' });
@@ -88,7 +99,9 @@ export function SettingsPage() {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!api.peek('/restaurant/profile', { allowStale: false })) {
+      setLoading(true);
+    }
     try {
       const data = await api.get<any>('/restaurant/profile');
       setTenant(data.tenant);

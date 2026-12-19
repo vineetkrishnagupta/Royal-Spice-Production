@@ -16,20 +16,27 @@ export function OrdersPage() {
   const { publicConfig, hasPermission } = useAuth();
   const { showToast } = useToast();
 
-  const [orders, setOrders] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [orders, setOrders] = useState<any[]>(() => api.peek<{ items: any[] }>('/orders?limit=100')?.items || []);
+  const [loading, setLoading] = useState(() => !api.peek<{ items: any[] }>('/orders?limit=100'));
   const [billingBusyId, setBillingBusyId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState('');
 
   const [printInvoice, setPrintInvoice] = useState<any>(null);
   const [refundTarget, setRefundTarget] = useState<any>(null);
 
-  const loadOrders = async () => {
-    setLoading(true);
+  const loadOrders = async (forceRefresh = false) => {
+    const qs = new URLSearchParams({ limit: '100' });
+    if (statusFilter) qs.set('status', statusFilter);
+    const key = `/orders?${qs.toString()}`;
+    const cached = !forceRefresh ? api.peek<{ items: any[] }>(key) : null;
+    if (cached) {
+      setOrders(cached.items || []);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const qs = new URLSearchParams({ limit: '100' });
-      if (statusFilter) qs.set('status', statusFilter);
-      const res = await api.get<{ items: any[] }>(`/orders?${qs.toString()}`);
+      const res = await api.get<{ items: any[] }>(key, forceRefresh ? { forceRefresh: true } : undefined);
       setOrders(res.items || []);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to load orders', 'error');
