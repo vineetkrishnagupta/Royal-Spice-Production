@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useId } from 'react';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -6,6 +6,7 @@ interface ModalProps {
   onClose: () => void;
   title: string;
   size?: 'sm' | 'md' | 'lg' | 'xl';
+  closeOnBackdropClick?: boolean;
   children: React.ReactNode;
 }
 
@@ -16,7 +17,16 @@ const SIZE_CLASS: Record<NonNullable<ModalProps['size']>, string> = {
   xl: 'max-w-4xl'
 };
 
-export function Modal({ isOpen, onClose, title, size = 'md', children }: ModalProps) {
+export function Modal({
+  isOpen,
+  onClose,
+  title,
+  size = 'md',
+  closeOnBackdropClick = true,
+  children
+}: ModalProps) {
+  const titleId = useId();
+
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -29,11 +39,30 @@ export function Modal({ isOpen, onClose, title, size = 'md', children }: ModalPr
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2.5 sm:p-4 overflow-y-auto">
-      <div className={`relative w-full ${SIZE_CLASS[size]} rounded-2xl bg-white shadow-2xl border border-slate-200 max-h-[90dvh] flex flex-col`}>
-        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200">
-          <h3 className="text-base sm:text-lg font-semibold text-slate-900 truncate">{title}</h3>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 shrink-0" aria-label="Close modal">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-[2px] p-2.5 sm:p-4 overflow-y-auto animate-ui-fade"
+      onMouseDown={(e) => {
+        if (closeOnBackdropClick && e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className={`relative w-full ${SIZE_CLASS[size]} rounded-2xl bg-white shadow-2xl border border-slate-200 max-h-[90dvh] flex flex-col overflow-hidden animate-ui-modal`}
+      >
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50/60 shrink-0">
+          <h3 id={titleId} className="text-base sm:text-lg font-semibold text-slate-900 truncate">
+            {title}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 transition-colors shrink-0"
+            aria-label="Close modal"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>

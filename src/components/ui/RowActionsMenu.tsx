@@ -111,7 +111,7 @@ export function RowActionsMenu({ items, label = 'Row actions' }: RowActionsMenuP
               bottom: pos.bottom,
               right: pos.right
             }}
-            className="z-50 min-w-[176px] max-w-[240px] rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl"
+            className="z-50 min-w-[176px] max-w-[240px] rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl animate-ui-pop"
             onClick={(e) => e.stopPropagation()}
           >
             {visibleItems.map((item, idx) => {

@@ -1,11 +1,20 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { API_BASE, api, clearApiCache, setAccessToken } from '../services/api';
+import {
+  applySuperAdminTheme,
+  resolveEffectiveThemeMode,
+  subscribeSystemThemeChange,
+  type SuperAdminThemeMode
+} from '../theme/themes';
 import type { PublicConfig, SessionData } from '../types/api';
 
 interface AuthContextValue {
   session: SessionData | null;
   publicConfig: PublicConfig | null;
   isInitializing: boolean;
+  themeMode: SuperAdminThemeMode;
+  effectiveThemeMode: 'light' | 'dark';
+  setThemeMode: (mode: SuperAdminThemeMode) => void;
   setAuthSession: (accessToken: string, session: SessionData) => void;
   logout: () => Promise<void>;
 }
@@ -16,6 +25,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<SessionData | null>(null);
   const [publicConfig, setPublicConfig] = useState<PublicConfig | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
+  const [themeMode, setThemeMode] = useState<SuperAdminThemeMode>('system');
+  const [, setSystemTick] = useState(0);
+  const effectiveThemeMode = resolveEffectiveThemeMode(themeMode);
+
+  useEffect(() => {
+    applySuperAdminTheme(themeMode);
+    if (themeMode !== 'system') return;
+    return subscribeSystemThemeChange(() => {
+      applySuperAdminTheme(themeMode);
+      setSystemTick((t) => t + 1);
+    });
+  }, [themeMode]);
 
   const setAuthSession = useCallback((accessToken: string, newSession: SessionData) => {
     if (newSession.scope !== 'super_admin') {
@@ -67,7 +88,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ session, publicConfig, isInitializing, setAuthSession, logout }}>
+    <AuthContext.Provider
+      value={{
+        session,
+        publicConfig,
+        isInitializing,
+        themeMode,
+        effectiveThemeMode,
+        setThemeMode,
+        setAuthSession,
+        logout
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
