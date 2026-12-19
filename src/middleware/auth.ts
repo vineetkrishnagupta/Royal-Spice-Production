@@ -22,7 +22,7 @@ export interface AuthContext {
     onboardingStep: number;
     address?: string | null;
     theme?: {
-      mode: 'light' | 'dark';
+      mode: 'light' | 'dark' | 'system';
       accent: string;
       sidebar: 'dark' | 'light' | 'brand';
     };
@@ -236,7 +236,10 @@ export async function loadUserAuthContext(userId: string): Promise<AuthContext |
         onboardingStep: tenant.onboarding_step,
         address: formattedAddress,
         theme: {
-          mode: themeRow?.ui_theme_mode === 'dark' ? 'dark' : 'light',
+          mode:
+            themeRow?.ui_theme_mode === 'dark' || themeRow?.ui_theme_mode === 'system'
+              ? themeRow.ui_theme_mode
+              : 'light',
           accent: themeRow?.ui_theme_accent || 'orange',
           sidebar:
             themeRow?.ui_theme_sidebar === 'light' || themeRow?.ui_theme_sidebar === 'brand'

@@ -639,7 +639,7 @@ restaurantRouter.delete(
 );
 
 const UpdateThemeSchema = z.object({
-  mode: z.enum(['light', 'dark']),
+  mode: z.enum(['light', 'dark', 'system']),
   accent: z.enum(['orange', 'indigo', 'emerald', 'blue', 'rose', 'amber', 'teal', 'violet']),
   sidebar: z.enum(['dark', 'light', 'brand'])
 });
