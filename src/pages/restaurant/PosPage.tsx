@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { Modal } from '../../components/ui/Modal';
+import { ResizeHandle, useResizablePanel } from '../../components/ui/Resizable';
 import {
   PosMenuGridSkeleton,
   PosTerminalSkeleton,
@@ -108,6 +109,23 @@ export function PosPage() {
   const { session, publicConfig, hasPermission } = useAuth();
   const { showToast } = useToast();
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const floorSplitRef = useRef<HTMLDivElement>(null);
+  const floorResize = useResizablePanel({
+    storageKey: 'pos-floor-split-pct',
+    defaultSize: 64,
+    min: 42,
+    max: 78,
+    direction: 'right',
+    unit: 'percent',
+    containerRef: floorSplitRef
+  });
+  const categoryResize = useResizablePanel({
+    storageKey: 'pos-category-width',
+    defaultSize: 196,
+    min: 156,
+    max: 340,
+    direction: 'right'
+  });
   const orderRequestSeqRef = useRef(0);
   const orderSessionRef = useRef(0);
   const sessionCommittedRef = useRef<{ sessionId: number; order: any | null }>({
@@ -1650,10 +1668,14 @@ export function PosPage() {
     <AppLayout title="POS Terminal" rightPanel={posTicketPanel}>
       {posView === 'tables' ? (
         <div className="space-y-4">
-          {/* 2-Zone Workspace: Dining Floor + Takeaway/Delivery Hub */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 xl:gap-5 items-start">
+          {/* 2-Zone Resizable Workspace: Dining Floor + Takeaway/Delivery Hub */}
+          <div
+            ref={floorSplitRef}
+            style={{ '--pos-floor-width': `${floorResize.size}%` } as React.CSSProperties}
+            className="flex flex-col lg:flex-row gap-4 lg:gap-1.5 items-start"
+          >
             {/* Left Zone: Floor & Tables */}
-            <div className="lg:col-span-7 xl:col-span-8 min-w-0 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="w-full lg:w-[var(--pos-floor-width)] lg:shrink-0 min-w-0 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/60 space-y-3">
                 {/* Row 1: Title, Live Counts & Refresh */}
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -1878,8 +1900,16 @@ export function PosPage() {
               </div>
             </div>
 
+            <ResizeHandle
+              variant="gap"
+              className="hidden lg:flex"
+              isDragging={floorResize.isDragging}
+              label="Resize Dining Floor and Takeaway/Hold panels (drag or double-click to reset)"
+              {...floorResize.handleProps}
+            />
+
             {/* Right Zone: All Takeaway & Delivery Orders, Create & Hold Bills */}
-            <div className="lg:col-span-5 xl:col-span-4 min-w-0 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+            <div className="w-full lg:flex-1 min-w-0 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
               {/* Header + Create Order Buttons */}
               <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -2251,8 +2281,11 @@ export function PosPage() {
               <PosMenuGridSkeleton />
             ) : (
             <div className="flex-1 flex flex-col xl:flex-row min-h-0">
-              {/* Categories Sidebar (horizontal pill bar on mobile/tablet/compact lg, vertical rail on xl+) */}
-              <aside className="xl:w-48 shrink-0 border-b xl:border-b-0 xl:border-r border-slate-200 bg-slate-50/60 p-2.5 sm:p-3">
+              {/* Resizable Categories Sidebar (horizontal pill bar on mobile/tablet/compact lg, vertical resizable rail on xl+) */}
+              <aside
+                style={{ '--pos-cat-width': `${categoryResize.size}px` } as React.CSSProperties}
+                className="xl:w-[var(--pos-cat-width)] shrink-0 border-b xl:border-b-0 xl:border-r border-slate-200 bg-slate-50/60 p-2.5 sm:p-3"
+              >
                 <div className="hidden xl:flex items-center justify-between px-2 pb-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
                   <span>Categories</span>
                   <span>{categories.length}</span>
@@ -2308,6 +2341,13 @@ export function PosPage() {
                   })}
                 </div>
               </aside>
+
+              <ResizeHandle
+                className="hidden xl:flex"
+                isDragging={categoryResize.isDragging}
+                label="Resize menu categories sidebar (drag or double-click to reset)"
+                {...categoryResize.handleProps}
+              />
 
               {/* Dish Cards Area */}
               <div className="flex-1 p-3.5 sm:p-4 flex flex-col min-w-0">

@@ -21,9 +21,16 @@ export function resolveAssetUrl(url: string | null | undefined): string {
   return url;
 }
 
+export interface RefreshedAuthSession {
+  accessToken: string;
+  session: any;
+}
+
 // Held strictly in JS memory
 let inMemoryAccessToken: string | null = null;
-let refreshPromise: Promise<string | null> | null = null;
+let refreshPromise: Promise<RefreshedAuthSession | null> | null = null;
+let lastRefreshAt = 0;
+let lastRefreshResult: RefreshedAuthSession | null = null;
 
 export interface GetRequestOptions {
   /** Bypass fresh cache and always hit the server */
@@ -90,6 +97,8 @@ export function clearApiCache() {
   cacheEpoch += 1;
   responseCache.clear();
   inFlightGets.clear();
+  lastRefreshResult = null;
+  lastRefreshAt = 0;
 }
 
 function invalidateForMutationPath(path: string) {
@@ -115,6 +124,9 @@ function invalidateForMutationPath(path: string) {
 export function setAccessToken(token: string | null) {
   if (token === null) {
     clearApiCache();
+  } else {
+    lastRefreshResult = null;
+    lastRefreshAt = 0;
   }
   inMemoryAccessToken = token;
 }
@@ -130,30 +142,65 @@ export function generateIdempotencyKey(): string {
   return `idem-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
-async function tryRefreshAccessToken(): Promise<string | null> {
+export async function refreshAuthSession(): Promise<RefreshedAuthSession | null> {
+  if (
+    lastRefreshResult &&
+    inMemoryAccessToken === lastRefreshResult.accessToken &&
+    Date.now() - lastRefreshAt < 2500
+  ) {
+    return lastRefreshResult;
+  }
   if (refreshPromise) return refreshPromise;
+
+  const attemptRefresh = () =>
+    fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'X-App-Scope': 'tenant_user'
+      }
+    });
+
   refreshPromise = (async () => {
     try {
-      const res = await fetch(`${API_BASE}/auth/refresh`, {
-        method: 'POST',
-        credentials: 'include'
-      });
+      let res = await attemptRefresh();
+      if (!res.ok && res.status >= 500) {
+        await new Promise((r) => setTimeout(r, 300));
+        res = await attemptRefresh();
+      }
       if (!res.ok) {
-        inMemoryAccessToken = null;
+        if (res.status === 401 || res.status === 403) {
+          inMemoryAccessToken = null;
+          lastRefreshResult = null;
+        }
         return null;
       }
       const json = await res.json();
       const token = json?.data?.accessToken ?? null;
+      const session = json?.data?.session ?? null;
+      if (!token || !session || session.scope !== 'tenant_user') {
+        inMemoryAccessToken = null;
+        lastRefreshResult = null;
+        return null;
+      }
       inMemoryAccessToken = token;
-      return token;
+      const payload: RefreshedAuthSession = { accessToken: token, session };
+      lastRefreshResult = payload;
+      lastRefreshAt = Date.now();
+      return payload;
     } catch {
-      inMemoryAccessToken = null;
       return null;
     } finally {
       refreshPromise = null;
     }
   })();
+
   return refreshPromise;
+}
+
+async function tryRefreshAccessToken(): Promise<string | null> {
+  const refreshed = await refreshAuthSession();
+  return refreshed?.accessToken ?? null;
 }
 
 const DEFAULT_TIMEOUT_MS = 20_000;

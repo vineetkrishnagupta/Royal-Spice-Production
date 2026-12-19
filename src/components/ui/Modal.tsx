@@ -1,4 +1,5 @@
 import React, { useEffect, useId } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -44,7 +45,7 @@ export function Modal({
 
   if (!isOpen) return null;
 
-  return (
+  const modalNode = (
     <div
       className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-[2px] p-2.5 sm:p-4 overflow-y-auto animate-ui-fade"
       onMouseDown={(e) => {
@@ -57,7 +58,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`relative w-full ${SIZE_CLASS[size]} rounded-2xl bg-white shadow-2xl border border-slate-200/90 max-h-[92dvh] flex flex-col overflow-hidden animate-ui-modal`}
+        className={`relative my-auto w-full ${SIZE_CLASS[size]} rounded-2xl bg-white shadow-2xl border border-slate-200/90 max-h-[92dvh] flex flex-col overflow-hidden animate-ui-modal`}
       >
         <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50/60 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -87,4 +88,6 @@ export function Modal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 }
