@@ -24,6 +24,8 @@ import {
   Printer
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { ErrorBoundary } from './ErrorBoundary';
+import { NetworkStatusBanner } from './NetworkStatusBanner';
 import { api } from '../../services/api';
 import { formatDateIst, todayDateInputIst } from '../../utils/format';
 
@@ -692,6 +694,8 @@ export function AppLayout({
         </div>
         </header>
 
+        <NetworkStatusBanner />
+
         {subWarning && (
           <div className="no-print shrink-0 bg-amber-50 border-b border-amber-200 px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs sm:text-sm text-amber-900">
             <div className="flex items-center gap-2">
@@ -709,15 +713,17 @@ export function AppLayout({
         )}
 
         <div className="flex-1 min-w-0 lg:overflow-y-auto print:overflow-visible">
-          <main
-            className={`w-full print:p-0 ${
-              isPosOrKotScreen || rightPanel
-                ? 'p-2.5 sm:p-4'
-                : 'p-3 sm:p-5 lg:p-6'
-            }`}
-          >
-            {children}
-          </main>
+            <main
+              className={`w-full print:p-0 ${
+                isPosOrKotScreen || rightPanel
+                  ? 'p-2.5 sm:p-4'
+                  : 'p-3 sm:p-5 lg:p-6'
+              }`}
+            >
+              <ErrorBoundary homePath={hasPermission('dashboard:view') ? '/app/dashboard' : '/app/pos'}>
+                {children}
+              </ErrorBoundary>
+            </main>
         </div>
       </div>
 

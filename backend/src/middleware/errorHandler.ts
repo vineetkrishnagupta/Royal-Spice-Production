@@ -3,23 +3,27 @@ import { ZodError } from 'zod';
 import { AppError } from '../utils/errors.js';
 import { env } from '../config/env.js';
 
-export function notFoundHandler(_req: Request, res: Response) {
+export function notFoundHandler(req: Request, res: Response) {
   res.status(404).json({
     success: false,
     error: {
       code: 'NOT_FOUND',
-      message: 'API endpoint not found'
+      message: 'API endpoint not found',
+      ...(req.requestId ? { requestId: req.requestId } : {})
     }
   });
 }
 
-export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
+  const requestId = req.requestId;
+
   if (err instanceof ZodError) {
     res.status(400).json({
       success: false,
       error: {
         code: 'VALIDATION_ERROR',
         message: 'Validation failed',
+        ...(requestId ? { requestId } : {}),
         details: err.errors.map((e) => ({
           path: e.path.join('.'),
           message: e.message
@@ -35,6 +39,7 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
       error: {
         code: err.code,
         message: err.message,
+        ...(requestId ? { requestId } : {}),
         ...(err.details ? { details: err.details } : {})
       }
     });
@@ -48,7 +53,8 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
       success: false,
       error: {
         code: 'CONFLICT',
-        message: 'A record with this unique value already exists'
+        message: 'A record with this unique value already exists',
+        ...(requestId ? { requestId } : {})
       }
     });
     return;
@@ -58,7 +64,8 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
       success: false,
       error: {
         code: 'REFERENCE_ERROR',
-        message: 'Referenced record does not exist or cannot be removed while in use'
+        message: 'Referenced record does not exist or cannot be removed while in use',
+        ...(requestId ? { requestId } : {})
       }
     });
     return;
@@ -68,18 +75,20 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
       success: false,
       error: {
         code: 'RLS_FORBIDDEN',
-        message: 'Database security policy denied access to this resource'
+        message: 'Database security policy denied access to this resource',
+        ...(requestId ? { requestId } : {})
       }
     });
     return;
   }
 
-  console.error('Unhandled API Error:', err);
+  console.error(`Unhandled API Error [${requestId || 'no-req-id'}]:`, err);
   res.status(500).json({
     success: false,
     error: {
       code: 'INTERNAL_SERVER_ERROR',
-      message: env.NODE_ENV === 'production' ? 'An unexpected error occurred' : (pgErr?.message || 'Internal Server Error')
+      message: env.NODE_ENV === 'production' ? 'An unexpected error occurred' : (pgErr?.message || 'Internal Server Error'),
+      ...(requestId ? { requestId } : {})
     }
   });
 }

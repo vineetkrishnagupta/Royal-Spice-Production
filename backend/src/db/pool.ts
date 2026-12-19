@@ -8,7 +8,8 @@ export const pool = new Pool({
   ssl: env.DATABASE_SSL ? { rejectUnauthorized: false } : undefined,
   max: 20,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000
+  connectionTimeoutMillis: 10000,
+  query_timeout: 30000
 });
 
 pool.on('error', (err) => {

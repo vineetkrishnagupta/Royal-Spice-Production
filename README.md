@@ -27,8 +27,7 @@ Each folder (`backend/`, `fooder/`, `superadmin/`) has its own `package.json`, `
 
 ### 1. Install Dependencies
 ```bash
-# Install all 3 standalone projects (plus root concurrently helper)
-npm install && npm run install:all
+npm run install:all
 ```
 
 ### 2. Configure `backend/.env`, `fooder/.env`, `superadmin/.env`
@@ -37,7 +36,7 @@ cp backend/.env.example backend/.env
 cp fooder/.env.example fooder/.env
 cp superadmin/.env.example superadmin/.env
 ```
-Edit `backend/.env` with your **Supabase PostgreSQL** (or local PostgreSQL) `DATABASE_URL` and a strong `JWT_ACCESS_SECRET`.
+Edit `backend/.env` with your **Supabase PostgreSQL** (or local PostgreSQL) `DATABASE_URL` and a strong 32+ char `JWT_ACCESS_SECRET`.
 
 ### 3. Run Database Migrations & Seeds
 ```bash
@@ -46,15 +45,30 @@ npm run seed:super-admin
 npm run seed:demo   # Optional: creates "spice-garden" demo restaurant
 ```
 
-### 4. Start All 3 Servers Locally
+### 4. Start Servers Locally (3 Independent Terminals or Docker)
 ```bash
-npm run dev
+# Terminal 1: Backend API
+npm --prefix backend run dev
+
+# Terminal 2: Fooder POS App
+npm --prefix fooder run dev
+
+# Terminal 3: Super Admin Console
+npm --prefix superadmin run dev
 ```
-- **Backend API**: `http://localhost:4000/api/v1/health`
+- **Backend API**: `http://localhost:4000/api/v1/health` (Readiness: `/api/v1/health/ready`)
 - **Fooder POS App**: `http://localhost:5173`
 - **Super Admin Console**: `http://localhost:5174`
 
-*(Or run each project individually inside its own folder via `cd backend && npm run dev`, `cd fooder && npm run dev`, `cd superadmin && npm run dev`.)*
+---
+
+## Portable Container Setup (Docker / Docker Compose)
+```bash
+cp backend/.env.example backend/.env
+# Fill DATABASE_URL + JWT_ACCESS_SECRET inside backend/.env, then run:
+docker compose up --build -d
+```
+Each service also includes its own standalone `Dockerfile` (`backend/Dockerfile`, `fooder/Dockerfile`, `superadmin/Dockerfile`) + Nginx SPA config for portable cloud or VPS hosting.
 
 ---
 
@@ -87,6 +101,15 @@ npm run typecheck
 npm run build
 npm test
 ```
+
+## Architecture & Quality Standards
+- **Functionality**: Complete Dine-In / Takeaway / Delivery POS, incremental KOTs, GST (CGST+SGST / IGST), Split/Partial/Hold Pay bills, Customers CRM, Reports & Exports, and multi-tenant Super Admin platform controls.
+- **Usability**: Touch-first POS UI, skeleton loaders + 0ms warm cache hydration, accessible live toasts (`aria-live`), offline network banner, and crash-safe Error Boundaries.
+- **Reliability**: PostgreSQL transactions + `query_timeout`, idempotency keys, request timeouts (`20s`) + transient GET retries, correlation IDs (`X-Request-Id`), deep readiness health probes (`/api/v1/health/ready`), and graceful `SIGTERM`/`SIGINT` shutdown.
+- **Efficiency**: In-memory SWR caching + request deduplication + hover route prefetching, React route code-splitting (`React.lazy`), Vite vendor manual chunks, and immutable asset caching in Nginx.
+- **Security**: Helmet + strict CSP/Permissions-Policy, `Cache-Control: no-store` on private/auth APIs, production weak-secret env validation, in-memory JWTs + HttpOnly cookies (no `localStorage`/`sessionStorage`), Argon2/bcrypt hashing, rate limits, and `FORCE ROW LEVEL SECURITY`.
+- **Portability**: Three independent packages (`backend`, `fooder`, `superadmin`) with `Dockerfile`s, `nginx.conf`, `docker-compose.yml`, and Vercel configs.
+- **Maintainability**: Strict TypeScript (`tsc --noEmit`), Zod validation, modular services/routes, numbered SQL migrations, and unit + integration + security + quality Vitest suites.
 
 ## Documentation
 - [REST API Reference](docs/API.md)

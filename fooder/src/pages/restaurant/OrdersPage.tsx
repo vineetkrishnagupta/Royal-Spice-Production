@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Printer, RotateCcw, Eye } from 'lucide-react';
+import { Printer, RotateCcw, Eye, RefreshCw } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { DataTable } from '../../components/ui/DataTable';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
@@ -20,6 +20,8 @@ export function OrdersPage() {
   const [loading, setLoading] = useState(() => !api.peek<{ items: any[] }>('/orders?limit=100'));
   const [billingBusyId, setBillingBusyId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
 
   const [printInvoice, setPrintInvoice] = useState<any>(null);
   const [refundTarget, setRefundTarget] = useState<any>(null);
@@ -27,14 +29,20 @@ export function OrdersPage() {
   const loadOrders = async (forceRefresh = false) => {
     const qs = new URLSearchParams({ limit: '100' });
     if (statusFilter) qs.set('status', statusFilter);
+    if (typeFilter === 'hold') {
+      qs.set('heldOnly', 'true');
+    } else if (typeFilter) {
+      qs.set('orderType', typeFilter);
+    }
     const key = `/orders?${qs.toString()}`;
     const cached = !forceRefresh ? api.peek<{ items: any[] }>(key) : null;
     if (cached) {
       setOrders(cached.items || []);
       setLoading(false);
-    } else {
+    } else if (!forceRefresh) {
       setLoading(true);
     }
+    if (forceRefresh) setRefreshing(true);
     try {
       const res = await api.get<{ items: any[] }>(key, forceRefresh ? { forceRefresh: true } : undefined);
       setOrders(res.items || []);
@@ -42,12 +50,13 @@ export function OrdersPage() {
       showToast(err instanceof ApiError ? err.message : 'Failed to load orders', 'error');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
   useEffect(() => {
     loadOrders();
-  }, [statusFilter]);
+  }, [statusFilter, typeFilter]);
 
   const handleGenerateAndPrintBill = async (orderId: string) => {
     if (billingBusyId) return;
@@ -99,21 +108,46 @@ export function OrdersPage() {
         initialSortKey="date"
         initialSortDir="desc"
         toolbarRight={
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm"
-          >
-            <option value="">All Statuses</option>
-            <option value="draft">Draft</option>
-            <option value="placed">Placed</option>
-            <option value="preparing">Preparing</option>
-            <option value="ready">Ready</option>
-            <option value="billed">Billed</option>
-            <option value="partially_paid">Partially Paid</option>
-            <option value="paid">Paid</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              aria-label="Filter by order type"
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm"
+            >
+              <option value="">All Types</option>
+              <option value="dine_in">Dine-In</option>
+              <option value="takeaway">Takeaway</option>
+              <option value="delivery">Delivery</option>
+              <option value="hold">Hold Bills Only</option>
+            </select>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter by order status"
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm"
+            >
+              <option value="">All Statuses</option>
+              <option value="draft">Draft</option>
+              <option value="placed">Placed</option>
+              <option value="preparing">Preparing</option>
+              <option value="ready">Ready</option>
+              <option value="billed">Billed</option>
+              <option value="partially_paid">Partially Paid</option>
+              <option value="paid">Paid</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => loadOrders(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              title="Refresh orders"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
         }
         columns={[
           {

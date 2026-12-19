@@ -1,33 +1,68 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './app/AuthContext';
 import { ToastProvider } from './components/ui/ToastContext';
 import { ProtectedRoute } from './components/ui/ProtectedRoute';
-import { LandingPage } from './pages/public/LandingPage';
-import { RegisterPage } from './pages/public/RegisterPage';
-import { LoginPage } from './pages/public/LoginPage';
-import { ForgotResetPasswordPage } from './pages/public/ForgotResetPasswordPage';
-import { OnboardingWizardPage } from './pages/restaurant/OnboardingWizardPage';
-import { DashboardPage } from './pages/restaurant/DashboardPage';
-import { PosPage } from './pages/restaurant/PosPage';
-import { OrdersPage } from './pages/restaurant/OrdersPage';
-import { OrderDetailsPage } from './pages/restaurant/OrderDetailsPage';
-import { KitchenDisplayPage } from './pages/restaurant/KitchenDisplayPage';
-import { MenuManagementPage } from './pages/restaurant/MenuManagementPage';
-import { MenuItemFormPage } from './pages/restaurant/MenuItemFormPage';
-import { TablesPage } from './pages/restaurant/TablesPage';
-import { CustomersPage } from './pages/restaurant/CustomersPage';
-import { StaffPage } from './pages/restaurant/StaffPage';
-import { ReportsPage } from './pages/restaurant/ReportsPage';
-import { SettingsPage } from './pages/restaurant/SettingsPage';
-import { SubscriptionPage } from './pages/restaurant/SubscriptionPage';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
+
+function lazyNamed<T extends Record<string, React.ComponentType<any>>, K extends keyof T>(
+  loader: () => Promise<T>,
+  exportName: K
+) {
+  return React.lazy(() => loader().then((m) => ({ default: m[exportName] })));
+}
+
+const LandingPage = lazyNamed(() => import('./pages/public/LandingPage'), 'LandingPage');
+const RegisterPage = lazyNamed(() => import('./pages/public/RegisterPage'), 'RegisterPage');
+const LoginPage = lazyNamed(() => import('./pages/public/LoginPage'), 'LoginPage');
+const ForgotResetPasswordPage = lazyNamed(
+  () => import('./pages/public/ForgotResetPasswordPage'),
+  'ForgotResetPasswordPage'
+);
+const OnboardingWizardPage = lazyNamed(
+  () => import('./pages/restaurant/OnboardingWizardPage'),
+  'OnboardingWizardPage'
+);
+const DashboardPage = lazyNamed(() => import('./pages/restaurant/DashboardPage'), 'DashboardPage');
+const PosPage = lazyNamed(() => import('./pages/restaurant/PosPage'), 'PosPage');
+const OrdersPage = lazyNamed(() => import('./pages/restaurant/OrdersPage'), 'OrdersPage');
+const OrderDetailsPage = lazyNamed(() => import('./pages/restaurant/OrderDetailsPage'), 'OrderDetailsPage');
+const KitchenDisplayPage = lazyNamed(
+  () => import('./pages/restaurant/KitchenDisplayPage'),
+  'KitchenDisplayPage'
+);
+const MenuManagementPage = lazyNamed(
+  () => import('./pages/restaurant/MenuManagementPage'),
+  'MenuManagementPage'
+);
+const MenuItemFormPage = lazyNamed(
+  () => import('./pages/restaurant/MenuItemFormPage'),
+  'MenuItemFormPage'
+);
+const TablesPage = lazyNamed(() => import('./pages/restaurant/TablesPage'), 'TablesPage');
+const CustomersPage = lazyNamed(() => import('./pages/restaurant/CustomersPage'), 'CustomersPage');
+const StaffPage = lazyNamed(() => import('./pages/restaurant/StaffPage'), 'StaffPage');
+const ReportsPage = lazyNamed(() => import('./pages/restaurant/ReportsPage'), 'ReportsPage');
+const SettingsPage = lazyNamed(() => import('./pages/restaurant/SettingsPage'), 'SettingsPage');
+const SubscriptionPage = lazyNamed(() => import('./pages/restaurant/SubscriptionPage'), 'SubscriptionPage');
+
+function RouteLoadingFallback() {
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-3 text-slate-600 p-4">
+      <div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
+      <span className="text-xs font-semibold tracking-wide text-slate-500">Loading view...</span>
+    </div>
+  );
+}
 
 export function App() {
   return (
-    <AuthProvider>
-      <ToastProvider>
-        <BrowserRouter>
-          <Routes>
+    <ErrorBoundary homePath="/">
+      <AuthProvider>
+        <ToastProvider>
+          <BrowserRouter>
+            <Suspense fallback={<RouteLoadingFallback />}>
+              <Routes>
             {/* Public routes */}
             <Route path="/" element={<LandingPage />} />
             <Route path="/register" element={<RegisterPage />} />
@@ -165,11 +200,13 @@ export function App() {
               }
             />
 
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </ToastProvider>
-    </AuthProvider>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+            </Suspense>
+          </BrowserRouter>
+        </ToastProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
 
