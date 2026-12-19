@@ -1,9 +1,10 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { loadAppConfig } from '../../config/config.js';
 import { authenticate, loadUserAuthContext } from '../../middleware/auth.js';
 import { authRateLimiter } from '../../middleware/rateLimit.js';
 import { validateBody } from '../../middleware/validate.js';
+import { ForbiddenError, UnauthorizedError } from '../../utils/errors.js';
 import {
   changeUserPassword,
   loginUser,
@@ -13,7 +14,18 @@ import {
   requestPasswordReset,
   resetPasswordWithToken
 } from './auth.service.js';
-import { clearRefreshCookie, REFRESH_COOKIE_NAME, setRefreshCookie } from './auth.tokens.js';
+import {
+  clearRefreshCookie,
+  REFRESH_COOKIE_NAME,
+  SA_REFRESH_COOKIE_NAME,
+  setRefreshCookie
+} from './auth.tokens.js';
+
+function resolveRequestedScope(req: Request): 'tenant_user' | 'super_admin' | undefined {
+  const hdr = req.header('x-app-scope');
+  if (hdr === 'tenant_user' || hdr === 'super_admin') return hdr;
+  return undefined;
+}
 
 export const authRouter = Router();
 
@@ -103,7 +115,7 @@ authRouter.post('/register', authRateLimiter, validateBody(RegisterSchema), asyn
       }
     );
     const session = await loadUserAuthContext(result.userId);
-    setRefreshCookie(res, result.refreshToken);
+    setRefreshCookie(res, result.refreshToken, 'tenant_user');
 
     res.status(201).json({
       success: true,
@@ -125,7 +137,7 @@ authRouter.post('/login', authRateLimiter, validateBody(LoginSchema), async (req
       ipAddress: req.ip,
       userAgent: req.get('user-agent')
     });
-    setRefreshCookie(res, result.refreshToken);
+    setRefreshCookie(res, result.refreshToken, result.session.scope);
     res.json({
       success: true,
       data: {
@@ -139,13 +151,20 @@ authRouter.post('/login', authRateLimiter, validateBody(LoginSchema), async (req
 });
 
 authRouter.post('/refresh', async (req, res, next) => {
+  const requestedScope = resolveRequestedScope(req);
   try {
-    const rawToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+    const rawToken =
+      requestedScope === 'super_admin'
+        ? (req.cookies?.[SA_REFRESH_COOKIE_NAME] as string | undefined)
+        : requestedScope === 'tenant_user'
+        ? (req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined)
+        : ((req.cookies?.[REFRESH_COOKIE_NAME] ?? req.cookies?.[SA_REFRESH_COOKIE_NAME]) as string | undefined);
+
     const result = await refreshSession(rawToken, {
       ipAddress: req.ip,
       userAgent: req.get('user-agent')
     });
-    setRefreshCookie(res, result.refreshToken);
+    setRefreshCookie(res, result.refreshToken, result.session.scope);
     res.json({
       success: true,
       data: {
@@ -154,16 +173,24 @@ authRouter.post('/refresh', async (req, res, next) => {
       }
     });
   } catch (err) {
-    clearRefreshCookie(res);
+    if (err instanceof UnauthorizedError || err instanceof ForbiddenError) {
+      clearRefreshCookie(res, requestedScope);
+    }
     next(err);
   }
 });
 
 authRouter.post('/logout', async (req, res, next) => {
   try {
-    const rawToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+    const requestedScope = resolveRequestedScope(req);
+    const rawToken =
+      requestedScope === 'super_admin'
+        ? (req.cookies?.[SA_REFRESH_COOKIE_NAME] as string | undefined)
+        : requestedScope === 'tenant_user'
+        ? (req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined)
+        : ((req.cookies?.[REFRESH_COOKIE_NAME] ?? req.cookies?.[SA_REFRESH_COOKIE_NAME]) as string | undefined);
     await logoutSession(rawToken);
-    clearRefreshCookie(res);
+    clearRefreshCookie(res, requestedScope);
     res.json({ success: true, data: { loggedOut: true } });
   } catch (err) {
     next(err);
@@ -185,7 +212,7 @@ authRouter.post('/change-password', authenticate, validateBody(ChangePasswordSch
       ipAddress: req.ip,
       userAgent: req.get('user-agent')
     });
-    clearRefreshCookie(res);
+    clearRefreshCookie(res, req.auth!.scope);
     res.json({
       success: true,
       data: { message: 'Password updated successfully. Please log in again.' }

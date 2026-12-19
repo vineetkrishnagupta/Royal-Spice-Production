@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
   BarChart3,
@@ -281,7 +282,7 @@ export function CommandPalette({
     action.run();
   };
 
-  return (
+  const paletteNode = (
     <div
       className="no-print fixed inset-0 z-50 flex items-start justify-center bg-slate-900/60 backdrop-blur-[2px] px-3 pt-16 sm:pt-24 animate-ui-fade"
       onMouseDown={(e) => {
@@ -376,4 +377,6 @@ export function CommandPalette({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(paletteNode, document.body) : paletteNode;
 }

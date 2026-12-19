@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { API_BASE, api, clearApiCache, setAccessToken } from '../services/api';
+import { api, clearApiCache, refreshAuthSession, setAccessToken } from '../services/api';
 import {
   applyUiTheme,
   normalizeTheme,
@@ -93,7 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await api.post('/auth/logout');
+      await api.post('/auth/logout', undefined, { 'X-App-Scope': 'tenant_user' });
     } catch {
       // clear client memory regardless
     } finally {
@@ -108,9 +108,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     async function bootstrap() {
       try {
-        const [cfgRes, refreshRes] = await Promise.allSettled([
+        const [cfgRes, authRes] = await Promise.allSettled([
           api.get<PublicConfig>('/public/config'),
-          fetch(`${API_BASE}/auth/refresh`, { method: 'POST', credentials: 'include' })
+          refreshAuthSession()
         ]);
 
         if (!active) return;
@@ -119,12 +119,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setPublicConfig(cfgRes.value);
         }
 
-        if (refreshRes.status === 'fulfilled' && refreshRes.value.ok) {
-          const json = await refreshRes.value.json();
-          if (json?.success && json?.data?.accessToken && json?.data?.session?.scope === 'tenant_user') {
-            setAccessToken(json.data.accessToken);
-            setSession(json.data.session);
-          }
+        if (authRes.status === 'fulfilled' && authRes.value?.session?.scope === 'tenant_user') {
+          setAccessToken(authRes.value.accessToken);
+          setSession(authRes.value.session);
         }
       } finally {
         if (active) setIsInitializing(false);

@@ -13,12 +13,15 @@ import {
   Search,
   Sun,
   Moon,
-  Monitor
+  Monitor,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
 import { CommandPalette } from './CommandPalette';
 import { ErrorBoundary } from './ErrorBoundary';
 import { NetworkStatusBanner } from './NetworkStatusBanner';
+import { ResizeHandle, useMemoryToggle, useResizablePanel } from './Resizable';
 import { api } from '../../services/api';
 
 function prefetchSuperAdminRoute(target: string) {
@@ -52,6 +55,14 @@ export function SuperAdminLayout({ title, children }: { title: string; children:
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [sidebarCollapsed, toggleSidebarCollapsed] = useMemoryToggle('sa-sidebar-collapsed', false);
+  const sidebarResize = useResizablePanel({
+    storageKey: 'sa-sidebar-width',
+    defaultSize: 256,
+    min: 200,
+    max: 400,
+    direction: 'right'
+  });
   const accountRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -120,43 +131,87 @@ export function SuperAdminLayout({ title, children }: { title: string; children:
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 h-[100dvh] w-72 max-w-[85vw] lg:w-64 bg-slate-950 text-slate-100 flex flex-col transition-transform lg:static lg:h-full lg:translate-x-0 shrink-0 ${
+        style={
+          {
+            '--sa-sidebar-width': `${sidebarCollapsed ? 76 : sidebarResize.size}px`
+          } as React.CSSProperties
+        }
+        className={`fixed inset-y-0 left-0 z-40 h-[100dvh] w-72 max-w-[85vw] lg:w-[var(--sa-sidebar-width)] bg-slate-950 text-slate-100 flex flex-col ${
+          sidebarResize.isDragging ? '' : 'transition-[transform,width] duration-150'
+        } lg:static lg:h-full lg:translate-x-0 shrink-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-slate-800">
-          <Link to="/" className="flex items-center gap-2.5 font-bold text-base tracking-tight">
-            <span className="w-8 h-8 rounded-lg bg-orange-600 flex items-center justify-center text-white text-xs font-extrabold">
+        <div
+          className={`shrink-0 flex items-center justify-between gap-2 ${
+            sidebarCollapsed ? 'lg:justify-center lg:px-2 px-5' : 'px-5'
+          } py-4 border-b border-slate-800`}
+        >
+          <Link
+            to="/"
+            title={`${publicConfig?.app.name || 'VyaparBite'} Admin`}
+            className={`flex items-center gap-2.5 font-bold text-base tracking-tight min-w-0 ${
+              sidebarCollapsed ? 'lg:hidden' : ''
+            }`}
+          >
+            <span className="w-8 h-8 rounded-lg bg-orange-600 flex items-center justify-center text-white text-xs font-extrabold shrink-0">
               SA
             </span>
             <span className="truncate">{publicConfig?.app.name || 'VyaparBite'} Admin</span>
           </Link>
-          <button type="button" className="lg:hidden text-slate-400" onClick={() => setSidebarOpen(false)}>
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="hidden lg:inline-flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-white transition-colors"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
+            </button>
+            <button type="button" className="lg:hidden text-slate-400" onClick={() => setSidebarOpen(false)}>
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
-        <nav className="flex-1 min-h-0 px-3 py-4 space-y-1 overflow-y-auto">
+        <nav className={`flex-1 min-h-0 ${sidebarCollapsed ? 'lg:px-2 px-3' : 'px-3'} py-4 space-y-1 overflow-y-auto`}>
           {navItems.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.to === '/'}
+              title={item.label}
               onClick={() => setSidebarOpen(false)}
               onMouseEnter={() => prefetchSuperAdminRoute(item.to)}
               onFocus={() => prefetchSuperAdminRoute(item.to)}
               className={({ isActive }) =>
-                `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                `flex items-center ${
+                  sidebarCollapsed ? 'lg:justify-center lg:px-0 px-3.5' : 'gap-3 px-3.5'
+                } py-2.5 rounded-xl text-sm font-medium transition-colors ${
                   isActive ? 'bg-orange-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                 }`
               }
             >
-              {item.icon}
-              <span>{item.label}</span>
+              <span className="shrink-0">{item.icon}</span>
+              <span className={`truncate ${sidebarCollapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
             </NavLink>
           ))}
         </nav>
       </aside>
+
+      {!sidebarCollapsed && (
+        <ResizeHandle
+          className="hidden lg:flex"
+          isDragging={sidebarResize.isDragging}
+          label="Resize sidebar width (drag or double-click to reset)"
+          {...sidebarResize.handleProps}
+        />
+      )}
 
       <div className="flex-1 flex flex-col min-w-0 lg:h-full">
         <header className="shrink-0 sticky top-0 z-20 bg-white border-b border-slate-200 px-3 sm:px-6 py-3 flex items-center justify-between gap-3">
