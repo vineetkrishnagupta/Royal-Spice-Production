@@ -17,12 +17,17 @@ import {
   Monitor,
   Check,
   RotateCcw,
-  PanelLeft
+  PanelLeft,
+  Eye,
+  EyeOff,
+  Wand2,
+  Copy
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { DataTable } from '../../components/ui/DataTable';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { Tabs } from '../../components/ui/Tabs';
+import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
 import { FormSkeleton } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
@@ -60,6 +65,7 @@ export function SettingsPage() {
   );
   const [loading, setLoading] = useState(canViewSettings && !initialProfile);
   const [saving, setSaving] = useState(false);
+  const [logoCropFile, setLogoCropFile] = useState<File | null>(null);
 
   const [themeForm, setThemeForm] = useState<UiThemeConfig>(() =>
     initialProfile?.settings
@@ -77,6 +83,12 @@ export function SettingsPage() {
     newPassword: '',
     confirmPassword: ''
   });
+  const [showPw, setShowPw] = useState({
+    current: false,
+    new: false,
+    confirm: false
+  });
+  const [copiedPw, setCopiedPw] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
 
   const [tenant, setTenant] = useState<any>(() => initialProfile?.tenant || null);
@@ -189,6 +201,54 @@ export function SettingsPage() {
     setThemePreview(DEFAULT_UI_THEME);
   };
 
+  const generateStrongPassword = () => {
+    const minLen = publicConfig?.auth.minPasswordLength ?? 8;
+    const length = Math.max(12, minLen);
+    const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const lower = 'abcdefghijkmnopqrstuvwxyz';
+    const digits = '23456789';
+    const symbols = '!@#$%&*?-_';
+    const all = upper + lower + digits + symbols;
+
+    const pick = (pool: string) => {
+      const buf = new Uint32Array(1);
+      window.crypto.getRandomValues(buf);
+      return pool[buf[0] % pool.length];
+    };
+
+    const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+    while (chars.length < length) {
+      chars.push(pick(all));
+    }
+    for (let i = chars.length - 1; i > 0; i--) {
+      const buf = new Uint32Array(1);
+      window.crypto.getRandomValues(buf);
+      const j = buf[0] % (i + 1);
+      [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    const generated = chars.join('');
+    setPwForm((prev) => ({
+      ...prev,
+      newPassword: generated,
+      confirmPassword: generated
+    }));
+    setShowPw((prev) => ({ ...prev, new: true, confirm: true }));
+    setCopiedPw(false);
+    showToast('Strong password generated. Copy it before updating.', 'success');
+  };
+
+  const handleCopyPassword = async () => {
+    if (!pwForm.newPassword) return;
+    try {
+      await navigator.clipboard.writeText(pwForm.newPassword);
+      setCopiedPw(true);
+      showToast('Password copied to clipboard', 'success');
+      window.setTimeout(() => setCopiedPw(false), 2000);
+    } catch {
+      showToast('Unable to copy automatically — please select and copy', 'error');
+    }
+  };
+
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (pwForm.newPassword !== pwForm.confirmPassword) {
@@ -251,11 +311,20 @@ export function SettingsPage() {
     }
   };
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      showToast('Please select a PNG, JPG, or WEBP image', 'error');
+      return;
+    }
+    setLogoCropFile(file);
+  };
+
+  const uploadCroppedLogo = async (croppedFile: File) => {
     const fd = new FormData();
-    fd.append('logo', file);
+    fd.append('logo', croppedFile);
     try {
       const res = await api.upload<{ logoUrl: string }>('/restaurant/logo', fd);
       setSettings((s: any) => ({ ...s, logo_url: res.logoUrl }));
@@ -356,7 +425,7 @@ export function SettingsPage() {
                   </div>
                   <div>
                     <h3 className="font-bold text-slate-900">Restaurant Logo</h3>
-                    <p className="text-xs text-slate-500 mt-0.5 mb-3">PNG, JPG or WebP (max 2 MB)</p>
+                    <p className="text-xs text-slate-500 mt-0.5 mb-3">PNG, JPG or WebP (max 2 MB · 1:1 Crop & Resize)</p>
                     {canEdit && (
                       <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold cursor-pointer hover:bg-slate-50">
                         <Upload className="w-4 h-4" />
@@ -898,7 +967,10 @@ export function SettingsPage() {
                               : 'border-slate-200 hover:border-slate-300'
                           }`}
                         >
-                          <div className={`w-12 h-10 rounded-lg p-1.5 border border-slate-300/40 shrink-0 ${m.previewBg}`}>
+                          <div
+                            data-theme-swatch="true"
+                            className={`w-12 h-10 rounded-lg p-1.5 border border-slate-300/40 shrink-0 ${m.previewBg}`}
+                          >
                             <div className={`w-full h-full rounded border ${m.previewCard}`} />
                           </div>
                           <div className="min-w-0 flex-1">
@@ -989,7 +1061,10 @@ export function SettingsPage() {
                               : 'border-slate-200 hover:border-slate-300'
                           }`}
                         >
-                          <div className="w-10 h-9 rounded-lg border border-slate-300/60 bg-slate-100 overflow-hidden flex shrink-0">
+                          <div
+                            data-theme-swatch="true"
+                            className="w-10 h-9 rounded-lg border border-slate-300/60 bg-slate-100 overflow-hidden flex shrink-0"
+                          >
                             <div className={`w-3.5 h-full ${sb.barClass}`} />
                             <div className="flex-1 p-1">
                               <div className="h-1.5 w-full rounded bg-slate-300/80 mb-1" />
@@ -1102,35 +1177,121 @@ export function SettingsPage() {
             <form onSubmit={handleChangePassword} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Current Password</label>
-                <input
-                  type="password"
-                  required
-                  value={pwForm.currentPassword}
-                  onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
+                <div className="relative">
+                  <input
+                    type={showPw.current ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    required
+                    value={pwForm.currentPassword}
+                    onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 pl-3 pr-10 py-2 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((p) => ({ ...p, current: !p.current }))}
+                    aria-label={showPw.current ? 'Hide current password' : 'Show current password'}
+                    title={showPw.current ? 'Hide password' : 'Show password'}
+                    className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-800 rounded-r-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  >
+                    {showPw.current ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">New Password</label>
-                <input
-                  type="password"
-                  required
-                  minLength={publicConfig?.auth.minPasswordLength ?? 8}
-                  value={pwForm.newPassword}
-                  onChange={(e) => setPwForm({ ...pwForm, newPassword: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-sm font-medium text-slate-700">New Password</label>
+                  <div className="flex items-center gap-1.5">
+                    {pwForm.newPassword && (
+                      <button
+                        type="button"
+                        onClick={handleCopyPassword}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+                      >
+                        {copiedPw ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-600" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={generateStrongPassword}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-50 border border-orange-200 text-[11px] font-semibold text-orange-700 hover:bg-orange-100 transition-colors"
+                    >
+                      <Wand2 className="w-3 h-3" />
+                      <span>Auto-Generate</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showPw.new ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={publicConfig?.auth.minPasswordLength ?? 8}
+                    value={pwForm.newPassword}
+                    onChange={(e) => {
+                      setPwForm({ ...pwForm, newPassword: e.target.value });
+                      setCopiedPw(false);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 pl-3 pr-10 py-2 text-sm font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((p) => ({ ...p, new: !p.new }))}
+                    aria-label={showPw.new ? 'Hide new password' : 'Show new password'}
+                    title={showPw.new ? 'Hide password' : 'Show password'}
+                    className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-800 rounded-r-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  >
+                    {showPw.new ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Minimum {publicConfig?.auth.minPasswordLength ?? 8} characters. Click Auto-Generate for a strong random password.
+                </p>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Confirm New Password</label>
-                <input
-                  type="password"
-                  required
-                  minLength={publicConfig?.auth.minPasswordLength ?? 8}
-                  value={pwForm.confirmPassword}
-                  onChange={(e) => setPwForm({ ...pwForm, confirmPassword: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
+                <div className="relative">
+                  <input
+                    type={showPw.confirm ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={publicConfig?.auth.minPasswordLength ?? 8}
+                    value={pwForm.confirmPassword}
+                    onChange={(e) => setPwForm({ ...pwForm, confirmPassword: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 pl-3 pr-10 py-2 text-sm font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((p) => ({ ...p, confirm: !p.confirm }))}
+                    aria-label={showPw.confirm ? 'Hide confirm password' : 'Show confirm password'}
+                    title={showPw.confirm ? 'Hide password' : 'Show password'}
+                    className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-800 rounded-r-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  >
+                    {showPw.confirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {pwForm.confirmPassword && (
+                  <p
+                    className={`text-[11px] mt-1 font-medium ${
+                      pwForm.newPassword === pwForm.confirmPassword
+                        ? 'text-emerald-700'
+                        : 'text-red-700'
+                    }`}
+                  >
+                    {pwForm.newPassword === pwForm.confirmPassword
+                      ? 'Passwords match'
+                      : 'Passwords do not match'}
+                  </p>
+                )}
               </div>
               <button
                 type="submit"
@@ -1143,6 +1304,21 @@ export function SettingsPage() {
           </div>
         )}
       </div>
+
+      <ImageCropResizeModal
+        file={logoCropFile}
+        title="Crop & Resize Restaurant Logo (1:1)"
+        subtitle="Use Fit mode to keep wide logos intact or Fill mode to zoom tight."
+        confirmLabel="Crop & Upload Logo"
+        defaultFitMode="contain"
+        defaultBgColor="transparent"
+        defaultOutputSize={512}
+        onCancel={() => setLogoCropFile(null)}
+        onConfirm={(croppedFile) => {
+          setLogoCropFile(null);
+          void uploadCroppedLogo(croppedFile);
+        }}
+      />
     </AppLayout>
   );
 }

@@ -458,7 +458,7 @@ export function KitchenDisplayPage() {
 
                   {/* Column Cards */}
                   {colTickets.length === 0 ? (
-                    <div className="min-h-[120px] rounded-2xl border border-dashed border-slate-200 bg-white/60 flex items-center justify-center text-xs font-medium text-slate-400">
+                    <div className="min-h-[120px] rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 flex items-center justify-center text-xs font-medium text-slate-500">
                       No orders here
                     </div>
                   ) : (

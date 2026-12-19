@@ -21,6 +21,7 @@ import { DataTable } from '../../components/ui/DataTable';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { Tabs } from '../../components/ui/Tabs';
 import { Modal } from '../../components/ui/Modal';
+import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
 import { TableSkeleton } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
@@ -42,6 +43,7 @@ export function MenuManagementPage() {
   const canManage = hasPermission('menu:manage');
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pendingImageItemIdRef = useRef<string | null>(null);
+  const [cropTarget, setCropTarget] = useState<{ itemId: string; file: File } | null>(null);
 
   const initialTab = searchParams.get('tab');
   const [tab, setTab] = useState<'items' | 'categories' | 'modifiers'>(
@@ -801,9 +803,12 @@ export function MenuManagementPage() {
           const itemId = pendingImageItemIdRef.current;
           e.target.value = '';
           pendingImageItemIdRef.current = null;
-          if (f && itemId) {
-            void handleItemImageUpload(itemId, f);
+          if (!f || !itemId) return;
+          if (!['image/png', 'image/jpeg', 'image/webp'].includes(f.type)) {
+            showToast('Please select a PNG, JPG, or WEBP image', 'error');
+            return;
           }
+          setCropTarget({ itemId, file: f });
         }}
       />
 
@@ -1227,6 +1232,24 @@ export function MenuManagementPage() {
           );
         })()}
       </Modal>
+
+      <ImageCropResizeModal
+        file={cropTarget?.file || null}
+        title="Crop & Resize Dish Photo (1:1)"
+        subtitle="Frame your dish cleanly in a 1:1 square and pick the output resolution."
+        confirmLabel="Crop & Upload"
+        defaultFitMode="cover"
+        defaultBgColor="transparent"
+        defaultOutputSize={800}
+        onCancel={() => setCropTarget(null)}
+        onConfirm={(croppedFile) => {
+          const targetId = cropTarget?.itemId;
+          setCropTarget(null);
+          if (targetId) {
+            void handleItemImageUpload(targetId, croppedFile);
+          }
+        }}
+      />
     </AppLayout>
   );
 }
