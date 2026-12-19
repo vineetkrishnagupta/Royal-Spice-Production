@@ -8,6 +8,7 @@ import { loadAppConfig } from './config/config.js';
 import { env } from './config/env.js';
 import { pool } from './db/pool.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { ForbiddenError } from './utils/errors.js';
 import { apiRateLimiter } from './middleware/rateLimit.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { publicRouter } from './modules/public/public.routes.js';
@@ -23,6 +24,26 @@ import { superAdminRouter } from './modules/superAdmin/superAdmin.routes.js';
 import { subscriptionsRouter } from './modules/subscriptions/subscriptions.routes.js';
 import { reportsRouter } from './modules/reports/reports.routes.js';
 import { customersRouter } from './modules/customers/customers.routes.js';
+
+const DEV_LOOPBACK_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+
+export function parseAllowedCorsOrigins(rawCorsOrigin: string): string[] {
+  return rawCorsOrigin
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+}
+
+export function isCorsOriginAllowed(
+  origin: string | undefined,
+  allowedOrigins: string[],
+  nodeEnv: string
+): boolean {
+  if (!origin) return true;
+  const normalized = origin.trim().replace(/\/+$/, '');
+  if (allowedOrigins.includes(normalized)) return true;
+  return nodeEnv === 'development' && DEV_LOOPBACK_ORIGIN_RE.test(normalized);
+}
 
 export function createApp() {
   // Validate config.json on app boot
@@ -50,17 +71,23 @@ export function createApp() {
     })
   );
 
-  const allowedOrigins = env.CORS_ORIGIN.split(',')
-    .map((o) => o.trim())
-    .filter(Boolean);
+  const allowedOrigins = parseAllowedCorsOrigins(env.CORS_ORIGIN);
 
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin)) {
+        if (isCorsOriginAllowed(origin, allowedOrigins, env.NODE_ENV)) {
           callback(null, true);
         } else {
-          callback(new Error('CORS origin not allowed'));
+          console.warn(
+            `[CORS] Blocked request from origin "${origin}". Allowed CORS_ORIGIN: ${allowedOrigins.join(', ') || '(none)'}`
+          );
+          callback(
+            new ForbiddenError(
+              `CORS origin not allowed: ${origin}`,
+              'CORS_ORIGIN_NOT_ALLOWED'
+            )
+          );
         }
       },
       credentials: true

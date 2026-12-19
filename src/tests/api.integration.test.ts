@@ -395,7 +395,7 @@ describe('Restaurant POS SaaS End-to-End Integration & Acceptance Tests', () => 
   });
 
   it('7. Super Admin can inspect details, edit restaurant, manage payments, archive and restore tenant', async () => {
-    // 1. Inspect detailed view (without leaking private order/invoice line items)
+    // 1. Inspect detailed view summary (including usage counts & sales totals)
     const detailRes = await request(app)
       .get(`/api/v1/super-admin/tenants/${tenantBId}`)
       .set('Authorization', `Bearer ${superAdminToken}`);
@@ -968,5 +968,81 @@ describe('Restaurant POS SaaS End-to-End Integration & Acceptance Tests', () => 
       .get('/api/v1/orders?heldOnly=true')
       .set('Authorization', `Bearer ${tenantAToken}`);
     expect(heldQueueAfter.body.data.items.find((o: any) => o.id === holdOrderId)).toBeUndefined();
+  });
+
+  it('15. Super Admin can inspect full Fooder operational data (orders, staff, customers, menu, tables) for any tenant', async () => {
+    // Orders list + full order detail (with items, KOTs, invoices, payments)
+    const saOrders = await request(app)
+      .get(`/api/v1/super-admin/tenants/${tenantAId}/orders?limit=25`)
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(saOrders.status).toBe(200);
+    expect(saOrders.body.data.items.some((o: any) => o.id === tenantAOrderId)).toBe(true);
+    expect(saOrders.body.data.summary.totalSales).toBeGreaterThan(0);
+
+    const saOrderDetail = await request(app)
+      .get(`/api/v1/super-admin/tenants/${tenantAId}/orders/${tenantAOrderId}`)
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(saOrderDetail.status).toBe(200);
+    expect(saOrderDetail.body.data.items.length).toBeGreaterThan(0);
+    expect(saOrderDetail.body.data.kotTickets.length).toBeGreaterThan(0);
+    expect(saOrderDetail.body.data.invoices.length).toBeGreaterThan(0);
+    expect(saOrderDetail.body.data.payments.length).toBeGreaterThan(0);
+
+    // Staff directory + Super Admin staff disable/enable + password reset
+    const saStaff = await request(app)
+      .get(`/api/v1/super-admin/tenants/${tenantAId}/staff`)
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(saStaff.status).toBe(200);
+    expect(saStaff.body.data.items.length).toBeGreaterThanOrEqual(2);
+    expect(Array.isArray(saStaff.body.data.roles)).toBe(true);
+    const chefUser = saStaff.body.data.items.find((u: any) => !u.is_owner);
+    expect(chefUser).toBeTruthy();
+
+    const saDisableStaff = await request(app)
+      .patch(`/api/v1/super-admin/tenants/${tenantAId}/staff/${chefUser.id}`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ isActive: false });
+    expect(saDisableStaff.status).toBe(200);
+    expect(saDisableStaff.body.data.is_active).toBe(false);
+
+    const saResetStaff = await request(app)
+      .post(`/api/v1/super-admin/tenants/${tenantAId}/staff/${chefUser.id}/reset-password`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ temporaryPassword: 'TempReset@123' });
+    expect(saResetStaff.status).toBe(200);
+    expect(saResetStaff.body.data.temporaryPassword).toBe('TempReset@123');
+
+    await request(app)
+      .patch(`/api/v1/super-admin/tenants/${tenantAId}/staff/${chefUser.id}`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ isActive: true, unlock: true });
+
+    // Customers CRM directory + single customer order history
+    const saCustomers = await request(app)
+      .get(`/api/v1/super-admin/tenants/${tenantAId}/customers`)
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(saCustomers.status).toBe(200);
+    expect(saCustomers.body.data.items.length).toBeGreaterThanOrEqual(1);
+    const firstCustId = saCustomers.body.data.items[0].id;
+
+    const saCustDetail = await request(app)
+      .get(`/api/v1/super-admin/tenants/${tenantAId}/customers/${firstCustId}`)
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(saCustDetail.status).toBe(200);
+    expect(saCustDetail.body.data.customer.id).toBe(firstCustId);
+
+    // Menu catalog & operations (tables, printers, settings)
+    const saMenu = await request(app)
+      .get(`/api/v1/super-admin/tenants/${tenantAId}/menu`)
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(saMenu.status).toBe(200);
+    expect(saMenu.body.data.items.some((i: any) => i.id === tenantAItemId)).toBe(true);
+
+    const saOps = await request(app)
+      .get(`/api/v1/super-admin/tenants/${tenantAId}/operations`)
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(saOps.status).toBe(200);
+    expect(Array.isArray(saOps.body.data.tables)).toBe(true);
+    expect(saOps.body.data.settings).toBeTruthy();
   });
 });
