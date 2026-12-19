@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
@@ -5,6 +6,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import { loadAppConfig } from './config/config.js';
 import { env } from './config/env.js';
+import { pool } from './db/pool.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { apiRateLimiter } from './middleware/rateLimit.js';
 import { authRouter } from './modules/auth/auth.routes.js';
@@ -28,10 +30,23 @@ export function createApp() {
 
   const app = express();
   app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  // Attach correlation ID & hardened defense-in-depth headers on every request
+  app.use((req, res, next) => {
+    const incoming = req.header('x-request-id');
+    const requestId =
+      incoming && /^[a-zA-Z0-9_-]{8,64}$/.test(incoming) ? incoming : crypto.randomUUID();
+    req.requestId = requestId;
+    res.setHeader('X-Request-Id', requestId);
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
 
   app.use(
     helmet({
-      crossOriginResourcePolicy: { policy: 'cross-origin' }
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
     })
   );
 
@@ -60,18 +75,85 @@ export function createApp() {
     app.use(morgan('short'));
   }
 
-  app.get('/api/v1/health', (_req, res) => {
-    res.json({
-      success: true,
-      data: {
-        status: 'ok',
-        timestamp: new Date().toISOString()
-      }
-    });
+  app.get('/api/v1/health', async (req, res) => {
+    const deep = req.query.deep === 'true';
+    if (!deep) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        success: true,
+        data: {
+          status: 'ok',
+          uptimeSeconds: Math.round(process.uptime()),
+          timestamp: new Date().toISOString()
+        }
+      });
+      return;
+    }
+
+    try {
+      await pool.query('SELECT 1');
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        success: true,
+        data: {
+          status: 'ready',
+          db: 'connected',
+          uptimeSeconds: Math.round(process.uptime()),
+          timestamp: new Date().toISOString()
+        }
+      });
+    } catch {
+      res.status(503).json({
+        success: false,
+        error: {
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Database health check failed',
+          ...(req.requestId ? { requestId: req.requestId } : {})
+        }
+      });
+    }
+  });
+
+  app.get('/api/v1/health/ready', async (req, res) => {
+    try {
+      await pool.query('SELECT 1');
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        success: true,
+        data: {
+          status: 'ready',
+          db: 'connected',
+          uptimeSeconds: Math.round(process.uptime()),
+          timestamp: new Date().toISOString()
+        }
+      });
+    } catch {
+      res.status(503).json({
+        success: false,
+        error: {
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Database readiness check failed',
+          ...(req.requestId ? { requestId: req.requestId } : {})
+        }
+      });
+    }
   });
 
   app.use('/api/v1', apiRateLimiter);
-  app.use('/api/v1/public', publicRouter);
+  app.use('/api/v1/public', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    next();
+  }, publicRouter);
+
+  // Prevent browser/proxy caching on authenticated & sensitive API responses
+  app.use('/api/v1', (req, res, next) => {
+    if (!req.path.startsWith('/files/')) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.setHeader('Pragma', 'no-cache');
+    }
+    next();
+  });
+
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/files', filesRouter);
   app.use('/api/v1/restaurant', restaurantRouter);
