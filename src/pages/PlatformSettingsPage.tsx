@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ShieldCheck, KeyRound } from 'lucide-react';
+import { ShieldCheck, KeyRound, Eye, EyeOff, Wand2, Copy, Check } from 'lucide-react';
 import { SuperAdminLayout } from '../components/ui/SuperAdminLayout';
 import { DataTable } from '../components/ui/DataTable';
 import { FormSkeleton } from '../components/ui/StateViews';
@@ -31,6 +31,12 @@ export function PlatformSettingsPage() {
     newPassword: '',
     confirmPassword: ''
   });
+  const [showPw, setShowPw] = useState({
+    current: false,
+    new: false,
+    confirm: false
+  });
+  const [copiedPw, setCopiedPw] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
 
   const loadAll = async () => {
@@ -90,6 +96,53 @@ export function PlatformSettingsPage() {
   const handleTabChange = (nextTab: 'platform' | 'password') => {
     setTab(nextTab);
     setSearchParams(nextTab === 'platform' ? {} : { tab: nextTab }, { replace: true });
+  };
+
+  const generateStrongPassword = () => {
+    const length = 14;
+    const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const lower = 'abcdefghijkmnopqrstuvwxyz';
+    const digits = '23456789';
+    const symbols = '!@#$%&*?-_';
+    const all = upper + lower + digits + symbols;
+
+    const pick = (pool: string) => {
+      const buf = new Uint32Array(1);
+      window.crypto.getRandomValues(buf);
+      return pool[buf[0] % pool.length];
+    };
+
+    const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+    while (chars.length < length) {
+      chars.push(pick(all));
+    }
+    for (let i = chars.length - 1; i > 0; i--) {
+      const buf = new Uint32Array(1);
+      window.crypto.getRandomValues(buf);
+      const j = buf[0] % (i + 1);
+      [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    const generated = chars.join('');
+    setPwForm((prev) => ({
+      ...prev,
+      newPassword: generated,
+      confirmPassword: generated
+    }));
+    setShowPw((prev) => ({ ...prev, new: true, confirm: true }));
+    setCopiedPw(false);
+    showToast('Strong password generated. Copy it before updating.', 'success');
+  };
+
+  const handleCopyPassword = async () => {
+    if (!pwForm.newPassword) return;
+    try {
+      await navigator.clipboard.writeText(pwForm.newPassword);
+      setCopiedPw(true);
+      showToast('Password copied to clipboard', 'success');
+      window.setTimeout(() => setCopiedPw(false), 2000);
+    } catch {
+      showToast('Unable to copy automatically — please select and copy', 'error');
+    }
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
@@ -155,35 +208,118 @@ export function PlatformSettingsPage() {
             <form onSubmit={handleChangePassword} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Current Password</label>
-                <input
-                  type="password"
-                  required
-                  value={pwForm.currentPassword}
-                  onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
+                <div className="relative">
+                  <input
+                    type={showPw.current ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    required
+                    value={pwForm.currentPassword}
+                    onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 pl-3 pr-10 py-2 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((p) => ({ ...p, current: !p.current }))}
+                    aria-label={showPw.current ? 'Hide current password' : 'Show current password'}
+                    title={showPw.current ? 'Hide password' : 'Show password'}
+                    className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-800 rounded-r-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  >
+                    {showPw.current ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">New Password</label>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  value={pwForm.newPassword}
-                  onChange={(e) => setPwForm({ ...pwForm, newPassword: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-sm font-medium text-slate-700">New Password</label>
+                  <div className="flex items-center gap-1.5">
+                    {pwForm.newPassword && (
+                      <button
+                        type="button"
+                        onClick={handleCopyPassword}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+                      >
+                        {copiedPw ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-600" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={generateStrongPassword}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-50 border border-orange-200 text-[11px] font-semibold text-orange-700 hover:bg-orange-100 transition-colors"
+                    >
+                      <Wand2 className="w-3 h-3" />
+                      <span>Auto-Generate</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showPw.new ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    value={pwForm.newPassword}
+                    onChange={(e) => {
+                      setPwForm({ ...pwForm, newPassword: e.target.value });
+                      setCopiedPw(false);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 pl-3 pr-10 py-2 text-sm font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((p) => ({ ...p, new: !p.new }))}
+                    aria-label={showPw.new ? 'Hide new password' : 'Show new password'}
+                    title={showPw.new ? 'Hide password' : 'Show password'}
+                    className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-800 rounded-r-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  >
+                    {showPw.new ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Confirm New Password</label>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  value={pwForm.confirmPassword}
-                  onChange={(e) => setPwForm({ ...pwForm, confirmPassword: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
+                <div className="relative">
+                  <input
+                    type={showPw.confirm ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    value={pwForm.confirmPassword}
+                    onChange={(e) => setPwForm({ ...pwForm, confirmPassword: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 pl-3 pr-10 py-2 text-sm font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((p) => ({ ...p, confirm: !p.confirm }))}
+                    aria-label={showPw.confirm ? 'Hide confirm password' : 'Show confirm password'}
+                    title={showPw.confirm ? 'Hide password' : 'Show password'}
+                    className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-800 rounded-r-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  >
+                    {showPw.confirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {pwForm.confirmPassword && (
+                  <p
+                    className={`text-[11px] mt-1 font-medium ${
+                      pwForm.newPassword === pwForm.confirmPassword
+                        ? 'text-emerald-700'
+                        : 'text-red-700'
+                    }`}
+                  >
+                    {pwForm.newPassword === pwForm.confirmPassword
+                      ? 'Passwords match'
+                      : 'Passwords do not match'}
+                  </p>
+                )}
               </div>
               <button
                 type="submit"
