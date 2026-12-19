@@ -21,9 +21,14 @@ import {
   X,
   AlertTriangle,
   MapPin,
-  Printer
+  Printer,
+  Search,
+  Sun,
+  Moon,
+  Monitor
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { CommandPalette } from './CommandPalette';
 import { ErrorBoundary } from './ErrorBoundary';
 import { NetworkStatusBanner } from './NetworkStatusBanner';
 import { api } from '../../services/api';
@@ -96,16 +101,29 @@ export function AppLayout({
   rightPanel?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const { session, publicConfig, theme, logout, hasPermission } = useAuth();
+  const { session, publicConfig, theme, setQuickThemeMode, logout, hasPermission } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setAccountOpen(false);
+    setCommandOpen(false);
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, []);
 
   useEffect(() => {
     if (!accountOpen) return;
@@ -218,7 +236,7 @@ export function AppLayout({
     return (
       <div
         role="menu"
-        className={`absolute ${
+        className={`animate-ui-pop absolute ${
           align === 'left' ? 'left-0 w-72 sm:w-80' : 'right-0 w-64'
         } mt-2 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-white border border-slate-200 shadow-xl py-2 z-50`}
       >
@@ -379,8 +397,19 @@ export function AppLayout({
           signOutBtn: 'text-slate-300 hover:bg-red-600/20 hover:text-red-300'
         };
 
+  const nextThemeMode =
+    theme.mode === 'light' ? 'dark' : theme.mode === 'dark' ? 'system' : 'light';
+  const themeLabel =
+    theme.mode === 'dark' ? 'Dark Mode' : theme.mode === 'system' ? 'System Auto' : 'Light Mode';
+
   return (
     <div className="min-h-screen lg:h-[100dvh] lg:overflow-hidden print:h-auto print:overflow-visible flex bg-slate-50 text-slate-900">
+      <a
+        href="#main-content"
+        className="no-print sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:px-3.5 focus:py-2 focus:rounded-xl focus:bg-slate-900 focus:text-white focus:text-xs focus:font-bold focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       {/* Sidebar extending full height to top with System Branding (hidden on POS / KOT screens) */}
       {hasSidebar && (
         <>
@@ -603,6 +632,35 @@ export function AppLayout({
             headerCenter && rightPanel ? 'xl:order-3' : 'lg:order-3'
           } flex items-center gap-1.5 sm:gap-2 shrink-0`}
         >
+          <button
+            type="button"
+            onClick={() => setCommandOpen(true)}
+            aria-label="Open quick command palette (Ctrl+K or Cmd+K)"
+            title="Quick Jump & Search (⌘K / Ctrl+K)"
+            className="min-h-[38px] hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100 hover:text-slate-900 text-xs font-medium transition active:scale-[0.98]"
+          >
+            <Search className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+            <span className={headerCenter ? 'hidden 2xl:inline' : 'hidden md:inline'}>Quick Jump</span>
+            <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono text-slate-500">
+              ⌘K
+            </kbd>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void setQuickThemeMode(nextThemeMode)}
+            aria-label={`Theme: ${themeLabel}. Click to switch`}
+            title={`Theme: ${themeLabel} (click to switch)`}
+            className="min-h-[38px] w-9 inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition active:scale-[0.96] shrink-0"
+          >
+            {theme.mode === 'dark' ? (
+              <Moon className="w-4 h-4 text-indigo-500" />
+            ) : theme.mode === 'system' ? (
+              <Monitor className="w-4 h-4 text-orange-600" />
+            ) : (
+              <Sun className="w-4 h-4 text-amber-500" />
+            )}
+          </button>
           {isPosOrKotScreen && navItems.length > 0 && (
             <Link
               to={backofficeTarget}
@@ -714,18 +772,24 @@ export function AppLayout({
 
         <div className="flex-1 min-w-0 lg:overflow-y-auto print:overflow-visible">
             <main
-              className={`w-full print:p-0 ${
+              id="main-content"
+              tabIndex={-1}
+              className={`w-full print:p-0 focus:outline-none ${
                 isPosOrKotScreen || rightPanel
                   ? 'p-2.5 sm:p-4'
                   : 'p-3 sm:p-5 lg:p-6'
               }`}
             >
               <ErrorBoundary homePath={hasPermission('dashboard:view') ? '/app/dashboard' : '/app/pos'}>
-                {children}
+                <div key={location.pathname} className="animate-ui-page">
+                  {children}
+                </div>
               </ErrorBoundary>
             </main>
         </div>
       </div>
+
+      <CommandPalette isOpen={commandOpen} onClose={() => setCommandOpen(false)} />
 
       {rightPanel && (
         <aside className="no-print hidden lg:flex lg:flex-col lg:w-[360px] xl:w-[400px] 2xl:w-[430px] lg:h-full shrink-0 bg-white border-l border-slate-200 overflow-hidden">

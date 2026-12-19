@@ -3,6 +3,9 @@ import { API_BASE, api, clearApiCache, setAccessToken } from '../services/api';
 import {
   applyUiTheme,
   normalizeTheme,
+  resolveEffectiveThemeMode,
+  subscribeSystemThemeChange,
+  type ThemeMode,
   type UiThemeConfig
 } from '../theme/themes';
 import type { PublicConfig, SessionData } from '../types/api';
@@ -12,7 +15,9 @@ interface AuthContextValue {
   publicConfig: PublicConfig | null;
   isInitializing: boolean;
   theme: UiThemeConfig;
+  effectiveThemeMode: 'light' | 'dark';
   setThemePreview: (theme: UiThemeConfig | null) => void;
+  setQuickThemeMode: (mode: ThemeMode) => Promise<void>;
   setAuthSession: (accessToken: string, session: SessionData) => void;
   refreshMe: () => Promise<void>;
   logout: () => Promise<void>;
@@ -37,10 +42,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const theme = themePreview ?? savedTheme;
+  const [, setSystemTick] = useState(0);
+  const effectiveThemeMode = resolveEffectiveThemeMode(theme.mode);
 
   useEffect(() => {
     applyUiTheme(theme);
+    if (theme.mode !== 'system') return;
+    return subscribeSystemThemeChange(() => {
+      applyUiTheme(theme);
+      setSystemTick((t) => t + 1);
+    });
   }, [theme]);
+
+  const setQuickThemeMode = useCallback(
+    async (nextMode: ThemeMode) => {
+      const nextTheme = normalizeTheme({ ...theme, mode: nextMode });
+      setThemePreview(nextTheme);
+      const canPersist =
+        session?.scope === 'tenant_user' &&
+        (session.roles.some((r) => r.slug === 'owner') || session.permissions.includes('settings:manage'));
+      if (canPersist) {
+        try {
+          await api.patch('/restaurant/theme', nextTheme);
+          setSession((prev) =>
+            prev?.tenant ? { ...prev, tenant: { ...prev.tenant, theme: nextTheme } } : prev
+          );
+        } catch {
+          // Keep live session preview active even if offline
+        }
+      }
+    },
+    [session, theme]
+  );
 
   const setAuthSession = useCallback((accessToken: string, newSession: SessionData) => {
     if (newSession.scope !== 'tenant_user') {
@@ -119,7 +152,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         publicConfig,
         isInitializing,
         theme,
+        effectiveThemeMode,
         setThemePreview,
+        setQuickThemeMode,
         setAuthSession,
         refreshMe,
         logout,

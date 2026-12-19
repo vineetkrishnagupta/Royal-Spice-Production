@@ -14,6 +14,7 @@ import {
   Palette,
   Sun,
   Moon,
+  Monitor,
   Check,
   RotateCcw,
   PanelLeft
@@ -856,13 +857,13 @@ export function SettingsPage() {
                 {/* Surface Mode */}
                 <div className="space-y-2.5">
                   <div className="text-sm font-semibold text-slate-800">1. Surface Mode</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {(
                       [
                         {
                           id: 'light' as ThemeMode,
                           label: 'Daylight Light',
-                          desc: 'Bright crisp surfaces ideal for daytime counters',
+                          desc: 'Bright crisp surfaces for daytime counters',
                           icon: <Sun className="w-4 h-4" />,
                           previewBg: 'bg-slate-100',
                           previewCard: 'bg-white border-slate-200'
@@ -874,6 +875,14 @@ export function SettingsPage() {
                           icon: <Moon className="w-4 h-4" />,
                           previewBg: 'bg-slate-950',
                           previewCard: 'bg-slate-800 border-slate-700'
+                        },
+                        {
+                          id: 'system' as ThemeMode,
+                          label: 'System Auto',
+                          desc: 'Follows device Light / Dark mode automatically',
+                          icon: <Monitor className="w-4 h-4" />,
+                          previewBg: 'bg-gradient-to-br from-slate-100 to-slate-900',
+                          previewCard: 'bg-white/90 border-slate-300'
                         }
                       ] as const
                     ).map((m) => {

@@ -38,7 +38,7 @@ export function Tabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(t.id)}
-            className={`inline-flex items-center gap-1.5 font-semibold whitespace-nowrap rounded-lg transition-colors ${
+            className={`inline-flex items-center gap-1.5 font-semibold whitespace-nowrap rounded-lg transition-all active:scale-[0.98] ${
               size === 'sm' ? 'px-3 py-1.5 text-xs' : 'px-3.5 py-2 text-xs sm:text-sm'
             } ${
               active
