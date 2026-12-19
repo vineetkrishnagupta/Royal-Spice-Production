@@ -129,7 +129,7 @@ export function AppShellSkeleton() {
           <Skeleton className="h-6 w-40" />
           <Skeleton className="h-6 w-32 rounded-full hidden sm:block" />
         </header>
-        <div className="flex-1 p-3 sm:p-6 max-w-7xl w-full mx-auto">
+        <div className="flex-1 p-3 sm:p-4 lg:p-5 w-full">
           <DashboardSkeleton />
         </div>
       </div>

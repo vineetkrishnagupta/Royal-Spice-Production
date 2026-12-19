@@ -14,6 +14,13 @@ export class ApiError extends Error {
 export const API_ORIGIN = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 export const API_BASE = `${API_ORIGIN}/api/v1`;
 
+export function resolveAssetUrl(url: string | null | undefined): string {
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url)) return url;
+  if (url.startsWith('/') && API_ORIGIN) return `${API_ORIGIN}${url}`;
+  return url;
+}
+
 export interface RefreshedAuthSession {
   accessToken: string;
   session: any;

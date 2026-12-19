@@ -18,6 +18,7 @@ const SuperAdminDashboardPage = lazyNamed(
   'SuperAdminDashboardPage'
 );
 const TenantsPage = lazyNamed(() => import('./pages/TenantsPage'), 'TenantsPage');
+const TenantDetailsPage = lazyNamed(() => import('./pages/TenantDetailsPage'), 'TenantDetailsPage');
 const PlansPage = lazyNamed(() => import('./pages/PlansPage'), 'PlansPage');
 const PlatformSettingsPage = lazyNamed(
   () => import('./pages/PlatformSettingsPage'),
@@ -55,6 +56,14 @@ export function App() {
                   element={
                     <ProtectedRoute>
                       <TenantsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/tenants/:id"
+                  element={
+                    <ProtectedRoute>
+                      <TenantDetailsPage />
                     </ProtectedRoute>
                   }
                 />
