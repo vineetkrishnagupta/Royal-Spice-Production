@@ -156,11 +156,32 @@ async function tryRefreshAccessToken(): Promise<string | null> {
   return refreshPromise;
 }
 
+const DEFAULT_TIMEOUT_MS = 20_000;
+const UPLOAD_TIMEOUT_MS = 45_000;
+
+async function fetchWithTimeout(input: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  if (init.signal) {
+    init.signal.addEventListener('abort', () => controller.abort(), { once: true });
+  }
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new ApiError(408, 'REQUEST_TIMEOUT', 'Request timed out. Please check your connection and try again.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function request<T>(
   path: string,
-  options: RequestInit & { skipAuthRefresh?: boolean } = {}
+  options: RequestInit & { skipAuthRefresh?: boolean; timeoutMs?: number } = {}
 ): Promise<T> {
-  const { skipAuthRefresh, headers: customHeaders, ...rest } = options;
+  const { skipAuthRefresh, timeoutMs, headers: customHeaders, ...rest } = options;
   const headers = new Headers(customHeaders);
 
   if (!(rest.body instanceof FormData) && !headers.has('Content-Type') && rest.body !== undefined) {
@@ -171,21 +192,43 @@ async function request<T>(
     headers.set('Authorization', `Bearer ${inMemoryAccessToken}`);
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...rest,
-    headers,
-    credentials: 'include'
-  });
+  const effectiveTimeout =
+    timeoutMs ?? (rest.body instanceof FormData ? UPLOAD_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
+  const method = (rest.method || 'GET').toUpperCase();
+  const canRetryTransientGet = method === 'GET';
+
+  const execFetch = () =>
+    fetchWithTimeout(
+      `${API_BASE}${path}`,
+      {
+        ...rest,
+        headers,
+        credentials: 'include'
+      },
+      effectiveTimeout
+    );
+
+  let res: Response;
+  try {
+    res = await execFetch();
+    if (canRetryTransientGet && [502, 503, 504].includes(res.status)) {
+      await new Promise((r) => setTimeout(r, 250));
+      res = await execFetch();
+    }
+  } catch (err) {
+    if (canRetryTransientGet && !(err instanceof ApiError && err.status === 408)) {
+      await new Promise((r) => setTimeout(r, 250));
+      res = await execFetch();
+    } else {
+      throw err;
+    }
+  }
 
   if (res.status === 401 && !skipAuthRefresh && !path.startsWith('/auth/login') && !path.startsWith('/auth/refresh')) {
     const newToken = await tryRefreshAccessToken();
     if (newToken) {
       headers.set('Authorization', `Bearer ${newToken}`);
-      const retryRes = await fetch(`${API_BASE}${path}`, {
-        ...rest,
-        headers,
-        credentials: 'include'
-      });
+      const retryRes = await execFetch();
       return parseResponse<T>(retryRes);
     }
   }
