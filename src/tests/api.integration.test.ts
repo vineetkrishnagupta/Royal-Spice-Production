@@ -49,6 +49,7 @@ describe('Restaurant POS SaaS End-to-End Integration & Acceptance Tests', () => 
     expect(res.body.success).toBe(true);
     expect(res.body.data.accessToken).toBeTruthy();
     expect(res.body.data.session.scope).toBe('super_admin');
+    expect(String(res.headers['set-cookie'] || '')).toContain('vp_sa_refresh_token=');
     superAdminToken = res.body.data.accessToken;
   });
 
@@ -92,15 +93,33 @@ describe('Restaurant POS SaaS End-to-End Integration & Acceptance Tests', () => 
 
     expect(tenantAId).not.toBe(tenantBId);
 
-    // Verify refresh cookie rotation works
+    // Verify refresh cookie rotation works (and concurrent 5s race window does not log user out on F5/multi-tab)
     const cookies = regA.headers['set-cookie'];
     expect(cookies).toBeTruthy();
+    expect(String(cookies)).toContain('vp_refresh_token=');
     const refreshRes = await request(app)
       .post('/api/v1/auth/refresh')
+      .set('X-App-Scope', 'tenant_user')
       .set('Cookie', cookies);
     expect(refreshRes.status).toBe(200);
     expect(refreshRes.body.data.accessToken).toBeTruthy();
-    tenantAToken = refreshRes.body.data.accessToken;
+
+    // Immediate concurrent/double refresh within 5s grace window must succeed and not revoke the newly issued token
+    const raceRefreshRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('X-App-Scope', 'tenant_user')
+      .set('Cookie', cookies);
+    expect(raceRefreshRes.status).toBe(200);
+    expect(raceRefreshRes.body.data.accessToken).toBeTruthy();
+
+    // Subsequent refresh with rotated cookie also succeeds cleanly
+    const followUpCookies = raceRefreshRes.headers['set-cookie'] || refreshRes.headers['set-cookie'];
+    const followUpRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('X-App-Scope', 'tenant_user')
+      .set('Cookie', followUpCookies);
+    expect(followUpRes.status).toBe(200);
+    tenantAToken = followUpRes.body.data.accessToken;
   });
 
   it('3. Restaurant A can configure GST, upload logo, create menu & tables; Restaurant B is strictly isolated', async () => {

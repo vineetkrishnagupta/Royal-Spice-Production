@@ -359,8 +359,9 @@ export async function refreshSession(
       tenant_id: string | null;
       expires_at: string;
       revoked_at: string | null;
+      replaced_by_token_id: string | null;
     }>(
-      `SELECT id, user_id, tenant_id, expires_at, revoked_at
+      `SELECT id, user_id, tenant_id, expires_at, revoked_at, replaced_by_token_id
        FROM refresh_tokens
        WHERE token_hash = $1
        FOR UPDATE`,
@@ -372,18 +373,22 @@ export async function refreshSession(
       throw new UnauthorizedError('Invalid refresh token');
     }
 
-    if (existing.revoked_at) {
-      // Refresh token reuse detected: revoke all tokens for this user
-      await client.query(
-        `UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
-        [existing.user_id]
-      );
-      throw new UnauthorizedError('Session invalidated for security. Please log in again.');
+    if (new Date(existing.expires_at).getTime() <= Date.now()) {
+      await client.query(`UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, NOW()) WHERE id = $1`, [existing.id]);
+      throw new UnauthorizedError('Session expired. Please log in again.');
     }
 
-    if (new Date(existing.expires_at).getTime() <= Date.now()) {
-      await client.query(`UPDATE refresh_tokens SET revoked_at = NOW() WHERE id = $1`, [existing.id]);
-      throw new UnauthorizedError('Session expired. Please log in again.');
+    if (existing.revoked_at) {
+      const revokedAgeMs = Date.now() - new Date(existing.revoked_at).getTime();
+      // Allow a brief 5-second grace window when multi-tab / concurrent refreshes race with a freshly rotated token
+      if (!existing.replaced_by_token_id || revokedAgeMs > 5000) {
+        // Real token reuse detected: revoke all active sessions for this user
+        await client.query(
+          `UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
+          [existing.user_id]
+        );
+        throw new UnauthorizedError('Session invalidated for security. Please log in again.');
+      }
     }
 
     const { rawToken: newRaw, tokenHash: newHash } = generateOpaqueRefreshToken();
@@ -396,10 +401,12 @@ export async function refreshSession(
       [existing.user_id, existing.tenant_id, newHash, ttlDays, meta.ipAddress ?? null, meta.userAgent ?? null]
     );
 
-    await client.query(
-      `UPDATE refresh_tokens SET revoked_at = NOW(), replaced_by_token_id = $1 WHERE id = $2`,
-      [inserted.rows[0].id, existing.id]
-    );
+    if (!existing.revoked_at) {
+      await client.query(
+        `UPDATE refresh_tokens SET revoked_at = NOW(), replaced_by_token_id = $1 WHERE id = $2`,
+        [inserted.rows[0].id, existing.id]
+      );
+    }
 
     return {
       userId: existing.user_id,
