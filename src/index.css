@@ -1,0 +1,203 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --accent-50: 255 247 237;
+    --accent-100: 255 237 213;
+    --accent-200: 254 215 170;
+    --accent-300: 253 186 116;
+    --accent-400: 251 146 60;
+    --accent-500: 249 115 22;
+    --accent-600: 234 88 12;
+    --accent-700: 194 65 12;
+    --accent-800: 154 52 18;
+    --accent-900: 124 45 18;
+    --accent-950: 67 20 7;
+  }
+
+  body {
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+}
+
+/* Restaurant Dark Mode Surface Overrides (excluded during print & inside thermal receipts) */
+@media screen {
+  html[data-theme-mode="dark"] body,
+  html[data-theme-mode="dark"] .bg-slate-50 {
+    background-color: #090d16;
+    color: #f1f5f9;
+  }
+
+  html[data-theme-mode="dark"] .bg-white:not(.thermal-58mm):not(.thermal-80mm):not(.thermal-A4),
+  html[data-theme-mode="dark"] .bg-white\/95 {
+    background-color: #111827;
+  }
+
+  html[data-theme-mode="dark"] .bg-slate-100,
+  html[data-theme-mode="dark"] .bg-slate-50\/90,
+  html[data-theme-mode="dark"] .bg-slate-50\/60,
+  html[data-theme-mode="dark"] .bg-slate-50\/70 {
+    background-color: #1e293b;
+  }
+
+  html[data-theme-mode="dark"] .even\:bg-slate-50\/40:nth-child(even) {
+    background-color: rgba(30, 41, 59, 0.45);
+  }
+
+  html[data-theme-mode="dark"] .hover\:bg-slate-50:hover,
+  html[data-theme-mode="dark"] .hover\:bg-slate-100:hover,
+  html[data-theme-mode="dark"] .hover\:bg-slate-100\/70:hover,
+  html[data-theme-mode="dark"] .hover\:bg-slate-200:hover {
+    background-color: #1f2937;
+  }
+
+  html[data-theme-mode="dark"] .border-slate-200,
+  html[data-theme-mode="dark"] .border-slate-200\/90,
+  html[data-theme-mode="dark"] .border-slate-100,
+  html[data-theme-mode="dark"] .border-slate-300,
+  html[data-theme-mode="dark"] .divide-slate-200 > :not([hidden]) ~ :not([hidden]),
+  html[data-theme-mode="dark"] .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+    border-color: #263244;
+  }
+
+  html[data-theme-mode="dark"] .text-slate-900,
+  html[data-theme-mode="dark"] .text-slate-800 {
+    color: #f1f5f9;
+  }
+
+  html[data-theme-mode="dark"] .text-slate-700,
+  html[data-theme-mode="dark"] .text-slate-600 {
+    color: #cbd5e1;
+  }
+
+  html[data-theme-mode="dark"] .text-slate-500,
+  html[data-theme-mode="dark"] .text-slate-400 {
+    color: #94a3b8;
+  }
+
+  html[data-theme-mode="dark"] input:not([type="checkbox"]):not([type="radio"]),
+  html[data-theme-mode="dark"] select,
+  html[data-theme-mode="dark"] textarea {
+    background-color: #1e293b;
+    color: #f8fafc;
+    border-color: #334155;
+  }
+
+  html[data-theme-mode="dark"] input::placeholder,
+  html[data-theme-mode="dark"] textarea::placeholder {
+    color: #64748b;
+  }
+
+  /* Soft accent tints adapt cleanly in dark mode */
+  html[data-theme-mode="dark"] .bg-orange-50,
+  html[data-theme-mode="dark"] .bg-orange-50\/70 {
+    background-color: rgb(var(--accent-950) / 0.72);
+  }
+  html[data-theme-mode="dark"] .hover\:bg-orange-50\/40:hover {
+    background-color: rgb(var(--accent-950) / 0.5);
+  }
+  html[data-theme-mode="dark"] .bg-orange-100 {
+    background-color: rgb(var(--accent-900) / 0.75);
+  }
+  html[data-theme-mode="dark"] .bg-amber-50 {
+    background-color: rgba(120, 53, 15, 0.35);
+  }
+  html[data-theme-mode="dark"] .border-amber-200 {
+    border-color: rgba(217, 119, 6, 0.45);
+  }
+  html[data-theme-mode="dark"] .text-amber-950,
+  html[data-theme-mode="dark"] .text-amber-900 {
+    color: #fde68a;
+  }
+  html[data-theme-mode="dark"] .bg-emerald-50 {
+    background-color: rgba(6, 78, 59, 0.35);
+  }
+  html[data-theme-mode="dark"] .bg-blue-50 {
+    background-color: rgba(30, 58, 138, 0.35);
+  }
+  html[data-theme-mode="dark"] .bg-rose-50 {
+    background-color: rgba(136, 19, 55, 0.35);
+  }
+  html[data-theme-mode="dark"] .text-rose-950 {
+    color: #fecdd3;
+  }
+  html[data-theme-mode="dark"] .text-rose-700 {
+    color: #fda4af;
+  }
+  html[data-theme-mode="dark"] .border-rose-300 {
+    border-color: rgba(225, 29, 72, 0.55);
+  }
+  html[data-theme-mode="dark"] .text-orange-700,
+  html[data-theme-mode="dark"] .text-orange-800,
+  html[data-theme-mode="dark"] .text-orange-900,
+  html[data-theme-mode="dark"] .text-orange-950 {
+    color: rgb(var(--accent-300));
+  }
+  html[data-theme-mode="dark"] .text-orange-600 {
+    color: rgb(var(--accent-400));
+  }
+  html[data-theme-mode="dark"] .border-orange-200,
+  html[data-theme-mode="dark"] .border-orange-300,
+  html[data-theme-mode="dark"] .border-orange-400 {
+    border-color: rgb(var(--accent-700));
+  }
+
+  /* Keep primary dark control pills distinct on dark cards */
+  html[data-theme-mode="dark"] header .bg-slate-900,
+  html[data-theme-mode="dark"] main .bg-slate-900 {
+    background-color: #334155;
+    border-color: #475569;
+  }
+
+  /* Preserve true thermal receipt ink & paper in Print Preview modal */
+  html[data-theme-mode="dark"] .thermal-58mm,
+  html[data-theme-mode="dark"] .thermal-80mm,
+  html[data-theme-mode="dark"] .thermal-A4 {
+    background-color: #ffffff;
+    color: #000000;
+  }
+}
+
+/* Print helpers */
+@media screen {
+  .print-only {
+    display: none;
+  }
+}
+
+@media print {
+  body:has(> .print-only) > *:not(.print-only) {
+    display: none !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .thermal-58mm {
+    width: 58mm !important;
+    max-width: 58mm !important;
+    font-size: 11px !important;
+    line-height: 1.3 !important;
+  }
+  .thermal-80mm {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    font-size: 12px !important;
+    line-height: 1.35 !important;
+  }
+  .thermal-A4 {
+    width: 210mm !important;
+    max-width: 210mm !important;
+    font-size: 13px !important;
+  }
+}

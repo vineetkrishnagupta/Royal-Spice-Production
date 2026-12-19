@@ -1,0 +1,109 @@
+export interface PublicPlan {
+  id: string;
+  name: string;
+  code: string;
+  description: string | null;
+  priceInr: number;
+  billingCycle: string;
+  durationDays: number;
+  trialDays: number;
+  limits: {
+    users: number;
+    branches: number;
+    tables: number;
+    monthlyOrders: number;
+  };
+  isDefaultTrial: boolean;
+}
+
+export interface PublicConfig {
+  app: {
+    name: string;
+    defaultCurrency: string;
+    defaultTimeZone: string;
+    defaultLocale: string;
+    supportEmail?: string;
+  };
+  features: {
+    enableDelivery: boolean;
+    enableTableManagement: boolean;
+    enableSubscriptions: boolean;
+    enableCsvExport: boolean;
+    requireEmailOnRegistration: boolean;
+    enableSplitPayments: boolean;
+    enablePartialPayments: boolean;
+  };
+  printing: {
+    defaultPaperWidth: '58mm' | '80mm' | 'A4';
+    supportedPaperWidths: Array<'58mm' | '80mm' | 'A4'>;
+    showLogo: boolean;
+    showReprintWatermark: boolean;
+  };
+  gst: {
+    defaultRates: number[];
+    defaultTaxRate: number;
+    allowRestaurantOverrides: boolean;
+    defaultTaxMode: 'cgst_sgst' | 'igst';
+  };
+  auth: {
+    minPasswordLength: number;
+  };
+  uploads: {
+    maxLogoSizeMb: number;
+    maxImageSizeMb: number;
+    allowedMimeTypes: string[];
+  };
+  plans: PublicPlan[];
+  registration: {
+    requireEmail?: boolean;
+    allowSelfRegistration?: boolean;
+  };
+  branding: {
+    name?: string;
+    supportEmail?: string;
+    supportPhone?: string;
+  };
+}
+
+export interface SessionData {
+  userId: string;
+  username: string;
+  fullName: string;
+  scope: 'super_admin' | 'tenant_user';
+  tenantId: string | null;
+  branchId: string | null;
+  mustChangePassword: boolean;
+  tenant: {
+    id: string;
+    name: string;
+    displayName: string;
+    slug: string;
+    status: string;
+    onboardingCompleted: boolean;
+    onboardingStep: number;
+    address?: string | null;
+    theme?: {
+      mode: 'light' | 'dark';
+      accent: string;
+      sidebar: 'dark' | 'light' | 'brand';
+    };
+  } | null;
+  subscription: {
+    status: string;
+    planName: string;
+    planCode: string;
+    expiresAt: string;
+    graceEndsAt: string | null;
+    isOperationalAllowed: boolean;
+    limits: {
+      users: number;
+      branches: number;
+      tables: number;
+      monthlyOrders: number;
+    };
+  } | null;
+  roles: Array<{ id: string; slug: string; name: string }>;
+  permissions: string[];
+  maxDiscountPercent: number;
+  maxDiscountAmount: number | null;
+}

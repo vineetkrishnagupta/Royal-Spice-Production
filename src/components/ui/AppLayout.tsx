@@ -1,0 +1,680 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import {
+  LayoutDashboard,
+  ShoppingBag,
+  ClipboardList,
+  ChefHat,
+  UtensilsCrossed,
+  Grid2x2,
+  Users,
+  Contact,
+  BarChart3,
+  Settings,
+  Store,
+  CreditCard,
+  KeyRound,
+  Palette,
+  ChevronDown,
+  LogOut,
+  Menu,
+  X,
+  AlertTriangle,
+  MapPin,
+  Printer
+} from 'lucide-react';
+import { useAuth } from '../../app/AuthContext';
+import { formatDateIst } from '../../utils/format';
+
+function getInitials(name?: string | null, fallback?: string | null) {
+  const src = (name || fallback || 'U').trim();
+  const parts = src.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return src.slice(0, 2).toUpperCase();
+}
+
+interface NavItem {
+  label: string;
+  to: string;
+  icon: React.ReactNode;
+  permission?: string[];
+}
+
+export function AppLayout({
+  title,
+  headerCenter,
+  rightPanel,
+  children
+}: {
+  title: string;
+  headerCenter?: React.ReactNode;
+  rightPanel?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const { session, publicConfig, theme, logout, hasPermission } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setAccountOpen(false);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (!accountOpen) return;
+    const handlePointer = (e: MouseEvent) => {
+      if (accountRef.current && !accountRef.current.contains(e.target as Node)) {
+        setAccountOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAccountOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointer);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handlePointer);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [accountOpen]);
+
+  const isPosScreen = location.pathname === '/app/pos';
+  const isKotScreen = location.pathname === '/app/kitchen';
+  const isPosOrKotScreen = isPosScreen || isKotScreen;
+
+  // Sidebar items (POS and KOT removed from sidebar and placed in the top header)
+  const restaurantNav: NavItem[] = [
+    { label: 'Dashboard', to: '/app/dashboard', icon: <LayoutDashboard className="w-5 h-5" />, permission: ['dashboard:view'] },
+    { label: 'Orders & Bills', to: '/app/orders', icon: <ClipboardList className="w-5 h-5" />, permission: ['pos:view', 'billing:view'] },
+    { label: 'Customers', to: '/app/customers', icon: <Contact className="w-5 h-5" />, permission: ['customers:view', 'customers:manage'] },
+    { label: 'Menu Management', to: '/app/menu', icon: <UtensilsCrossed className="w-5 h-5" />, permission: ['menu:view', 'menu:manage'] },
+    { label: 'Tables & Floor', to: '/app/tables', icon: <Grid2x2 className="w-5 h-5" />, permission: ['tables:view', 'tables:manage'] },
+    { label: 'Staff & Roles', to: '/app/staff', icon: <Users className="w-5 h-5" />, permission: ['staff:view', 'staff:manage'] },
+    { label: 'Reports', to: '/app/reports', icon: <BarChart3 className="w-5 h-5" />, permission: ['reports:view'] },
+    { label: hasPermission('settings:view', 'settings:manage') ? 'Settings & Printers' : 'Settings', to: '/app/settings', icon: <Settings className="w-5 h-5" /> },
+    { label: 'Subscription', to: '/app/subscription', icon: <CreditCard className="w-5 h-5" />, permission: ['subscription:view'] }
+  ];
+
+  const navItems = restaurantNav.filter(
+    (item) => !item.permission || hasPermission(...item.permission)
+  );
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
+
+  const sub = session?.subscription;
+  const subWarning =
+    sub && (!sub.isOperationalAllowed || sub.status === 'grace_period');
+
+  const backofficeTarget =
+    navItems[0]?.to || '/app/dashboard';
+
+  const systemName = publicConfig?.branding?.name || publicConfig?.app.name || 'VyaparBite POS';
+  const fooderName = session?.tenant?.displayName || session?.tenant?.name || systemName;
+  const fooderAddress = session?.tenant?.address || null;
+  const hasSidebar = !isPosOrKotScreen && navItems.length > 0;
+
+  useEffect(() => {
+    document.title = `${title} · ${systemName}`;
+  }, [title, systemName]);
+
+  const initials = getInitials(session?.fullName, session?.username);
+  const roleNames = session?.roles.map((r) => r.name).join(', ') || 'Staff';
+
+  const renderAccountMenu = (align: 'left' | 'right') => {
+    if (!accountOpen) return null;
+
+    const posKotMenuLinks: Array<{ label: string; to: string; icon: React.ReactNode }> = [
+      ...(!isPosScreen && hasPermission('pos:view')
+        ? [{ label: 'POS Terminal', to: '/app/pos', icon: <ShoppingBag className="w-4 h-4 text-orange-600" /> }]
+        : []),
+      ...(!isKotScreen && hasPermission('kot:view')
+        ? [{ label: 'Kitchen Display (KOT)', to: '/app/kitchen', icon: <ChefHat className="w-4 h-4 text-slate-600" /> }]
+        : []),
+      ...(hasPermission('pos:view', 'billing:view')
+        ? [{ label: 'Orders & Bills', to: '/app/orders', icon: <ClipboardList className="w-4 h-4 text-slate-500" /> }]
+        : []),
+      ...(hasPermission('tables:view', 'tables:manage')
+        ? [{ label: 'Tables & Floor', to: '/app/tables', icon: <Grid2x2 className="w-4 h-4 text-slate-500" /> }]
+        : []),
+      ...(hasPermission('customers:view', 'customers:manage')
+        ? [{ label: 'Customers', to: '/app/customers', icon: <Contact className="w-4 h-4 text-slate-500" /> }]
+        : []),
+      ...(hasPermission('menu:view', 'menu:manage')
+        ? [{ label: 'Menu Management', to: '/app/menu', icon: <UtensilsCrossed className="w-4 h-4 text-slate-500" /> }]
+        : []),
+      ...(hasPermission('settings:view', 'settings:manage')
+        ? [{ label: 'Printers & Receipt Setup', to: '/app/settings?tab=printers', icon: <Printer className="w-4 h-4 text-slate-500" /> }]
+        : []),
+      ...(hasPermission('dashboard:view')
+        ? [{ label: 'Backoffice Dashboard', to: '/app/dashboard', icon: <LayoutDashboard className="w-4 h-4 text-slate-500" /> }]
+        : [])
+    ];
+
+    const backofficeMenuLinks: Array<{ label: string; to: string; icon: React.ReactNode }> = [
+      ...(hasPermission('settings:view', 'settings:manage')
+        ? [{ label: 'Restaurant Settings', to: '/app/settings', icon: <Settings className="w-4 h-4 text-slate-500" /> }]
+        : []),
+      ...(hasPermission('settings:manage')
+        ? [{ label: 'Theme & Appearance', to: '/app/settings?tab=theme', icon: <Palette className="w-4 h-4 text-slate-500" /> }]
+        : []),
+      { label: 'Change Password', to: '/app/settings?tab=password', icon: <KeyRound className="w-4 h-4 text-slate-500" /> },
+      ...(hasPermission('subscription:view')
+        ? [{ label: 'Subscription & Plan', to: '/app/subscription', icon: <CreditCard className="w-4 h-4 text-slate-500" /> }]
+        : [])
+    ];
+
+    const activeMenuLinks = isPosOrKotScreen ? posKotMenuLinks : backofficeMenuLinks;
+
+    return (
+      <div
+        role="menu"
+        className={`absolute ${
+          align === 'left' ? 'left-0 w-72 sm:w-80' : 'right-0 w-64'
+        } mt-2 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-white border border-slate-200 shadow-xl py-2 z-50`}
+      >
+        {isPosOrKotScreen ? (
+          <div className="px-4 py-2.5 border-b border-slate-100 space-y-1.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-slate-900 truncate">{fooderName}</div>
+                {fooderAddress && (
+                  <div className="text-[11px] text-slate-500 truncate flex items-center gap-1 mt-0.5">
+                    <MapPin className="w-3 h-3 shrink-0 text-slate-400" />
+                    <span className="truncate">{fooderAddress}</span>
+                  </div>
+                )}
+              </div>
+              {session?.tenant && (
+                <span className="font-mono text-[10px] font-semibold text-orange-700 bg-orange-50 px-2 py-0.5 rounded-md shrink-0">
+                  {session.tenant.slug}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 text-xs">
+              <span className="inline-flex items-center gap-1.5 text-slate-700 font-semibold truncate">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                <span className="truncate">{session?.fullName || session?.username}</span>
+                <span className="text-slate-400 font-normal">({roleNames})</span>
+              </span>
+              {sub && (
+                <span className="text-[11px] text-slate-500 capitalize shrink-0">
+                  {sub.planName}
+                </span>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="px-4 py-2.5 border-b border-slate-100 space-y-1">
+            <div className="text-sm font-bold text-slate-900 truncate">
+              {session?.fullName}
+            </div>
+            <div className="text-xs text-slate-500 truncate">
+              @{session?.username} · {roleNames}
+            </div>
+            {session?.tenant && (
+              <div className="pt-1 flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-mono text-orange-700 bg-orange-50 px-2 py-0.5 rounded-md truncate">
+                  {session.tenant.slug}
+                </span>
+                {sub && (
+                  <span className="text-slate-500 capitalize truncate">
+                    {sub.planName}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="py-1 max-h-[60dvh] overflow-y-auto">
+          {isPosOrKotScreen && activeMenuLinks.length > 0 && (
+            <div className="px-4 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              {isKotScreen ? 'KOT & POS Shortcuts' : 'POS & KOT Shortcuts'}
+            </div>
+          )}
+          {activeMenuLinks.map((item) => (
+            <Link
+              key={item.to}
+              to={item.to}
+              onClick={() => setAccountOpen(false)}
+              role="menuitem"
+              className="flex items-center gap-2.5 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 font-medium"
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </Link>
+          ))}
+        </div>
+
+        <div className="border-t border-slate-100 pt-1">
+          {isPosOrKotScreen && (
+            <Link
+              to="/app/settings?tab=password"
+              onClick={() => setAccountOpen(false)}
+              role="menuitem"
+              className="flex items-center gap-2.5 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 font-medium"
+            >
+              <KeyRound className="w-4 h-4 text-slate-500" />
+              <span>Change Password</span>
+            </Link>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setAccountOpen(false);
+              handleLogout();
+            }}
+            className="w-full flex items-center gap-2.5 px-4 py-2 text-sm text-red-600 hover:bg-red-50 font-semibold"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const sidebarTheme =
+    theme.sidebar === 'light'
+      ? {
+          aside: 'bg-white text-slate-800 border-r border-slate-200',
+          header: 'border-slate-200',
+          headerTitle: 'text-slate-900',
+          closeBtn: 'text-slate-500 hover:text-slate-900',
+          codeWrap: 'border-slate-200 bg-slate-50',
+          codeLabel: 'text-slate-400',
+          codeValue: 'text-orange-700',
+          navActive: 'bg-orange-600 text-white shadow-sm',
+          navInactive: 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+          footerBorder: 'border-slate-200',
+          planCard: 'bg-slate-50 border border-slate-200 hover:bg-slate-100 text-slate-900',
+          planSub: 'text-slate-500',
+          planBadge: 'bg-orange-100 text-orange-700',
+          signOutBtn: 'text-slate-600 hover:bg-red-50 hover:text-red-700'
+        }
+      : theme.sidebar === 'brand'
+      ? {
+          aside: 'bg-orange-900 text-orange-50',
+          header: 'border-orange-800',
+          headerTitle: 'text-white',
+          closeBtn: 'text-orange-200 hover:text-white',
+          codeWrap: 'border-orange-800/80 bg-orange-950/40',
+          codeLabel: 'text-orange-200',
+          codeValue: 'text-white',
+          navActive: 'bg-orange-500 text-white shadow-sm',
+          navInactive: 'text-orange-100/90 hover:bg-orange-800/80 hover:text-white',
+          footerBorder: 'border-orange-800',
+          planCard: 'bg-orange-950/50 border border-orange-800/80 hover:bg-orange-800/70 text-white',
+          planSub: 'text-orange-200',
+          planBadge: 'bg-orange-500/30 text-orange-100',
+          signOutBtn: 'text-orange-100 hover:bg-red-500/20 hover:text-red-100'
+        }
+      : {
+          aside: 'bg-slate-900 text-slate-100',
+          header: 'border-slate-800',
+          headerTitle: 'text-white',
+          closeBtn: 'text-slate-400 hover:text-white',
+          codeWrap: 'border-slate-800 bg-slate-800/50',
+          codeLabel: 'text-slate-400',
+          codeValue: 'text-orange-300',
+          navActive: 'bg-orange-600 text-white shadow-sm',
+          navInactive: 'text-slate-300 hover:bg-slate-800 hover:text-white',
+          footerBorder: 'border-slate-800',
+          planCard: 'bg-slate-800/70 border border-slate-700/70 hover:bg-slate-800 text-white',
+          planSub: 'text-slate-400',
+          planBadge: 'bg-orange-500/20 text-orange-300',
+          signOutBtn: 'text-slate-300 hover:bg-red-600/20 hover:text-red-300'
+        };
+
+  return (
+    <div className="min-h-screen lg:h-[100dvh] lg:overflow-hidden print:h-auto print:overflow-visible flex bg-slate-50 text-slate-900">
+      {/* Sidebar extending full height to top with System Branding (hidden on POS / KOT screens) */}
+      {hasSidebar && (
+        <>
+          {sidebarOpen && (
+            <div
+              className="no-print fixed inset-0 z-30 bg-slate-900/50 lg:hidden"
+              onClick={() => setSidebarOpen(false)}
+            />
+          )}
+
+          <aside
+            className={`no-print fixed inset-y-0 left-0 z-40 h-[100dvh] w-72 max-w-[85vw] lg:w-64 flex flex-col transition-transform lg:static lg:h-full lg:translate-x-0 shrink-0 ${sidebarTheme.aside} ${
+              sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+            }`}
+          >
+            {/* Top System Branding */}
+            <div className={`shrink-0 flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b ${sidebarTheme.header}`}>
+              <Link
+                to={hasPermission('dashboard:view') ? '/app/dashboard' : '/app/pos'}
+                onClick={() => setSidebarOpen(false)}
+                className="flex items-center gap-2.5 min-w-0"
+              >
+                <span className="w-8 h-8 rounded-lg bg-orange-600 flex items-center justify-center text-white text-xs font-extrabold shrink-0">
+                  VB
+                </span>
+                <span className={`font-bold text-base tracking-tight truncate ${sidebarTheme.headerTitle}`}>
+                  {systemName}
+                </span>
+              </Link>
+              <button
+                type="button"
+                className={`lg:hidden shrink-0 p-1 ${sidebarTheme.closeBtn}`}
+                onClick={() => setSidebarOpen(false)}
+                aria-label="Close menu"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {session?.tenant && (
+              <div className={`shrink-0 px-5 py-2.5 border-b ${sidebarTheme.codeWrap}`}>
+                <div className={`text-[11px] uppercase tracking-wider ${sidebarTheme.codeLabel}`}>Restaurant Code</div>
+                <div className={`text-xs font-mono mt-0.5 font-semibold ${sidebarTheme.codeValue}`}>{session.tenant.slug}</div>
+              </div>
+            )}
+
+            <nav className="flex-1 min-h-0 px-3 py-4 space-y-1 overflow-y-auto">
+              {navItems.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setSidebarOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                      isActive
+                        ? sidebarTheme.navActive
+                        : sidebarTheme.navInactive
+                    }`
+                  }
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </NavLink>
+              ))}
+            </nav>
+
+            <div className={`shrink-0 p-3 border-t space-y-2 ${sidebarTheme.footerBorder}`}>
+              {sub && (() => {
+                const planContent = (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`text-[10px] font-bold uppercase tracking-wider ${sidebarTheme.planSub}`}>
+                        Current Plan
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize ${sidebarTheme.planBadge}`}>
+                        {sub.status.replace('_', ' ')}
+                      </span>
+                    </div>
+                    <div className="text-sm font-bold truncate mt-0.5">{sub.planName}</div>
+                    <div className={`text-[11px] mt-0.5 ${sidebarTheme.planSub}`}>
+                      Expires: {formatDateIst(sub.expiresAt)}
+                    </div>
+                  </>
+                );
+                return hasPermission('subscription:view') ? (
+                  <Link
+                    to="/app/subscription"
+                    onClick={() => setSidebarOpen(false)}
+                    className={`block rounded-xl px-3 py-2.5 transition-colors ${sidebarTheme.planCard}`}
+                  >
+                    {planContent}
+                  </Link>
+                ) : (
+                  <div className={`rounded-xl px-3 py-2.5 ${sidebarTheme.planCard}`}>
+                    {planContent}
+                  </div>
+                );
+              })()}
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                className={`w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors ${sidebarTheme.signOutBtn}`}
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </aside>
+        </>
+      )}
+
+      {/* Right Column: Fooder Header + Warning Banner + Main Content */}
+      <div className="flex-1 flex flex-col min-w-0 lg:h-full print:h-auto print:block">
+        <header
+          className={`no-print shrink-0 sticky top-0 z-30 bg-white border-b border-slate-200 flex items-center justify-between gap-2 ${
+            headerCenter
+              ? rightPanel
+                ? 'flex-wrap xl:flex-nowrap px-3 sm:px-4 py-2 sm:py-2.5'
+                : 'flex-wrap lg:flex-nowrap px-3 sm:px-4 xl:px-5 py-2 sm:py-2.5'
+              : 'px-3 sm:px-6 py-2.5 sm:py-3 sm:gap-3'
+          }`}
+        >
+          <div className="order-1 flex items-center gap-2 sm:gap-3 min-w-0">
+            {hasSidebar && (
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                className="lg:hidden p-2 -ml-1 rounded-lg text-slate-600 hover:bg-slate-100 shrink-0"
+                aria-label="Open menu"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+            )}
+
+            {!hasSidebar ? (
+              <div ref={accountRef} className="relative min-w-0 max-w-full">
+                <button
+                  type="button"
+                  onClick={() => setAccountOpen((o) => !o)}
+                  aria-expanded={accountOpen}
+                  aria-haspopup="menu"
+                  title={`${fooderName}${fooderAddress ? ` · ${fooderAddress}` : ''} — ${session?.fullName || session?.username} (${roleNames})`}
+                  className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 sm:px-2.5 py-1 hover:bg-slate-50 transition-colors min-w-0 max-w-full"
+                >
+                  <span className="w-7 h-7 rounded-lg bg-orange-600 flex items-center justify-center text-white text-xs font-extrabold shrink-0">
+                    VB
+                  </span>
+                  <div className="min-w-0 flex flex-col text-left leading-tight">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-xs font-bold text-slate-900 truncate max-w-[130px] sm:max-w-[190px]">
+                        {fooderName}
+                      </span>
+                      {fooderAddress && (
+                        <span
+                          className={`${
+                            headerCenter ? 'hidden min-[1400px]:inline-flex' : 'hidden md:inline-flex'
+                          } items-center gap-1 text-[10px] font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md truncate max-w-[140px] shrink-0`}
+                        >
+                          <MapPin className="w-2.5 h-2.5 text-slate-400 shrink-0" />
+                          <span className="truncate">{fooderAddress}</span>
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-600 min-w-0 mt-0.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                      <span className="truncate max-w-[145px] sm:max-w-[260px]">
+                        {session?.fullName || session?.username} ({roleNames})
+                      </span>
+                    </div>
+                  </div>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-400 transition-transform shrink-0 ${
+                      accountOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {renderAccountMenu('left')}
+              </div>
+            ) : (
+              <div
+                className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 sm:px-2.5 py-1 min-w-0 max-w-full"
+                title={fooderAddress ? `${fooderName} — ${fooderAddress}` : fooderName}
+              >
+                <span className="w-7 h-7 rounded-lg bg-orange-50 border border-orange-200 flex items-center justify-center text-orange-600 shrink-0">
+                  <Store className="w-4 h-4" />
+                </span>
+                <div className="min-w-0 flex flex-col text-left leading-tight">
+                  <span className="text-xs font-bold text-slate-900 truncate max-w-[140px] sm:max-w-[240px]">
+                    {fooderName}
+                  </span>
+                  {fooderAddress && (
+                    <span className="text-[11px] text-slate-500 truncate max-w-[140px] sm:max-w-[240px]">
+                      {fooderAddress}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {headerCenter && (
+            <div
+              className={`min-w-0 w-full ${
+                rightPanel
+                  ? 'order-3 xl:order-2 xl:w-auto xl:flex-1 pt-2 xl:pt-0 border-t xl:border-t-0 border-slate-100'
+                  : 'order-3 lg:order-2 lg:w-auto lg:flex-1 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100'
+              }`}
+            >
+              {headerCenter}
+            </div>
+          )}
+
+        {/* Header Action Buttons: POS, KOT (inside POS), Backoffice, Setup, Account */}
+        <div
+          className={`order-2 ${
+            headerCenter && rightPanel ? 'xl:order-3' : 'lg:order-3'
+          } flex items-center gap-1.5 sm:gap-2 shrink-0`}
+        >
+          {isPosOrKotScreen && navItems.length > 0 && (
+            <Link
+              to={backofficeTarget}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-100 shadow-sm"
+              title="Backoffice"
+            >
+              <LayoutDashboard className="w-4 h-4 shrink-0" />
+              <span
+                className={
+                  rightPanel && headerCenter
+                    ? 'hidden min-[1420px]:inline'
+                    : headerCenter
+                    ? 'hidden xl:inline'
+                    : 'hidden sm:inline'
+                }
+              >
+                Backoffice
+              </span>
+            </Link>
+          )}
+
+          {hasPermission('pos:view') && !isPosScreen && (
+            <NavLink
+              to="/app/pos"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-orange-600 text-white hover:bg-orange-700 shadow-sm active:scale-[0.98] transition"
+            >
+              <ShoppingBag className="w-4 h-4 shrink-0" />
+              <span>POS</span>
+            </NavLink>
+          )}
+
+          {hasPermission('kot:view') && !isKotScreen && (isPosScreen || !hasPermission('pos:view')) && (
+            <NavLink
+              to="/app/kitchen"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-900 text-white hover:bg-slate-800 shadow-sm active:scale-[0.98] transition"
+            >
+              <ChefHat className="w-4 h-4 shrink-0" />
+              <span>KOT</span>
+            </NavLink>
+          )}
+
+          {session?.tenant && !session.tenant.onboardingCompleted && (
+            <Link
+              to="/app/onboarding"
+              className={`${
+                headerCenter ? 'hidden 2xl:inline-block' : 'hidden md:inline-block'
+              } text-xs font-semibold px-3 py-1.5 rounded-full bg-amber-100 text-amber-800 hover:bg-amber-200 whitespace-nowrap`}
+            >
+              Finish Setup
+            </Link>
+          )}
+
+          {/* Account Menu (shown on right in Backoffice; merged into left pill on POS & KOT) */}
+          {hasSidebar && (
+            <div ref={accountRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setAccountOpen((o) => !o)}
+                aria-expanded={accountOpen}
+                aria-haspopup="menu"
+                title={`${session?.fullName || session?.username} (${roleNames})`}
+                className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 sm:px-2.5 py-1 hover:bg-slate-50 transition-colors"
+              >
+                <span className="w-7 h-7 rounded-lg bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                  {initials}
+                </span>
+                <span className="hidden sm:flex flex-col text-left leading-tight max-w-[125px]">
+                  <span className="text-xs font-bold text-slate-900 truncate">
+                    {session?.fullName || session?.username}
+                  </span>
+                  <span className="text-[11px] text-slate-500 truncate">{roleNames}</span>
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-400 transition-transform shrink-0 ${
+                    accountOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {renderAccountMenu('right')}
+            </div>
+          )}
+        </div>
+        </header>
+
+        {subWarning && (
+          <div className="no-print shrink-0 bg-amber-50 border-b border-amber-200 px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs sm:text-sm text-amber-900">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                {!sub.isOperationalAllowed
+                  ? 'Subscription expired past grace period. POS operations are paused until renewal.'
+                  : 'Your subscription is in its grace period. Please contact platform support to renew.'}
+              </span>
+            </div>
+            <Link to="/app/subscription" className="font-semibold underline shrink-0">
+              View Plan
+            </Link>
+          </div>
+        )}
+
+        <div className="flex-1 min-w-0 lg:overflow-y-auto print:overflow-visible">
+          <main
+            className={`w-full print:p-0 ${
+              isPosOrKotScreen || rightPanel
+                ? 'p-2.5 sm:p-4'
+                : 'p-3 sm:p-5 lg:p-6'
+            }`}
+          >
+            {children}
+          </main>
+        </div>
+      </div>
+
+      {rightPanel && (
+        <aside className="no-print hidden lg:flex lg:flex-col lg:w-[360px] xl:w-[400px] 2xl:w-[430px] lg:h-full shrink-0 bg-white border-l border-slate-200 overflow-hidden">
+          {rightPanel}
+        </aside>
+      )}
+    </div>
+  );
+}
