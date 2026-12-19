@@ -47,11 +47,13 @@ export function MenuManagementPage() {
   const [tab, setTab] = useState<'items' | 'categories' | 'modifiers'>(
     initialTab === 'categories' || initialTab === 'modifiers' ? initialTab : 'items'
   );
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () => !(api.peek('/menu/categories') && api.peek('/menu/items') && api.peek('/menu/modifiers'))
+  );
 
-  const [categories, setCategories] = useState<any[]>([]);
-  const [items, setItems] = useState<any[]>([]);
-  const [modifiers, setModifiers] = useState<any[]>([]);
+  const [categories, setCategories] = useState<any[]>(() => api.peek<any[]>('/menu/categories') || []);
+  const [items, setItems] = useState<any[]>(() => api.peek<any[]>('/menu/items') || []);
+  const [modifiers, setModifiers] = useState<any[]>(() => api.peek<any[]>('/menu/modifiers') || []);
 
   const [catFilter, setCatFilter] = useState('');
   const [foodFilter, setFoodFilter] = useState('');
@@ -96,13 +98,15 @@ export function MenuManagementPage() {
     errors: Array<{ row: number; name: string; error: string }>;
   } | null>(null);
 
-  const loadAll = async () => {
-    setLoading(true);
+  const loadAll = async (forceRefresh = false) => {
+    const hasAllWarm = !forceRefresh && api.peek('/menu/categories') && api.peek('/menu/items') && api.peek('/menu/modifiers');
+    if (!hasAllWarm) setLoading(true);
     try {
+      const opts = forceRefresh ? { forceRefresh: true } : undefined;
       const [catsRes, itemsRes, modsRes] = await Promise.all([
-        api.get<any[]>('/menu/categories'),
-        api.get<any[]>('/menu/items'),
-        api.get<any[]>('/menu/modifiers')
+        api.get<any[]>('/menu/categories', opts),
+        api.get<any[]>('/menu/items', opts),
+        api.get<any[]>('/menu/modifiers', opts)
       ]);
       setCategories(catsRes);
       setItems(itemsRes);

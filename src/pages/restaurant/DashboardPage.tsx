@@ -60,16 +60,24 @@ export function DashboardPage() {
 
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<any>(() => api.peek<any>(`/reports/dashboard?from=${today}&to=${today}`));
+  const [loading, setLoading] = useState(() => !api.peek<any>(`/reports/dashboard?from=${today}&to=${today}`));
   const [refreshing, setRefreshing] = useState(false);
 
   const loadDashboard = useCallback(
     async (isManualRefresh = false) => {
-      if (isManualRefresh) setRefreshing(true);
-      else setLoading(true);
+      const key = `/reports/dashboard?from=${from}&to=${to}`;
+      const cached = !isManualRefresh ? api.peek<any>(key) : null;
+      if (cached) {
+        setData(cached);
+        setLoading(false);
+      } else if (isManualRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
       try {
-        const res = await api.get<any>(`/reports/dashboard?from=${from}&to=${to}`);
+        const res = await api.get<any>(key, isManualRefresh ? { forceRefresh: true } : undefined);
         setData(res);
       } catch (err) {
         showToast(err instanceof ApiError ? err.message : 'Failed to load dashboard', 'error');

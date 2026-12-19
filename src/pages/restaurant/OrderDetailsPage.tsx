@@ -84,15 +84,23 @@ export function OrderDetailsPage() {
 
   const loadOrder = useCallback(async () => {
     if (!orderId) return;
-    setLoading(true);
+    const key = `/orders/${orderId}`;
+    const cached = api.peek<any>(key);
+    if (cached) {
+      setOrder(cached);
+      syncCustomerForm(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
-      const data = await api.get<any>(`/orders/${orderId}`);
+      const data = await api.get<any>(key);
       setOrder(data);
       syncCustomerForm(data);
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Could not load order details';
-      setError(msg);
+      if (!cached) setError(msg);
       showToast(msg, 'error');
     } finally {
       setLoading(false);

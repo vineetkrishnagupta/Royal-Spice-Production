@@ -148,7 +148,13 @@ export function MenuItemFormPage() {
   }, []);
 
   const loadFormData = useCallback(async () => {
-    setLoading(true);
+    const hasWarm = Boolean(
+      api.peek('/menu/categories', { allowStale: false }) &&
+        api.peek('/menu/modifiers', { allowStale: false }) &&
+        api.peek('/restaurant/tax-rates', { allowStale: false }) &&
+        (!itemId || api.peek('/menu/items', { allowStale: false }))
+    );
+    if (!hasWarm) setLoading(true);
     setNotFoundError(null);
     clearSelectedFile();
 

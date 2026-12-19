@@ -21,7 +21,13 @@ import {
   Loader2,
   User,
   UserPlus,
-  Phone
+  Phone,
+  Ban,
+  Lock,
+  Unlock,
+  PauseCircle,
+  Clock,
+  Banknote
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { Modal } from '../../components/ui/Modal';
@@ -32,7 +38,7 @@ import {
 } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
-import { api, ApiError, resolveAssetUrl } from '../../services/api';
+import { api, ApiError } from '../../services/api';
 import { formatDateTimeIst, formatInr } from '../../utils/format';
 import { PrintPreviewModal, type PrintDocType } from '../../components/print/PrintTemplates';
 import { RecordPaymentModal } from '../../components/orders/RecordPaymentModal';
@@ -40,6 +46,62 @@ import { DiscountModal } from '../../components/orders/DiscountModal';
 import { ORDER_STATUS_STYLE } from '../../components/orders/RefundModal';
 import { PosCustomerModal } from '../../components/pos/PosCustomerModal';
 import { PosTransferMergeModal } from '../../components/pos/PosTransferMergeModal';
+import { PosItemModal, type PosAddItemPayload } from '../../components/pos/PosItemModal';
+
+type PosPendingOp =
+  | {
+      opId: string;
+      type: 'add';
+      tempId: string;
+      menuItemId: string;
+      previewItem: any;
+    }
+  | {
+      opId: string;
+      type: 'qty';
+      itemId: string;
+      nextQty: number;
+    }
+  | {
+      opId: string;
+      type: 'remove';
+      itemId: string;
+    };
+
+function getInitialPosWorkspace() {
+  const cats = api.peek<any[]>('/menu/categories?activeOnly=true');
+  const items = api.peek<any[]>('/menu/items?available=true');
+  const tbls = api.peek<any[]>('/tables');
+  const activeOrds = api.peek<{ items: any[] }>('/orders?activeOnly=true&limit=100');
+  const heldOrds = api.peek<{ items: any[] }>('/orders?heldOnly=true&limit=100');
+  const takeawayRes = api.peek<{ items: any[]; total?: number }>('/orders?orderType=takeaway&limit=100');
+  const deliveryRes = api.peek<{ items: any[]; total?: number }>('/orders?orderType=delivery&limit=100');
+  const custs = api.peek<{ items: any[] }>('/customers?status=active&limit=100');
+
+  const takeawayItems = takeawayRes?.items || [];
+  const deliveryItems = deliveryRes?.items || [];
+  const combinedTd = [...takeawayItems, ...deliveryItems].sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
+  const takeawayCount = Number(takeawayRes?.total ?? takeawayItems.length);
+  const deliveryCount = Number(deliveryRes?.total ?? deliveryItems.length);
+
+  return {
+    ready: Boolean(cats && items && tbls),
+    categories: cats || [],
+    menuItems: items || [],
+    tables: tbls || [],
+    activeOrders: activeOrds?.items || [],
+    heldOrders: heldOrds?.items || [],
+    tdOrders: combinedTd,
+    tdSummary: {
+      totalOrders: takeawayCount + deliveryCount,
+      takeawayOrders: takeawayCount,
+      deliveryOrders: deliveryCount
+    },
+    customers: custs?.items || []
+  };
+}
 
 export function PosPage() {
   const navigate = useNavigate();
@@ -47,29 +109,37 @@ export function PosPage() {
   const { showToast } = useToast();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const orderRequestSeqRef = useRef(0);
+  const orderSessionRef = useRef(0);
+  const sessionCommittedRef = useRef<{ sessionId: number; order: any | null }>({
+    sessionId: 0,
+    order: null
+  });
+  const mutationQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const activeSyncOpsRef = useRef(0);
 
-  const [loading, setLoading] = useState(true);
+  const [initialWarm] = useState(getInitialPosWorkspace);
+  const [loading, setLoading] = useState(!initialWarm.ready);
   const [refreshing, setRefreshing] = useState(false);
   const [orderLoading, setOrderLoading] = useState(false);
   const [orderLoadError, setOrderLoadError] = useState<{ orderId: string; message: string } | null>(null);
   const [pendingOrderLabel, setPendingOrderLabel] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const [categories, setCategories] = useState<any[]>([]);
-  const [menuItems, setMenuItems] = useState<any[]>([]);
-  const [tables, setTables] = useState<any[]>([]);
-  const [activeOrders, setActiveOrders] = useState<any[]>([]);
-  const [tdOrders, setTdOrders] = useState<any[]>([]);
-  const [tdSummary, setTdSummary] = useState({
-    totalOrders: 0,
-    takeawayOrders: 0,
-    deliveryOrders: 0
-  });
-  const [tdFilter, setTdFilter] = useState<'all' | 'takeaway' | 'delivery'>('all');
+  const [categories, setCategories] = useState<any[]>(initialWarm.categories);
+  const [menuItems, setMenuItems] = useState<any[]>(initialWarm.menuItems);
+  const [tables, setTables] = useState<any[]>(initialWarm.tables);
+  const [activeOrders, setActiveOrders] = useState<any[]>(initialWarm.activeOrders);
+  const [heldOrders, setHeldOrders] = useState<any[]>(initialWarm.heldOrders);
+  const [collectingOrderId, setCollectingOrderId] = useState<string | null>(null);
+  const [tdOrders, setTdOrders] = useState<any[]>(initialWarm.tdOrders);
+  const [tdSummary, setTdSummary] = useState(initialWarm.tdSummary);
+  const [tdFilter, setTdFilter] = useState<'all' | 'takeaway' | 'delivery' | 'hold'>('all');
   const [tdSearch, setTdSearch] = useState('');
-  const [customers, setCustomers] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<any[]>(initialWarm.customers);
 
-  const [selectedOrder, setSelectedOrder] = useState<any>(null);
+  const [committedOrder, setCommittedOrderState] = useState<any>(null);
+  const [pendingOps, setPendingOps] = useState<PosPendingOp[]>([]);
+  const [syncingCount, setSyncingCount] = useState(0);
   const [posView, setPosView] = useState<'tables' | 'menu'>('tables');
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [orderType, setOrderType] = useState<'dine_in' | 'takeaway' | 'delivery'>('dine_in');
@@ -99,12 +169,8 @@ export function PosPage() {
   const [search, setSearch] = useState('');
   const [floorFilter, setFloorFilter] = useState('');
 
-  // Variant & Modifier picker modal
+  // Item customization / quantity / price override modal
   const [customizingItem, setCustomizingItem] = useState<any>(null);
-  const [chosenVariantId, setChosenVariantId] = useState<string>('');
-  const [chosenModifierOptionIds, setChosenModifierOptionIds] = useState<string[]>([]);
-  const [customNotes, setCustomNotes] = useState('');
-  const [customQty, setCustomQty] = useState(1);
 
   // Discount Modal
   const [discountModalOpen, setDiscountModalOpen] = useState(false);
@@ -118,6 +184,10 @@ export function PosPage() {
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
 
+  // Void kitchen-sent item Modal
+  const [voidItemTarget, setVoidItemTarget] = useState<any>(null);
+  const [voidItemReason, setVoidItemReason] = useState('');
+
   // Payment Modal
   const [payModalOpen, setPayModalOpen] = useState(false);
   const [activeInvoice, setActiveInvoice] = useState<any>(null);
@@ -129,21 +199,62 @@ export function PosPage() {
     data: null
   });
 
-  const loadWorkspace = async (preserveOrderId?: string) => {
+  const setSelectedOrder = (order: any | null) => {
+    sessionCommittedRef.current = {
+      sessionId: orderSessionRef.current,
+      order
+    };
+    setCommittedOrderState(order);
+  };
+
+  const resetOrderSession = (initialOrder: any | null = null) => {
+    const sid = ++orderSessionRef.current;
+    sessionCommittedRef.current = { sessionId: sid, order: initialOrder };
+    setCommittedOrderState(initialOrder);
+    setPendingOps([]);
+    return sid;
+  };
+
+  const isOrderSyncing = syncingCount > 0 || pendingOps.length > 0;
+  const canChangePrice =
+    hasPermission('pos:apply_discount') || Boolean(session?.roles.some((r) => r.slug === 'owner'));
+
+  const enqueueOrderMutation = (fn: () => Promise<void>) => {
+    activeSyncOpsRef.current += 1;
+    setSyncingCount(activeSyncOpsRef.current);
+    const nextTask = mutationQueueRef.current
+      .catch(() => undefined)
+      .then(fn)
+      .finally(() => {
+        activeSyncOpsRef.current = Math.max(0, activeSyncOpsRef.current - 1);
+        setSyncingCount(activeSyncOpsRef.current);
+        if (activeSyncOpsRef.current === 0) {
+          void loadWorkspace(undefined, true);
+        }
+      });
+    mutationQueueRef.current = nextTask;
+    return nextTask;
+  };
+
+  const loadWorkspace = async (preserveOrderId?: string, silentError = false, forceRefresh = false) => {
     try {
-      const [cats, items, tbls, ords, takeawayRes, deliveryRes, custs] = await Promise.all([
-        api.get<any[]>('/menu/categories?activeOnly=true'),
-        api.get<any[]>('/menu/items?available=true'),
-        api.get<any[]>('/tables'),
-        api.get<{ items: any[] }>('/orders?activeOnly=true&limit=100'),
-        api.get<{ items: any[]; total?: number }>('/orders?orderType=takeaway&limit=100'),
-        api.get<{ items: any[]; total?: number }>('/orders?orderType=delivery&limit=100'),
-        api.get<{ items: any[] }>('/customers?status=active&limit=100').catch(() => ({ items: [] }))
+      const liveOpts = forceRefresh ? { forceRefresh: true } : { staleTimeMs: 5_000 };
+      const staticOpts = forceRefresh ? { forceRefresh: true } : undefined;
+      const [cats, items, tbls, ords, heldRes, takeawayRes, deliveryRes, custs] = await Promise.all([
+        api.get<any[]>('/menu/categories?activeOnly=true', staticOpts),
+        api.get<any[]>('/menu/items?available=true', staticOpts),
+        api.get<any[]>('/tables', liveOpts),
+        api.get<{ items: any[] }>('/orders?activeOnly=true&limit=100', liveOpts),
+        api.get<{ items: any[] }>('/orders?heldOnly=true&limit=100', liveOpts).catch(() => ({ items: [] })),
+        api.get<{ items: any[]; total?: number }>('/orders?orderType=takeaway&limit=100', liveOpts),
+        api.get<{ items: any[]; total?: number }>('/orders?orderType=delivery&limit=100', liveOpts),
+        api.get<{ items: any[] }>('/customers?status=active&limit=100', staticOpts).catch(() => ({ items: [] }))
       ]);
       setCategories(cats);
       setMenuItems(items);
       setTables(tbls);
       setActiveOrders(ords.items || []);
+      setHeldOrders(heldRes.items || []);
       const takeawayItems = takeawayRes.items || [];
       const deliveryItems = deliveryRes.items || [];
       const combinedTd = [...takeawayItems, ...deliveryItems].sort(
@@ -161,22 +272,128 @@ export function PosPage() {
 
       if (preserveOrderId) {
         try {
-          const fresh = await api.get<any>(`/orders/${preserveOrderId}`);
+          const fresh = await api.get<any>(
+            `/orders/${preserveOrderId}`,
+            forceRefresh ? { forceRefresh: true } : undefined
+          );
           setSelectedOrder(fresh);
         } catch {
           setSelectedOrder(null);
         }
       }
     } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Failed to load POS workspace', 'error');
+      if (!silentError) {
+        showToast(err instanceof ApiError ? err.message : 'Failed to load POS workspace', 'error');
+      }
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadWorkspace();
+    loadWorkspace(undefined, initialWarm.ready);
   }, []);
+
+  // Build live optimistic view of the active order so UI responds at 0ms even on slow networks
+  const selectedOrder = useMemo(() => {
+    if (pendingOps.length === 0) return committedOrder;
+
+    const currentTable = tables.find((t) => t.id === selectedTableId);
+    const base = committedOrder
+      ? { ...committedOrder, items: [...(committedOrder.items || [])] }
+      : {
+          id: '__optimistic__',
+          order_number: pendingOrderLabel || 'New Order',
+          order_type: orderType,
+          status: 'draft',
+          table_id: orderType === 'dine_in' ? selectedTableId || null : null,
+          table_number: currentTable?.table_number || null,
+          customer_id: selectedCustomerId || null,
+          customer_name: customerName.trim() || null,
+          customer_phone: customerPhone.trim() || null,
+          order_notes: orderNotes.trim() || null,
+          tax_mode: 'cgst_sgst',
+          discount_amount: '0.00',
+          service_charge_amount: '0.00',
+          items: [],
+          _optimistic: true
+        };
+
+    let items = [...(base.items || [])];
+
+    for (const op of pendingOps) {
+      if (op.type === 'add') {
+        items.push(op.previewItem);
+      } else if (op.type === 'qty') {
+        if (op.nextQty <= 0) {
+          items = items.filter((it: any) => it.id !== op.itemId);
+        } else {
+          items = items.map((it: any) => {
+            if (it.id !== op.itemId) return it;
+            const unitGross = Number(it.unit_price || 0) + Number(it.modifiers_unit_total || 0);
+            const rate = Number(it.tax_rate_percent || 0);
+            const estLine = it.tax_inclusive
+              ? unitGross * op.nextQty
+              : unitGross * op.nextQty * (1 + rate / 100);
+            return {
+              ...it,
+              quantity: op.nextQty,
+              line_total: estLine.toFixed(2),
+              _syncing: true
+            };
+          });
+        }
+      } else if (op.type === 'remove') {
+        items = items.filter((it: any) => it.id !== op.itemId);
+      }
+    }
+
+    let subtotal = 0;
+    let taxTotal = 0;
+    for (const it of items) {
+      if (it.prep_status === 'cancelled') continue;
+      const lineGross =
+        (Number(it.unit_price || 0) + Number(it.modifiers_unit_total || 0)) *
+        Number(it.quantity || 0);
+      const rate = Number(it.tax_rate_percent || 0);
+      if (it.tax_inclusive && rate > 0) {
+        const baseAmt = lineGross / (1 + rate / 100);
+        subtotal += baseAmt;
+        taxTotal += lineGross - baseAmt;
+      } else {
+        subtotal += lineGross;
+        taxTotal += lineGross * (rate / 100);
+      }
+    }
+
+    const discountAmt = Number(base.discount_amount || 0);
+    const serviceChargeAmt = Number(base.service_charge_amount || 0);
+    const taxable = Math.max(0, subtotal - discountAmt);
+    const estGrand = Math.max(0, taxable + taxTotal + serviceChargeAmt);
+
+    return {
+      ...base,
+      items,
+      subtotal: subtotal.toFixed(2),
+      taxable_amount: taxable.toFixed(2),
+      cgst_amount: (taxTotal / 2).toFixed(2),
+      sgst_amount: (taxTotal / 2).toFixed(2),
+      igst_amount: taxTotal.toFixed(2),
+      grand_total: Math.round(estGrand).toFixed(2),
+      _optimistic: true
+    };
+  }, [
+    committedOrder,
+    pendingOps,
+    tables,
+    selectedTableId,
+    pendingOrderLabel,
+    orderType,
+    selectedCustomerId,
+    customerName,
+    customerPhone,
+    orderNotes
+  ]);
 
   // Keyboard shortcuts: F2 search, F9 Send KOT, F10 Bill & Pay
   useEffect(() => {
@@ -184,23 +401,23 @@ export function PosPage() {
       if (e.key === 'F2') {
         e.preventDefault();
         searchInputRef.current?.focus();
-      } else if (e.key === 'F9' && selectedOrder) {
+      } else if (e.key === 'F9' && committedOrder && !isOrderSyncing) {
         e.preventDefault();
         handleSendKot();
-      } else if (e.key === 'F10' && selectedOrder) {
+      } else if (e.key === 'F10' && committedOrder && !isOrderSyncing) {
         e.preventDefault();
         handleOpenBilling();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedOrder]);
+  }, [committedOrder, isOrderSyncing]);
 
   const handleManualRefresh = async () => {
-    if (refreshing) return;
+    if (refreshing || isOrderSyncing) return;
     setRefreshing(true);
     try {
-      await loadWorkspace(posView === 'menu' ? selectedOrder?.id : undefined);
+      await loadWorkspace(posView === 'menu' ? committedOrder?.id : undefined, false, true);
     } finally {
       setRefreshing(false);
     }
@@ -215,16 +432,24 @@ export function PosPage() {
     }
   ) => {
     const reqSeq = ++orderRequestSeqRef.current;
-    setSelectedOrder(null);
+    const cachedFull = api.peek<any>(`/orders/${orderId}`);
+    resetOrderSession(cachedFull || null);
     setOrderLoadError(null);
-    if (preview?.orderType) setOrderType(preview.orderType);
-    if (preview?.tableId !== undefined) setSelectedTableId(preview.tableId || '');
-    setPendingOrderLabel(preview?.orderNumber || 'Loading order...');
-    setOrderLoading(true);
+    if (cachedFull) {
+      setOrderType(cachedFull.order_type);
+      setSelectedTableId(cachedFull.table_id || '');
+      setPendingOrderLabel('');
+      setOrderLoading(false);
+    } else {
+      if (preview?.orderType) setOrderType(preview.orderType);
+      if (preview?.tableId !== undefined) setSelectedTableId(preview.tableId || '');
+      setPendingOrderLabel(preview?.orderNumber || 'Loading order...');
+      setOrderLoading(true);
+    }
     setPosView('menu');
 
     try {
-      const full = await api.get<any>(`/orders/${orderId}`);
+      const full = await api.get<any>(`/orders/${orderId}`, { staleTimeMs: 5_000 });
       if (reqSeq !== orderRequestSeqRef.current) return;
       setSelectedOrder(full);
       setOrderType(full.order_type);
@@ -233,7 +458,9 @@ export function PosPage() {
     } catch (err) {
       if (reqSeq !== orderRequestSeqRef.current) return;
       const msg = err instanceof ApiError ? err.message : 'Failed to open order';
-      setOrderLoadError({ orderId, message: msg });
+      if (!cachedFull) {
+        setOrderLoadError({ orderId, message: msg });
+      }
       showToast(msg, 'error');
     } finally {
       if (reqSeq === orderRequestSeqRef.current) {
@@ -264,7 +491,7 @@ export function PosPage() {
     setOrderLoading(false);
     setOrderLoadError(null);
     setPendingOrderLabel('');
-    setSelectedOrder(null);
+    resetOrderSession(null);
     clearDraftCustomer();
     setOrderType('dine_in');
     setSelectedTableId(table.id);
@@ -276,7 +503,7 @@ export function PosPage() {
     setOrderLoading(false);
     setOrderLoadError(null);
     setPendingOrderLabel('');
-    setSelectedOrder(null);
+    resetOrderSession(null);
     clearDraftCustomer();
     setOrderType(type);
     if (type !== 'dine_in') {
@@ -288,108 +515,298 @@ export function PosPage() {
   };
 
   const handleAddItemClick = (item: any) => {
-    if (busy || orderLoading) return;
-    const hasVariants = (item.variants || []).length > 0;
-    const hasModifiers = (item.modifiers || []).length > 0;
-    if (hasVariants || hasModifiers) {
-      const defVar = item.variants?.find((v: any) => v.is_default) || item.variants?.[0];
-      setCustomizingItem(item);
-      setChosenVariantId(defVar?.id || '');
-      setChosenModifierOptionIds([]);
-      setCustomNotes('');
-      setCustomQty(1);
+    if (orderLoading) return;
+    if (selectedOrder && ['paid', 'cancelled', 'partially_paid'].includes(selectedOrder.status)) {
+      showToast(`Order is ${selectedOrder.status.replace('_', ' ')} and cannot be modified`, 'error');
       return;
     }
-    submitAddItem({ menuItemId: item.id, quantity: 1 });
+    if (selectedOrder && selectedOrder.status === 'billed') {
+      showToast('Bill already generated. Click "Reopen to Edit" on the ticket to add items.', 'info');
+      return;
+    }
+    setCustomizingItem(item);
   };
 
-  const submitAddItem = async (itemPayload: {
-    menuItemId: string;
-    variantId?: string | null;
-    modifierOptionIds?: string[];
-    quantity: number;
-    itemNotes?: string | null;
-  }) => {
-    if (busy || orderLoading) return;
-    setBusy(true);
-    try {
-      if (!selectedOrder) {
-        if (orderType === 'dine_in' && !selectedTableId) {
-          showToast('Please select a dining table first (or switch to Takeaway/Delivery)', 'error');
-          return;
+  const handleModalAddItem = (
+    itemPayload: PosAddItemPayload,
+    previewMeta: {
+      itemName: string;
+      variantName: string | null;
+      unitPrice: number;
+      modifiersUnitTotal: number;
+      selectedModifiers: Array<{ id: string; modifier_name: string; option_name: string; price_delta: number }>;
+      taxRatePercent: number;
+      taxInclusive: boolean;
+      kitchenStation: string;
+    }
+  ) => {
+    if (orderLoading) return;
+
+    const currentSessionId = orderSessionRef.current;
+    const hasCommittedForSession =
+      sessionCommittedRef.current.sessionId === currentSessionId &&
+      Boolean(sessionCommittedRef.current.order);
+
+    if (!hasCommittedForSession && orderType === 'dine_in' && !selectedTableId) {
+      showToast('Please select a dining table first (or switch to Takeaway/Delivery)', 'error');
+      return;
+    }
+
+    // Close modal immediately for instant 0ms touch response
+    setCustomizingItem(null);
+
+    const opId = `op-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const tempId = `temp-${opId}`;
+    const unitGross = previewMeta.unitPrice + previewMeta.modifiersUnitTotal;
+    const estLineTotal = previewMeta.taxInclusive
+      ? unitGross * itemPayload.quantity
+      : unitGross * itemPayload.quantity * (1 + previewMeta.taxRatePercent / 100);
+
+    const previewItem = {
+      id: tempId,
+      _optimistic: true,
+      menu_item_id: itemPayload.menuItemId,
+      variant_id: itemPayload.variantId || null,
+      item_name_snapshot: previewMeta.itemName,
+      variant_name_snapshot: previewMeta.variantName,
+      modifiers: previewMeta.selectedModifiers,
+      unit_price: previewMeta.unitPrice.toFixed(2),
+      modifiers_unit_total: previewMeta.modifiersUnitTotal.toFixed(2),
+      tax_rate_percent: String(previewMeta.taxRatePercent),
+      tax_inclusive: previewMeta.taxInclusive,
+      quantity: itemPayload.quantity,
+      kot_sent_qty: 0,
+      prep_status: 'pending',
+      item_notes: itemPayload.itemNotes || null,
+      line_total: estLineTotal.toFixed(2)
+    };
+
+    const draftContext = {
+      orderType,
+      tableId: orderType === 'dine_in' ? selectedTableId : null,
+      customerId: selectedCustomerId || null,
+      customerName: customerName.trim() || null,
+      customerPhone: customerPhone.trim() || null,
+      customerGstin: customerGstin.trim().toUpperCase() || null,
+      deliveryAddress: deliveryAddress.trim() || null,
+      orderNotes: orderNotes.trim() || null
+    };
+
+    setPendingOps((prev) => [
+      ...prev,
+      {
+        opId,
+        type: 'add',
+        tempId,
+        menuItemId: itemPayload.menuItemId,
+        previewItem
+      }
+    ]);
+
+    void enqueueOrderMutation(async () => {
+      try {
+        const latestCommitted =
+          sessionCommittedRef.current.sessionId === currentSessionId
+            ? sessionCommittedRef.current.order
+            : null;
+
+        let updatedOrder: any;
+        if (!latestCommitted) {
+          updatedOrder = await api.post<any>('/orders', {
+            ...draftContext,
+            items: [itemPayload]
+          });
+          if (orderSessionRef.current === currentSessionId) {
+            clearDraftCustomer();
+            if (draftContext.orderType === 'dine_in' && draftContext.tableId) {
+              setTables((prev) =>
+                prev.map((t) =>
+                  t.id === draftContext.tableId
+                    ? {
+                        ...t,
+                        status: 'occupied',
+                        active_order_id: updatedOrder.id,
+                        active_order_number: updatedOrder.order_number
+                      }
+                    : t
+                )
+              );
+            }
+          }
+        } else {
+          updatedOrder = await api.post<any>(`/orders/${latestCommitted.id}/items`, {
+            items: [itemPayload]
+          });
         }
-        const created = await api.post<any>('/orders', {
-          orderType,
-          tableId: orderType === 'dine_in' ? selectedTableId : null,
-          customerId: selectedCustomerId || null,
-          customerName: customerName.trim() || null,
-          customerPhone: customerPhone.trim() || null,
-          customerGstin: customerGstin.trim().toUpperCase() || null,
-          deliveryAddress: deliveryAddress.trim() || null,
-          orderNotes: orderNotes.trim() || null,
-          items: [itemPayload]
-        });
-        setSelectedOrder(created);
-        clearDraftCustomer();
-        await loadWorkspace(created.id);
-      } else {
-        const updated = await api.post<any>(`/orders/${selectedOrder.id}/items`, {
-          items: [itemPayload]
-        });
-        setSelectedOrder(updated);
-        await loadWorkspace(updated.id);
+
+        if (orderSessionRef.current === currentSessionId) {
+          sessionCommittedRef.current = { sessionId: currentSessionId, order: updatedOrder };
+          setCommittedOrderState(updatedOrder);
+        }
+      } catch (err) {
+        showToast(err instanceof ApiError ? err.message : 'Failed to add item', 'error');
+      } finally {
+        if (orderSessionRef.current === currentSessionId) {
+          setPendingOps((prev) => prev.filter((p) => p.opId !== opId));
+        }
       }
-      setCustomizingItem(null);
-    } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Failed to add item', 'error');
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
-  const handleQtyDelta = async (orderItem: any, delta: number) => {
-    if (!selectedOrder || busy) return;
-    const nextQty = orderItem.quantity + delta;
-    setBusy(true);
-    try {
-      if (nextQty <= 0) {
-        const updated = await api.delete<any>(`/orders/${selectedOrder.id}/items/${orderItem.id}`);
-        setSelectedOrder(updated);
-        await loadWorkspace(updated.id);
-      } else {
-        const updated = await api.patch<any>(`/orders/${selectedOrder.id}/items/${orderItem.id}`, {
-          quantity: nextQty
-        });
-        setSelectedOrder(updated);
-        await loadWorkspace(updated.id);
-      }
-    } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Could not update item', 'error');
-    } finally {
-      setBusy(false);
+  const handleQtyDelta = (orderItem: any, delta: number) => {
+    if (!orderItem || orderItem._optimistic) return;
+    const currentSessionId = orderSessionRef.current;
+    const latestCommitted =
+      sessionCommittedRef.current.sessionId === currentSessionId
+        ? sessionCommittedRef.current.order
+        : null;
+    if (!latestCommitted) return;
+
+    if (['paid', 'cancelled', 'partially_paid'].includes(latestCommitted.status)) {
+      showToast(`Order is ${latestCommitted.status.replace('_', ' ')} and locked`, 'error');
+      return;
     }
+    if (latestCommitted.status === 'billed') {
+      showToast('Bill already issued. Click "Reopen to Edit" first.', 'info');
+      return;
+    }
+
+    const sentQty = Number(orderItem.kot_sent_qty || 0);
+    const nextQty = Number(orderItem.quantity) + delta;
+    if (sentQty > 0 && nextQty < sentQty) {
+      showToast(
+        `Already sent to kitchen (KOT ${sentQty}/${orderItem.quantity}). Use the Cancel/Void icon to void.`,
+        'error'
+      );
+      return;
+    }
+
+    const opId = `op-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setPendingOps((prev) => [
+      ...prev,
+      nextQty <= 0
+        ? { opId, type: 'remove', itemId: orderItem.id }
+        : { opId, type: 'qty', itemId: orderItem.id, nextQty }
+    ]);
+
+    void enqueueOrderMutation(async () => {
+      try {
+        const orderId =
+          sessionCommittedRef.current.sessionId === currentSessionId
+            ? sessionCommittedRef.current.order?.id
+            : null;
+        if (!orderId) return;
+
+        const updated =
+          nextQty <= 0
+            ? await api.delete<any>(`/orders/${orderId}/items/${orderItem.id}`)
+            : await api.patch<any>(`/orders/${orderId}/items/${orderItem.id}`, {
+                quantity: nextQty
+              });
+
+        if (orderSessionRef.current === currentSessionId) {
+          sessionCommittedRef.current = { sessionId: currentSessionId, order: updated };
+          setCommittedOrderState(updated);
+        }
+      } catch (err) {
+        showToast(err instanceof ApiError ? err.message : 'Could not update item', 'error');
+      } finally {
+        if (orderSessionRef.current === currentSessionId) {
+          setPendingOps((prev) => prev.filter((p) => p.opId !== opId));
+        }
+      }
+    });
   };
 
-  const handleRemoveItem = async (orderItemId: string) => {
-    if (!selectedOrder || busy) return;
+  const executeRemoveItem = (orderItem: any, reason?: string) => {
+    const itemId = orderItem?.id;
+    if (!itemId || orderItem?._optimistic) return;
+    const currentSessionId = orderSessionRef.current;
+    const latestCommitted =
+      sessionCommittedRef.current.sessionId === currentSessionId
+        ? sessionCommittedRef.current.order
+        : null;
+    if (!latestCommitted) return;
+
+    const opId = `op-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setPendingOps((prev) => [...prev, { opId, type: 'remove', itemId }]);
+
+    void enqueueOrderMutation(async () => {
+      try {
+        const orderId =
+          sessionCommittedRef.current.sessionId === currentSessionId
+            ? sessionCommittedRef.current.order?.id
+            : null;
+        if (!orderId) return;
+
+        const updated = await api.delete<any>(
+          `/orders/${orderId}/items/${itemId}`,
+          reason ? { reason } : undefined
+        );
+        if (orderSessionRef.current === currentSessionId) {
+          sessionCommittedRef.current = { sessionId: currentSessionId, order: updated };
+          setCommittedOrderState(updated);
+        }
+      } catch (err) {
+        showToast(err instanceof ApiError ? err.message : 'Could not remove item', 'error');
+      } finally {
+        if (orderSessionRef.current === currentSessionId) {
+          setPendingOps((prev) => prev.filter((p) => p.opId !== opId));
+        }
+      }
+    });
+  };
+
+  const handleRemoveItem = (orderItem: any) => {
+    if (!orderItem || orderItem._optimistic) return;
+    const latestCommitted = sessionCommittedRef.current.order;
+    if (latestCommitted && ['paid', 'cancelled', 'partially_paid'].includes(latestCommitted.status)) {
+      showToast(`Order is ${latestCommitted.status.replace('_', ' ')} and locked`, 'error');
+      return;
+    }
+    if (latestCommitted?.status === 'billed') {
+      showToast('Bill already issued. Click "Reopen to Edit" first.', 'info');
+      return;
+    }
+    if (Number(orderItem.kot_sent_qty || 0) > 0) {
+      setVoidItemReason('');
+      setVoidItemTarget(orderItem);
+      return;
+    }
+    executeRemoveItem(orderItem);
+  };
+
+  const handleConfirmVoidItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!voidItemTarget) return;
+    const target = voidItemTarget;
+    const reason = voidItemReason.trim() || 'Cancelled from POS';
+    setVoidItemTarget(null);
+    setVoidItemReason('');
+    executeRemoveItem(target, reason);
+  };
+
+  const handleReopenBilledOrder = async () => {
+    if (!committedOrder || busy || isOrderSyncing) return;
     setBusy(true);
     try {
-      const updated = await api.delete<any>(`/orders/${selectedOrder.id}/items/${orderItemId}`);
+      const updated = await api.post<any>(`/orders/${committedOrder.id}/reopen`, {});
       setSelectedOrder(updated);
-      await loadWorkspace(updated.id);
+      showToast('Bill reopened — you can now add or edit items', 'success');
+      void loadWorkspace(undefined, true);
     } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Could not remove item', 'error');
+      showToast(err instanceof ApiError ? err.message : 'Could not reopen billed order', 'error');
     } finally {
       setBusy(false);
     }
   };
 
   const handleToggleTaxMode = async () => {
-    if (!selectedOrder || busy) return;
-    const nextMode = selectedOrder.tax_mode === 'cgst_sgst' ? 'igst' : 'cgst_sgst';
+    if (!committedOrder || busy || isOrderSyncing) return;
+    const nextMode = committedOrder.tax_mode === 'cgst_sgst' ? 'igst' : 'cgst_sgst';
     setBusy(true);
     try {
-      const updated = await api.patch<any>(`/orders/${selectedOrder.id}/details`, { taxMode: nextMode });
+      const updated = await api.patch<any>(`/orders/${committedOrder.id}/details`, { taxMode: nextMode });
       setSelectedOrder(updated);
       showToast(`Tax mode switched to ${nextMode === 'igst' ? 'IGST' : 'CGST + SGST'}`, 'info');
     } catch (err) {
@@ -401,14 +818,15 @@ export function PosPage() {
 
   const openCustomerModal = () => {
     setCustomerSearch('');
-    if (selectedOrder) {
+    const ord = selectedOrder;
+    if (ord) {
       setCustForm({
-        customerId: selectedOrder.customer_id || '',
-        customerName: selectedOrder.customer_name || '',
-        customerPhone: selectedOrder.customer_phone || '',
-        customerGstin: selectedOrder.customer_gstin || '',
-        deliveryAddress: selectedOrder.delivery_address || '',
-        orderNotes: selectedOrder.order_notes || ''
+        customerId: ord.customer_id || '',
+        customerName: ord.customer_name || '',
+        customerPhone: ord.customer_phone || '',
+        customerGstin: ord.customer_gstin || '',
+        deliveryAddress: ord.delivery_address || '',
+        orderNotes: ord.order_notes || ''
       });
     } else {
       setCustForm({
@@ -427,24 +845,29 @@ export function PosPage() {
     e.preventDefault();
     if (customerSaving) return;
 
-    if (!selectedOrder) {
-      setSelectedCustomerId(custForm.customerId);
-      setCustomerName(custForm.customerName);
-      setCustomerPhone(custForm.customerPhone);
-      setCustomerGstin(custForm.customerGstin);
-      setDeliveryAddress(custForm.deliveryAddress);
-      setOrderNotes(custForm.orderNotes);
-      setCustomerModalOpen(false);
-      showToast('Customer updated for this order', 'success');
-      return;
-    }
-
     setCustomerSaving(true);
     try {
+      if (isOrderSyncing) {
+        await mutationQueueRef.current.catch(() => undefined);
+      }
+      const targetOrder = sessionCommittedRef.current.order;
+
+      if (!targetOrder) {
+        setSelectedCustomerId(custForm.customerId);
+        setCustomerName(custForm.customerName);
+        setCustomerPhone(custForm.customerPhone);
+        setCustomerGstin(custForm.customerGstin);
+        setDeliveryAddress(custForm.deliveryAddress);
+        setOrderNotes(custForm.orderNotes);
+        setCustomerModalOpen(false);
+        showToast('Customer updated for this order', 'success');
+        return;
+      }
+
       const phoneChanged =
-        custForm.customerPhone.trim() !== (selectedOrder.customer_phone || '').trim();
-      const updated = await api.patch<any>(`/orders/${selectedOrder.id}/details`, {
-        customerId: custForm.customerId || (phoneChanged ? null : selectedOrder.customer_id || null),
+        custForm.customerPhone.trim() !== (targetOrder.customer_phone || '').trim();
+      const updated = await api.patch<any>(`/orders/${targetOrder.id}/details`, {
+        customerId: custForm.customerId || (phoneChanged ? null : targetOrder.customer_id || null),
         customerName: custForm.customerName.trim(),
         customerPhone: custForm.customerPhone.trim(),
         customerGstin: custForm.customerGstin.trim().toUpperCase(),
@@ -463,12 +886,12 @@ export function PosPage() {
   };
 
   const handleSendKot = async () => {
-    if (!selectedOrder || busy) return;
+    if (!committedOrder || busy || isOrderSyncing) return;
     setBusy(true);
     try {
-      const tickets = await api.post<any[]>('/kot/send', { orderId: selectedOrder.id });
+      const tickets = await api.post<any[]>('/kot/send', { orderId: committedOrder.id });
       showToast(`Sent ${tickets.length} KOT ticket(s) to kitchen`, 'success');
-      await loadWorkspace(selectedOrder.id);
+      await loadWorkspace(committedOrder.id);
       if (tickets[0]) {
         setPrintState({ open: true, type: 'kot', data: tickets[0] });
       }
@@ -480,17 +903,19 @@ export function PosPage() {
   };
 
   const handleOpenBilling = async () => {
-    if (!selectedOrder || busy) return;
+    if (!committedOrder || busy || isOrderSyncing) return;
     setBusy(true);
     try {
+      const invVersion = (committedOrder.invoices || []).length + 1;
+      const invKey = `inv-${committedOrder.id}-v${invVersion}`;
       const inv = await api.post<any>(
         '/billing/invoices',
-        { orderId: selectedOrder.id, idempotencyKey: `inv-${selectedOrder.id}` },
-        { 'Idempotency-Key': `inv-${selectedOrder.id}` }
+        { orderId: committedOrder.id, idempotencyKey: invKey },
+        { 'Idempotency-Key': invKey }
       );
       setActiveInvoice(inv);
       setPayModalOpen(true);
-      await loadWorkspace(selectedOrder.id);
+      await loadWorkspace(committedOrder.id);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Could not generate bill', 'error');
     } finally {
@@ -498,33 +923,70 @@ export function PosPage() {
     }
   };
 
-  const handlePaymentSettled = async (settledInv: any, shouldPrint = true) => {
+  const handlePaymentSettled = async (
+    settledInv: any,
+    shouldPrint = true,
+    meta?: { releasedTable?: boolean }
+  ) => {
     setPayModalOpen(false);
+    setActiveInvoice(null);
     if (shouldPrint) {
       setPrintState({ open: true, type: 'invoice', data: settledInv });
     }
-    if (settledInv.status === 'paid') {
-      const settledType = selectedOrder?.order_type || orderType;
-      setSelectedOrder(null);
+    const detachedFromTicket = settledInv.status === 'paid' || Boolean(meta?.releasedTable);
+    if (detachedFromTicket) {
+      const settledType = committedOrder?.order_type || orderType;
+      resetOrderSession(null);
       setSelectedTableId('');
       clearDraftCustomer();
       setMobileCartOpen(false);
-      // Keep counter staff right on the menu for continuous Takeaway / Delivery orders; return to floor only for Dine-In
-      if (settledType === 'dine_in') {
-        setPosView('tables');
-      } else {
-        setOrderType(settledType);
-        setPosView('menu');
+      // Keep counter staff right on the menu for continuous Takeaway / Delivery orders; return to floor for Dine-In or released tables
+      if (posView === 'menu') {
+        if (settledType === 'dine_in' || meta?.releasedTable) {
+          setPosView('tables');
+        } else {
+          setOrderType(settledType);
+          setPosView('menu');
+        }
       }
     }
-    await loadWorkspace(settledInv.status === 'paid' ? undefined : selectedOrder?.id);
+    await loadWorkspace(detachedFromTicket ? undefined : posView === 'menu' ? committedOrder?.id : undefined);
+  };
+
+  const handlePaymentHeld = async (_heldInv: any, meta: { releaseTable: boolean }) => {
+    setPayModalOpen(false);
+    setActiveInvoice(null);
+    if (meta.releaseTable) {
+      resetOrderSession(null);
+      setSelectedTableId('');
+      clearDraftCustomer();
+      setMobileCartOpen(false);
+      setPosView('tables');
+      await loadWorkspace();
+    } else {
+      await loadWorkspace(posView === 'menu' ? committedOrder?.id : undefined);
+    }
+  };
+
+  const handleCollectOrderPayment = async (orderId: string) => {
+    if (collectingOrderId) return;
+    setCollectingOrderId(orderId);
+    try {
+      const inv = await api.post<any>('/billing/invoices', { orderId });
+      setActiveInvoice(inv);
+      setPayModalOpen(true);
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Could not open payment for bill', 'error');
+    } finally {
+      setCollectingOrderId(null);
+    }
   };
 
   const handleTransferTable = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedOrder || !transferTargetTableId) return;
+    if (!committedOrder || !transferTargetTableId || isOrderSyncing) return;
     try {
-      const updated = await api.post<any>(`/orders/${selectedOrder.id}/transfer-table`, {
+      const updated = await api.post<any>(`/orders/${committedOrder.id}/transfer-table`, {
         targetTableId: transferTargetTableId
       });
       setTransferModalOpen(false);
@@ -539,9 +1001,9 @@ export function PosPage() {
 
   const handleMergeOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedOrder || !mergeSourceOrderId) return;
+    if (!committedOrder || !mergeSourceOrderId || isOrderSyncing) return;
     try {
-      const updated = await api.post<any>(`/orders/${selectedOrder.id}/merge`, {
+      const updated = await api.post<any>(`/orders/${committedOrder.id}/merge`, {
         sourceOrderId: mergeSourceOrderId
       });
       setTransferModalOpen(false);
@@ -555,12 +1017,12 @@ export function PosPage() {
 
   const handleCancelOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedOrder) return;
+    if (!committedOrder || isOrderSyncing) return;
     try {
-      await api.post(`/orders/${selectedOrder.id}/cancel`, { reason: cancelReason });
+      await api.post(`/orders/${committedOrder.id}/cancel`, { reason: cancelReason });
       setCancelModalOpen(false);
       setCancelReason('');
-      setSelectedOrder(null);
+      resetOrderSession(null);
       setSelectedTableId('');
       setMobileCartOpen(false);
       setPosView('tables');
@@ -582,6 +1044,38 @@ export function PosPage() {
       return true;
     });
   }, [menuItems, catFilter, foodFilter, search]);
+
+  const holdBills = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const o of heldOrders) {
+      if (!['paid', 'cancelled'].includes(o.status)) {
+        map.set(o.id, o);
+      }
+    }
+    for (const o of activeOrders) {
+      if ((o.is_payment_held || o.status === 'partially_paid') && !['paid', 'cancelled'].includes(o.status)) {
+        map.set(o.id, o);
+      }
+    }
+    return Array.from(map.values()).sort(
+      (a, b) =>
+        new Date(b.payment_held_at || b.updated_at || b.created_at).getTime() -
+        new Date(a.payment_held_at || a.updated_at || a.created_at).getTime()
+    );
+  }, [heldOrders, activeOrders]);
+
+  const filteredHoldBills = useMemo(() => {
+    const q = tdSearch.trim().toLowerCase();
+    if (!q) return holdBills;
+    return holdBills.filter(
+      (o) =>
+        (o.order_number || '').toLowerCase().includes(q) ||
+        (o.table_number || '').toLowerCase().includes(q) ||
+        (o.customer_name || '').toLowerCase().includes(q) ||
+        (o.customer_phone || '').toLowerCase().includes(q) ||
+        (o.payment_hold_note || '').toLowerCase().includes(q)
+    );
+  }, [holdBills, tdSearch]);
 
   const filteredTdOrders = useMemo(() => {
     const q = tdSearch.trim().toLowerCase();
@@ -609,6 +1103,14 @@ export function PosPage() {
 
   const visibleItems = (selectedOrder?.items || []).filter((i: any) => i.prep_status !== 'cancelled');
   const pendingKotCount = visibleItems.filter((i: any) => i.quantity > i.kot_sent_qty).length;
+  const orderClosed = Boolean(
+    selectedOrder && ['paid', 'cancelled', 'partially_paid'].includes(selectedOrder.status)
+  );
+  const orderBilled = Boolean(selectedOrder && selectedOrder.status === 'billed');
+  const canEditTicketItems =
+    !orderClosed && !orderBilled && (!selectedOrder || hasPermission('pos:update_order'));
+  const activeUnpaidInvoice =
+    (selectedOrder?.invoices || []).find((inv: any) => inv.status === 'issued') || null;
 
   const selectedTableObj = tables.find((t) => t.id === (selectedOrder?.table_id || selectedTableId));
   const tableSections = Array.from(new Set(tables.map((t) => t.floor_section || 'Main Hall')));
@@ -628,14 +1130,21 @@ export function PosPage() {
                 {selectedOrder ? selectedOrder.order_number : pendingOrderLabel || 'New Order'}
               </span>
               {selectedOrder && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-orange-100 text-orange-800 shrink-0">
-                  {selectedOrder.status}
-                </span>
+                <>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-orange-100 text-orange-800 shrink-0">
+                    {String(selectedOrder.status || '').replace('_', ' ')}
+                  </span>
+                  {selectedOrder.is_payment_held && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-800 shrink-0">
+                      <PauseCircle className="w-3 h-3" /> Hold
+                    </span>
+                  )}
+                </>
               )}
-              {(orderLoading || busy) && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-200/80 text-slate-700 shrink-0">
+              {(orderLoading || busy || isOrderSyncing) && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 shrink-0">
                   <Loader2 className="w-3 h-3 animate-spin" />
-                  {orderLoading ? 'Loading' : 'Syncing'}
+                  {orderLoading ? 'Loading' : 'Saving...'}
                 </span>
               )}
             </div>
@@ -653,17 +1162,17 @@ export function PosPage() {
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            {selectedOrder && (
+            {committedOrder && !isOrderSyncing && (
               <>
                 <button
                   type="button"
-                  onClick={() => setPrintState({ open: true, type: 'token', data: selectedOrder })}
+                  onClick={() => setPrintState({ open: true, type: 'token', data: committedOrder })}
                   title="Print Order Token"
                   className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 border border-transparent hover:border-slate-200 transition-colors"
                 >
                   <Ticket className="w-4 h-4" />
                 </button>
-                {selectedOrder.order_type === 'dine_in' && hasPermission('pos:transfer_merge_table') && (
+                {committedOrder.order_type === 'dine_in' && hasPermission('pos:transfer_merge_table') && (
                   <button
                     type="button"
                     onClick={() => {
@@ -677,7 +1186,7 @@ export function PosPage() {
                     <ArrowRightLeft className="w-4 h-4" />
                   </button>
                 )}
-                {hasPermission('pos:cancel_order') && !['paid', 'cancelled'].includes(selectedOrder.status) && (
+                {hasPermission('pos:cancel_order') && !['paid', 'cancelled'].includes(committedOrder.status) && (
                   <button
                     type="button"
                     onClick={() => setCancelModalOpen(true)}
@@ -796,6 +1305,83 @@ export function PosPage() {
               );
             })()}
 
+            {/* Billed / Closed Lock Banner */}
+            {orderBilled && (
+              <div className="px-3.5 py-2 sm:px-4 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0 text-xs text-amber-900">
+                  <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  <span className="font-semibold truncate">
+                    {activeUnpaidInvoice?.invoice_number
+                      ? `Bill ${activeUnpaidInvoice.invoice_number} issued`
+                      : 'Bill issued'}
+                  </span>
+                </div>
+                {hasPermission('pos:update_order') && Number(selectedOrder?.paid_amount || 0) <= 0 && (
+                  <button
+                    type="button"
+                    disabled={busy || isOrderSyncing}
+                    onClick={handleReopenBilledOrder}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-[11px] font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-40 shrink-0 transition-colors"
+                  >
+                    <Unlock className="w-3 h-3" />
+                    <span>Reopen to Edit</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Hold / Partial Balance Status Banner */}
+            {selectedOrder &&
+              (selectedOrder.is_payment_held ||
+                selectedOrder.status === 'partially_paid' ||
+                Number(selectedOrder.paid_amount || 0) > 0) &&
+              selectedOrder.status !== 'paid' && (
+                <div className="px-3.5 py-2 sm:px-4 bg-amber-50/90 border-b border-amber-200 flex items-center justify-between gap-2 shrink-0">
+                  <div className="min-w-0 text-xs text-amber-900 space-y-0.5">
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <PauseCircle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                      <span>
+                        {selectedOrder.is_payment_held
+                          ? 'Payment On Hold'
+                          : 'Partially Paid'}
+                      </span>
+                      {Number(selectedOrder.due_amount ?? selectedOrder.grand_total) > 0 && (
+                        <span className="text-rose-700 tabular-nums">
+                          · Due {formatInr(selectedOrder.due_amount ?? selectedOrder.grand_total)}
+                        </span>
+                      )}
+                    </div>
+                    {(Number(selectedOrder.paid_amount || 0) > 0 || selectedOrder.payment_hold_note) && (
+                      <div className="text-[11px] text-amber-800 truncate">
+                        {Number(selectedOrder.paid_amount || 0) > 0
+                          ? `Paid ${formatInr(selectedOrder.paid_amount)}`
+                          : ''}
+                        {Number(selectedOrder.paid_amount || 0) > 0 && selectedOrder.payment_hold_note ? ' · ' : ''}
+                        {selectedOrder.payment_hold_note || ''}
+                      </div>
+                    )}
+                  </div>
+                  {hasPermission('pos:record_payment') && !selectedOrder._optimistic && (
+                    <button
+                      type="button"
+                      disabled={collectingOrderId === selectedOrder.id || busy}
+                      onClick={() => handleCollectOrderPayment(selectedOrder.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800 disabled:opacity-40 shrink-0 transition-colors"
+                    >
+                      <Banknote className="w-3 h-3" />
+                      <span>Collect</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+            {orderClosed && (
+              <div className="px-3.5 py-2 sm:px-4 bg-slate-100 border-b border-slate-200 flex items-center gap-2 text-xs font-semibold text-slate-600 shrink-0">
+                <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <span>Order {String(selectedOrder?.status || '').replace('_', ' ')} · Read-only</span>
+              </div>
+            )}
+
             {/* Items list */}
             <div
               className={`flex-1 min-h-0 overflow-y-auto px-3.5 py-2.5 space-y-2 ${
@@ -814,80 +1400,138 @@ export function PosPage() {
                 </div>
               ) : (
                 visibleItems.map((oi: any) => {
-                  const kotComplete = Number(oi.kot_sent_qty) >= Number(oi.quantity);
+                  const sentQty = Number(oi.kot_sent_qty || 0);
+                  const currentQty = Number(oi.quantity || 0);
+                  const kotComplete = sentQty >= currentQty;
+                  const isKitchenFired = sentQty > 0;
+                  const unsentDelta = Math.max(0, currentQty - sentQty);
                   const unitWithMods = Number(oi.unit_price) + Number(oi.modifiers_unit_total || 0);
+                  const rowPending = Boolean(oi._optimistic);
+                  const rowSyncing = Boolean(oi._syncing);
+                  const canDec =
+                    canEditTicketItems &&
+                    !rowPending &&
+                    (isKitchenFired ? currentQty > sentQty : currentQty >= 1);
+                  const canInc = canEditTicketItems && !rowPending;
+                  const canRemove = canEditTicketItems && !rowPending;
                   return (
                     <div
                       key={oi.id}
-                      className="rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 flex items-start justify-between gap-2.5"
+                      className={`rounded-xl border p-3 space-y-2 transition-colors ${
+                        rowPending
+                          ? 'border-orange-300 bg-orange-50/40'
+                          : 'border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+                      }`}
                     >
-                      <div className="flex-1 min-w-0">
-                        <div className="font-bold text-sm text-slate-900 leading-snug">
-                          {oi.item_name_snapshot}
-                          {oi.variant_name_snapshot ? ` (${oi.variant_name_snapshot})` : ''}
-                        </div>
-                        {oi.modifiers?.length > 0 && (
-                          <div className="text-xs text-slate-500 mt-0.5">
-                            + {oi.modifiers.map((m: any) => m.option_name).join(', ')}
+                      {/* Row 1: Dish Title + Line Total */}
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex-1 min-w-0">
+                          <div className="font-bold text-sm text-slate-900 leading-snug truncate">
+                            {oi.item_name_snapshot}
+                            {oi.variant_name_snapshot ? ` (${oi.variant_name_snapshot})` : ''}
                           </div>
-                        )}
-                        {oi.item_notes && (
-                          <div className="text-xs text-orange-700 italic mt-0.5">Note: {oi.item_notes}</div>
-                        )}
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                          <span className="text-xs font-medium text-slate-500 tabular-nums">
-                            {formatInr(unitWithMods)} each
-                          </span>
-                          <span
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border tabular-nums ${
-                              kotComplete
-                                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                                : 'bg-amber-50 border-amber-200 text-amber-900'
-                            }`}
-                          >
-                            KOT {oi.kot_sent_qty}/{oi.quantity}
-                          </span>
+                          {oi.modifiers?.length > 0 && (
+                            <div className="text-xs text-slate-500 mt-0.5 truncate">
+                              + {oi.modifiers.map((m: any) => m.option_name).join(', ')}
+                            </div>
+                          )}
+                          {oi.item_notes && (
+                            <div className="text-xs text-orange-700 italic mt-0.5 truncate">
+                              Note: {oi.item_notes}
+                            </div>
+                          )}
+                        </div>
+                        <div className="font-extrabold text-sm text-slate-900 tabular-nums shrink-0">
+                          {formatInr(oi.line_total)}
                         </div>
                       </div>
 
-                      <div className="flex flex-col items-end gap-2 shrink-0">
-                        <div className="font-extrabold text-sm text-slate-900 tabular-nums">
-                          {formatInr(oi.line_total)}
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white overflow-hidden">
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => handleQtyDelta(oi, -1)}
-                              className="w-9 h-9 sm:w-10 sm:h-10 hover:bg-slate-100 disabled:opacity-40 flex items-center justify-center text-slate-700 active:bg-slate-200"
-                              aria-label="Decrease quantity"
-                            >
-                              <Minus className="w-4 h-4" />
-                            </button>
-                            <span className="w-8 text-center text-sm font-extrabold tabular-nums text-slate-900">
-                              {oi.quantity}
+                      {/* Row 2: Unit Rate + KOT Status | Real-World Stepper & Void/Remove */}
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span className="text-xs font-medium text-slate-500 tabular-nums whitespace-nowrap">
+                            {formatInr(unitWithMods)} each
+                          </span>
+                          {rowPending || rowSyncing ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md border bg-amber-50 border-amber-200 text-amber-800">
+                              <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                              Saving
                             </span>
+                          ) : kotComplete ? (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md border tabular-nums bg-emerald-50 border-emerald-200 text-emerald-700 whitespace-nowrap">
+                              KOT {sentQty}/{currentQty} · Fired
+                            </span>
+                          ) : isKitchenFired ? (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md border tabular-nums bg-sky-50 border-sky-200 text-sky-800 whitespace-nowrap">
+                              KOT {sentQty}/{currentQty} (+{unsentDelta} new)
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md border tabular-nums bg-amber-50 border-amber-200 text-amber-900 whitespace-nowrap">
+                              KOT 0/{currentQty}
+                            </span>
+                          )}
+                        </div>
+
+                        {!orderClosed && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100/80 p-0.5 gap-0.5">
+                              <button
+                                type="button"
+                                disabled={!canDec}
+                                onClick={() => handleQtyDelta(oi, -1)}
+                                className="w-8 h-8 rounded-lg bg-white text-slate-700 hover:bg-slate-50 shadow-sm disabled:bg-transparent disabled:shadow-none disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
+                                aria-label="Decrease quantity"
+                                title={
+                                  orderBilled
+                                    ? 'Reopen bill to modify quantity'
+                                    : isKitchenFired && currentQty <= sentQty
+                                    ? 'Already sent to kitchen — use Void button to cancel'
+                                    : 'Decrease quantity'
+                                }
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="min-w-[26px] text-center text-xs sm:text-sm font-extrabold tabular-nums text-slate-900">
+                                {oi.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={!canInc}
+                                onClick={() => handleQtyDelta(oi, 1)}
+                                className="w-8 h-8 rounded-lg bg-white text-slate-700 hover:bg-slate-50 shadow-sm disabled:bg-transparent disabled:shadow-none disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
+                                aria-label="Increase quantity"
+                                title={orderBilled ? 'Reopen bill to add quantity' : 'Add 1 more'}
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
                             <button
                               type="button"
-                              disabled={busy}
-                              onClick={() => handleQtyDelta(oi, 1)}
-                              className="w-9 h-9 sm:w-10 sm:h-10 hover:bg-slate-100 disabled:opacity-40 flex items-center justify-center text-slate-700 active:bg-slate-200"
-                              aria-label="Increase quantity"
+                              disabled={!canRemove}
+                              onClick={() => handleRemoveItem(oi)}
+                              className={`w-8 h-8 rounded-xl border transition-colors flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed ${
+                                isKitchenFired
+                                  ? 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
+                                  : 'border-slate-200 bg-white text-slate-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50'
+                              }`}
+                              title={
+                                orderBilled
+                                  ? 'Reopen bill to remove item'
+                                  : isKitchenFired
+                                  ? 'Void / Cancel kitchen-fired item'
+                                  : 'Remove unsent item'
+                              }
+                              aria-label={isKitchenFired ? 'Void kitchen item' : 'Remove item'}
                             >
-                              <Plus className="w-4 h-4" />
+                              {isKitchenFired ? (
+                                <Ban className="w-3.5 h-3.5" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
                             </button>
                           </div>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleRemoveItem(oi.id)}
-                            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-40 transition-colors flex items-center justify-center"
-                            title="Remove / Cancel item"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -902,8 +1546,9 @@ export function PosPage() {
                   {hasPermission('pos:apply_discount') && (
                     <button
                       type="button"
+                      disabled={busy || isOrderSyncing || !canEditTicketItems}
                       onClick={() => setDiscountModalOpen(true)}
-                      className="inline-flex items-center gap-1 font-semibold text-orange-700 hover:underline"
+                      className="inline-flex items-center gap-1 font-semibold text-orange-700 hover:underline disabled:opacity-40"
                     >
                       <Tag className="w-3.5 h-3.5" />
                       {Number(selectedOrder.discount_amount) > 0
@@ -913,8 +1558,9 @@ export function PosPage() {
                   )}
                   <button
                     type="button"
+                    disabled={busy || isOrderSyncing || !canEditTicketItems}
                     onClick={handleToggleTaxMode}
-                    className="font-semibold text-slate-600 hover:underline ml-auto"
+                    className="font-semibold text-slate-600 hover:underline ml-auto disabled:opacity-40"
                   >
                     Tax: {selectedOrder.tax_mode === 'igst' ? 'IGST' : 'CGST+SGST'}
                   </button>
@@ -953,7 +1599,12 @@ export function PosPage() {
                     </div>
                   )}
                   <div className="flex justify-between text-base font-extrabold text-slate-900 pt-2 border-t border-slate-200">
-                    <span>Grand Total</span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>Grand Total</span>
+                      {isOrderSyncing && (
+                        <span className="text-[10px] font-semibold text-amber-700">(saving...)</span>
+                      )}
+                    </span>
                     <span>{formatInr(selectedOrder.grand_total)}</span>
                   </div>
                 </div>
@@ -962,7 +1613,7 @@ export function PosPage() {
                   {hasPermission('kot:send') && (
                     <button
                       type="button"
-                      disabled={busy || pendingKotCount === 0}
+                      disabled={busy || isOrderSyncing || orderClosed || pendingKotCount === 0}
                       onClick={handleSendKot}
                       className="min-h-[46px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-bold hover:bg-slate-800 disabled:opacity-40 active:scale-[0.98] transition-all"
                     >
@@ -973,12 +1624,14 @@ export function PosPage() {
                   {hasPermission('billing:generate_invoice') && (
                     <button
                       type="button"
-                      disabled={busy || visibleItems.length === 0}
+                      disabled={busy || isOrderSyncing || orderClosed || visibleItems.length === 0}
                       onClick={handleOpenBilling}
                       className="min-h-[46px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-bold hover:bg-orange-700 disabled:opacity-40 active:scale-[0.98] transition-all"
                     >
                       <Receipt className="w-4 h-4 shrink-0" />
-                      <span>Bill & Pay</span>
+                      <span>
+                        {isOrderSyncing ? 'Saving...' : orderBilled ? 'Collect Payment' : 'Bill & Pay'}
+                      </span>
                     </button>
                   )}
                 </div>
@@ -1000,22 +1653,41 @@ export function PosPage() {
           {/* 2-Zone Workspace: Dining Floor + Takeaway/Delivery Hub */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 xl:gap-5 items-start">
             {/* Left Zone: Floor & Tables */}
-            <div className="lg:col-span-7 xl:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/60 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-bold text-slate-900">Dining Floor</span>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 whitespace-nowrap">
-                    {availableTableCount} Free
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 whitespace-nowrap">
-                    {occupiedTableCount} Occupied
-                  </span>
-                  {tableSections.length > 1 && (
-                    <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-white border border-slate-200 p-1">
+            <div className="lg:col-span-7 xl:col-span-8 min-w-0 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/60 space-y-3">
+                {/* Row 1: Title, Live Counts & Refresh */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <h2 className="text-sm font-extrabold text-slate-900 tracking-tight">Dining Floor</h2>
+                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 whitespace-nowrap">
+                      {availableTableCount} Free
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 whitespace-nowrap">
+                      {occupiedTableCount} Occupied
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleManualRefresh}
+                    disabled={refreshing}
+                    title="Refresh POS tables and orders"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 shrink-0 shadow-2xs"
+                    aria-label="Refresh POS"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+
+                {/* Row 2: Floor Section Filter Tabs + Semantic Status Legend */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-slate-200/70">
+                  {tableSections.length > 1 ? (
+                    <div className="flex flex-wrap items-center gap-1 rounded-xl bg-white border border-slate-200 p-1 max-w-full">
                       <button
                         type="button"
                         onClick={() => setFloorFilter('')}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
                           activeFloorFilter === ''
                             ? 'bg-slate-900 text-white'
                             : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -1028,7 +1700,7 @@ export function PosPage() {
                           key={sec}
                           type="button"
                           onClick={() => setFloorFilter(sec)}
-                          className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                          className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
                             activeFloorFilter === sec
                               ? 'bg-slate-900 text-white'
                               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -1038,34 +1710,24 @@ export function PosPage() {
                         </button>
                       ))}
                     </div>
+                  ) : (
+                    <div />
                   )}
-                </div>
 
-                {/* Single Semantic Legend + Refresh */}
-                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 font-medium">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Available
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> Occupied
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-blue-500" /> Reserved
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Cleaning
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleManualRefresh}
-                    disabled={refreshing}
-                    title="Refresh POS tables and orders"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 shrink-0"
-                    aria-label="Refresh POS"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                    <span>Refresh</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-slate-600 font-medium">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" /> Available
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <span className="w-2 h-2 rounded-full bg-rose-500" /> Occupied
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <span className="w-2 h-2 rounded-full bg-amber-500" /> Partial / Hold
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <span className="w-2 h-2 rounded-full bg-blue-500" /> Reserved
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -1096,51 +1758,110 @@ export function PosPage() {
                             const isOccupied = Boolean(t.active_order_id) || t.status === 'occupied';
                             const isReserved = !isOccupied && t.status === 'reserved';
                             const isCleaning = !isOccupied && t.status === 'cleaning';
+                            const linkedOrder = t.active_order_id
+                              ? activeOrders.find((o) => o.id === t.active_order_id)
+                              : null;
+                            const isHeld = Boolean(linkedOrder?.is_payment_held ?? t.active_order_payment_held);
+                            const isPartial = linkedOrder?.status === 'partially_paid';
+                            const isBilled = linkedOrder?.status === 'billed';
+                            const paidAmt = Number(linkedOrder?.paid_amount || 0);
+                            const dueAmt = Number(linkedOrder?.due_amount ?? t.active_order_total ?? 0);
+                            const holdNote = linkedOrder?.payment_hold_note || t.active_order_hold_note || '';
+                            const useAmberSurface = isOccupied && (isPartial || isHeld);
+
+                            const badgeLabel = isOccupied
+                              ? isHeld
+                                ? 'On Hold'
+                                : isPartial
+                                ? 'Partial'
+                                : isBilled
+                                ? 'Billed'
+                                : 'Occupied'
+                              : t.status;
+                            const badgeStyle = isOccupied
+                              ? isPartial || isHeld
+                                ? 'bg-amber-600 text-white'
+                                : 'bg-rose-600 text-white'
+                              : isReserved
+                              ? 'bg-blue-600 text-white'
+                              : isCleaning
+                              ? 'bg-amber-600 text-white'
+                              : 'bg-emerald-100 text-emerald-800';
+
+                            const cardSurface = isOccupied
+                              ? useAmberSurface
+                                ? 'bg-amber-50/75 border-amber-300 hover:border-amber-500 text-slate-900'
+                                : 'bg-rose-50/80 border-rose-300 hover:border-rose-500 text-slate-900'
+                              : isReserved
+                              ? 'bg-blue-50/80 border-blue-300 hover:border-blue-500 text-slate-900'
+                              : isCleaning
+                              ? 'bg-amber-50/75 border-amber-300 hover:border-amber-500 text-slate-900'
+                              : 'bg-white border-emerald-300 hover:border-emerald-500 text-slate-900';
+
                             return (
                               <button
                                 key={t.id}
                                 type="button"
                                 onClick={() => handleTableClick(t)}
-                                className={`text-left rounded-2xl border-2 p-3.5 sm:p-4 transition-all hover:shadow-md active:scale-[0.98] flex flex-col justify-between min-h-[124px] sm:min-h-[136px] ${
-                                  isOccupied
-                                    ? 'bg-rose-50 border-rose-300 hover:border-rose-500 text-rose-950'
-                                    : isReserved
-                                    ? 'bg-blue-50 border-blue-300 hover:border-blue-500 text-blue-950'
-                                    : isCleaning
-                                    ? 'bg-amber-50 border-amber-300 hover:border-amber-500 text-amber-950'
-                                    : 'bg-white border-emerald-300 hover:border-emerald-500 text-slate-900'
-                                }`}
+                                className={`text-left rounded-2xl border-2 p-3.5 sm:p-4 transition-all hover:shadow-md active:scale-[0.98] flex flex-col justify-between min-h-[144px] sm:min-h-[152px] ${cardSurface}`}
                               >
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="min-w-0">
-                                    <div className="text-xl sm:text-2xl font-extrabold truncate">{t.table_number}</div>
-                                    <div className="text-xs text-slate-500 inline-flex items-center gap-1 mt-0.5">
-                                      <Users className="w-3.5 h-3.5 shrink-0" /> {t.capacity} Seats
-                                    </div>
+                                <div className="space-y-1.5">
+                                  {/* Row 1: Table # + Single Concise Status Badge */}
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xl sm:text-2xl font-extrabold tracking-tight truncate min-w-0">
+                                      {t.table_number}
+                                    </span>
+                                    <span
+                                      className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase whitespace-nowrap shrink-0 ${badgeStyle}`}
+                                    >
+                                      {badgeLabel}
+                                    </span>
                                   </div>
-                                  <span
-                                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase shrink-0 ${
-                                      isOccupied
-                                        ? 'bg-rose-600 text-white'
-                                        : isReserved
-                                        ? 'bg-blue-600 text-white'
-                                        : isCleaning
-                                        ? 'bg-amber-600 text-white'
-                                        : 'bg-emerald-100 text-emerald-800'
-                                    }`}
-                                  >
-                                    {isOccupied ? 'Occupied' : t.status}
-                                  </span>
+
+                                  {/* Row 2: Full-width Seats (never wraps) + secondary Partial tag if both Partial & Hold */}
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <span className="text-xs font-medium text-slate-500 inline-flex items-center gap-1 whitespace-nowrap">
+                                      <Users className="w-3.5 h-3.5 shrink-0" />
+                                      <span>{t.capacity} Seats</span>
+                                    </span>
+                                    {isOccupied && isPartial && isHeld && (
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-orange-100 text-orange-800 whitespace-nowrap shrink-0">
+                                        Partial
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
 
-                                <div className="mt-3 pt-2.5 border-t border-black/10">
+                                <div className="mt-3 pt-2.5 border-t border-black/10 space-y-1">
                                   {t.active_order_id ? (
-                                    <div className="flex items-center justify-between gap-2 text-xs font-bold">
-                                      <span className="truncate">{t.active_order_number}</span>
-                                      <span className="text-sm text-rose-700 tabular-nums shrink-0">
-                                        {formatInr(t.active_order_total)}
-                                      </span>
-                                    </div>
+                                    <>
+                                      <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                                        <span className="text-slate-700 truncate">{t.active_order_number}</span>
+                                        <span
+                                          className={`text-sm font-extrabold tabular-nums shrink-0 ${
+                                            useAmberSurface ? 'text-slate-900' : 'text-rose-700'
+                                          }`}
+                                        >
+                                          {formatInr(t.active_order_total)}
+                                        </span>
+                                      </div>
+                                      {(paidAmt > 0 || isPartial) && (
+                                        <div className="flex items-center justify-between gap-1.5 text-[11px] font-bold tabular-nums">
+                                          <span className="text-emerald-700 truncate">
+                                            Paid {formatInr(paidAmt)}
+                                          </span>
+                                          <span className="text-rose-700 whitespace-nowrap shrink-0">
+                                            Due {formatInr(dueAmt)}
+                                          </span>
+                                        </div>
+                                      )}
+                                      {isHeld && paidAmt <= 0 && (
+                                        <div className="text-[11px] font-semibold text-amber-800 truncate flex items-center gap-1">
+                                          <Clock className="w-3 h-3 shrink-0" />
+                                          <span className="truncate">{holdNote || 'Payment On Hold'}</span>
+                                        </div>
+                                      )}
+                                    </>
                                   ) : (
                                     <div className="text-xs font-semibold text-emerald-700">
                                       Tap to open menu →
@@ -1157,8 +1878,8 @@ export function PosPage() {
               </div>
             </div>
 
-            {/* Right Zone: All Takeaway & Delivery Orders, Create & Total Orders */}
-            <div className="lg:col-span-5 xl:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+            {/* Right Zone: All Takeaway & Delivery Orders, Create & Hold Bills */}
+            <div className="lg:col-span-5 xl:col-span-4 min-w-0 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
               {/* Header + Create Order Buttons */}
               <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -1193,21 +1914,26 @@ export function PosPage() {
 
               {/* Filter Tabs & Search */}
               <div className="px-3.5 py-2.5 border-b border-slate-100 bg-slate-50/40 space-y-2">
-                <div className="flex items-center gap-1 p-1 rounded-xl bg-white border border-slate-200 overflow-x-auto">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1 p-1 rounded-xl bg-white border border-slate-200">
                   {[
                     { id: 'all' as const, label: `All (${tdSummary.totalOrders})` },
                     { id: 'takeaway' as const, label: `Takeaway (${tdSummary.takeawayOrders})` },
                     ...(publicConfig?.features.enableDelivery !== false
                       ? [{ id: 'delivery' as const, label: `Delivery (${tdSummary.deliveryOrders})` }]
-                      : [])
+                      : []),
+                    { id: 'hold' as const, label: `Hold / Due (${holdBills.length})` }
                   ].map((tab) => (
                     <button
                       key={tab.id}
                       type="button"
                       onClick={() => setTdFilter(tab.id)}
-                      className={`flex-1 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                      className={`sm:flex-1 px-2 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
                         tdFilter === tab.id
-                          ? 'bg-slate-900 text-white'
+                          ? tab.id === 'hold'
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-slate-900 text-white'
+                          : tab.id === 'hold' && holdBills.length > 0
+                          ? 'text-amber-700 bg-amber-50/70 hover:bg-amber-100/70'
                           : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                       }`}
                     >
@@ -1216,14 +1942,18 @@ export function PosPage() {
                   ))}
                 </div>
 
-                {tdOrders.length > 0 && (
+                {(tdFilter === 'hold' ? holdBills.length > 0 : tdOrders.length > 0) && (
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       value={tdSearch}
                       onChange={(e) => setTdSearch(e.target.value)}
-                      placeholder="Search order #, guest, mobile..."
+                      placeholder={
+                        tdFilter === 'hold'
+                          ? 'Search held bill #, table, guest, note...'
+                          : 'Search order #, guest, mobile...'
+                      }
                       className="w-full pl-8 pr-8 py-1.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
                     />
                     {tdSearch && (
@@ -1240,8 +1970,110 @@ export function PosPage() {
                 )}
               </div>
 
-              {/* Orders List */}
-              {filteredTdOrders.length === 0 ? (
+              {/* Orders List or Hold / Due List */}
+              {tdFilter === 'hold' ? (
+                filteredHoldBills.length === 0 ? (
+                  <div className="p-8 text-center space-y-2">
+                    <PauseCircle className="w-7 h-7 text-slate-300 mx-auto" />
+                    <div className="text-sm font-bold text-slate-700">
+                      {holdBills.length === 0 ? 'No held or partially paid bills' : 'No bills match this search'}
+                    </div>
+                    <p className="text-xs text-slate-500 max-w-[260px] mx-auto">
+                      Bills saved via Hold Pay or Partially Paid appear here for quick collection even when a table is released.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100 max-h-[480px] lg:max-h-[calc(100dvh-20rem)] overflow-y-auto">
+                    {filteredHoldBills.map((ao) => {
+                      const paidAmt = Number(ao.paid_amount || 0);
+                      const dueAmt = Number(ao.due_amount ?? ao.grand_total ?? 0);
+                      return (
+                        <div key={ao.id} className="px-4 py-3 hover:bg-amber-50/40 transition-colors space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-slate-900 text-white">
+                                  {ao.order_type === 'dine_in'
+                                    ? ao.table_number
+                                      ? `Table ${ao.table_number}`
+                                      : 'Dine-In · Freed'
+                                    : ao.order_type}
+                                </span>
+                                <span className="text-xs font-extrabold text-slate-900">{ao.order_number}</span>
+                                {ao.is_payment_held && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                    <PauseCircle className="w-3 h-3" /> On Hold
+                                  </span>
+                                )}
+                                {ao.status === 'partially_paid' && (
+                                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-800">
+                                    Partial
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-xs text-slate-700 font-medium truncate">
+                                {ao.customer_name || 'Walk-in Customer'}
+                                {ao.customer_phone ? ` · ${ao.customer_phone}` : ''}
+                              </div>
+                              {ao.payment_hold_note && (
+                                <div className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-2 py-1 truncate">
+                                  {ao.payment_hold_note}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="text-right shrink-0">
+                              <div className="text-sm font-extrabold text-rose-700 tabular-nums">
+                                Due {formatInr(dueAmt)}
+                              </div>
+                              {paidAmt > 0 ? (
+                                <div className="text-[11px] font-semibold text-emerald-700 tabular-nums">
+                                  Paid {formatInr(paidAmt)} of {formatInr(ao.grand_total)}
+                                </div>
+                              ) : (
+                                <div className="text-[11px] text-slate-400">
+                                  {formatDateTimeIst(ao.payment_held_at || ao.created_at)}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                selectOrderById(ao.id, {
+                                  orderType: ao.order_type,
+                                  tableId: ao.table_id,
+                                  orderNumber: ao.order_number
+                                })
+                              }
+                              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"
+                            >
+                              Open
+                            </button>
+                            {hasPermission('pos:record_payment') && (
+                              <button
+                                type="button"
+                                disabled={collectingOrderId === ao.id}
+                                onClick={() => handleCollectOrderPayment(ao.id)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-40 shadow-sm"
+                              >
+                                {collectingOrderId === ao.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Banknote className="w-3.5 h-3.5" />
+                                )}
+                                <span>Collect {formatInr(dueAmt)}</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )
+              ) : filteredTdOrders.length === 0 ? (
                 <div className="p-8 text-center space-y-2">
                   <ShoppingBag className="w-7 h-7 text-slate-300 mx-auto" />
                   <div className="text-sm font-bold text-slate-700">
@@ -1293,6 +2125,11 @@ export function PosPage() {
                             >
                               {String(ao.status || '').replace('_', ' ')}
                             </span>
+                            {ao.is_payment_held && !isClosed && (
+                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                Hold
+                              </span>
+                            )}
                           </div>
                           <div className="text-xs text-slate-600 truncate">
                             {ao.customer_name || 'Walk-in Customer'}
@@ -1320,7 +2157,7 @@ export function PosPage() {
                 </div>
               )}
 
-              {tdSummary.totalOrders > tdOrders.length && (
+              {tdFilter !== 'hold' && tdSummary.totalOrders > tdOrders.length && (
                 <div className="px-4 py-2.5 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between text-xs text-slate-500">
                   <span>
                     Showing latest {tdOrders.length} of {tdSummary.totalOrders}
@@ -1510,14 +2347,23 @@ export function PosPage() {
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-3">
                     {filteredMenu.map((item) => {
-                      const imgUrl = resolveAssetUrl(item.image_url);
                       const hasOptions = item.variants?.length > 0 || item.modifiers?.length > 0;
                       const cartMatches = visibleItems.filter((oi: any) => oi.menu_item_id === item.id);
                       const inCartQty = cartMatches.reduce(
                         (sum: number, oi: any) => sum + Number(oi.quantity || 0),
                         0
                       );
-                      const lastSimpleCartRow = !hasOptions ? cartMatches[cartMatches.length - 1] : null;
+                      const cardSyncing = cartMatches.some((oi: any) => oi._optimistic || oi._syncing);
+                      const lastSimpleCartRow =
+                        !hasOptions && canEditTicketItems
+                          ? [...cartMatches]
+                              .reverse()
+                              .find(
+                                (oi: any) =>
+                                  !oi._optimistic &&
+                                  Number(oi.quantity || 0) > Number(oi.kot_sent_qty || 0)
+                              )
+                          : null;
                       return (
                         <div
                           key={item.id}
@@ -1535,15 +2381,6 @@ export function PosPage() {
                           }`}
                         >
                           <div className="space-y-1.5 min-w-0">
-                            {imgUrl && (
-                              <div className="w-full h-20 rounded-xl overflow-hidden bg-slate-100 mb-2">
-                                <img
-                                  src={imgUrl}
-                                  alt={item.name}
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                                />
-                              </div>
-                            )}
                             <div className="flex items-start justify-between gap-2">
                               <span className="font-bold text-xs sm:text-sm text-slate-900 leading-snug line-clamp-2 min-w-0">
                                 {item.name}
@@ -1579,7 +2416,6 @@ export function PosPage() {
                                 {lastSimpleCartRow && (
                                   <button
                                     type="button"
-                                    disabled={busy}
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       handleQtyDelta(lastSimpleCartRow, -1);
@@ -1590,8 +2426,9 @@ export function PosPage() {
                                     <Minus className="w-3 h-3" />
                                   </button>
                                 )}
-                                <span className="text-[11px] font-extrabold px-2 py-0.5 sm:py-1 rounded-lg bg-orange-600 text-white tabular-nums whitespace-nowrap shrink-0">
-                                  {inCartQty}×
+                                <span className="inline-flex items-center gap-1 text-[11px] font-extrabold px-2 py-0.5 sm:py-1 rounded-lg bg-orange-600 text-white tabular-nums whitespace-nowrap shrink-0">
+                                  {cardSyncing && <Loader2 className="w-2.5 h-2.5 animate-spin" />}
+                                  <span>{inCartQty}×</span>
                                 </span>
                               </div>
                             ) : (
@@ -1652,7 +2489,7 @@ export function PosPage() {
           {selectedOrder && pendingKotCount > 0 && hasPermission('kot:send') && (
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || isOrderSyncing}
               onClick={handleSendKot}
               className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-40"
             >
@@ -1666,152 +2503,20 @@ export function PosPage() {
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-bold hover:bg-orange-700 shadow-sm"
           >
             <ShoppingCart className="w-4 h-4" />
-            <span>View Order</span>
+            <span>{isOrderSyncing ? 'Saving...' : 'View Order'}</span>
           </button>
         </div>
       </div>
       </>
       )}
 
-      {/* Variant & Modifier Modal */}
-      <Modal
-        isOpen={Boolean(customizingItem)}
+      {/* Dish Modal (Quantity, Variants, Addons, Price Override & Notes) */}
+      <PosItemModal
+        item={customizingItem}
+        canChangePrice={canChangePrice}
         onClose={() => setCustomizingItem(null)}
-        title={customizingItem?.name || 'Customize Item'}
-        subtitle={
-          customizingItem
-            ? `${customizingItem.category_name || 'Menu Item'} · Base ${formatInr(customizingItem.base_price ?? customizingItem.price ?? 0)}`
-            : undefined
-        }
-      >
-        {customizingItem && (() => {
-          const selectedVar = (customizingItem.variants || []).find((v: any) => v.id === chosenVariantId);
-          const baseUnit = Number(selectedVar?.price ?? customizingItem.base_price ?? customizingItem.price ?? 0);
-          const modDelta = (customizingItem.modifiers || []).reduce((sum: number, m: any) => {
-            const opts = (m.options || []).filter((o: any) => chosenModifierOptionIds.includes(o.id));
-            return sum + opts.reduce((os: number, o: any) => os + Number(o.price_delta || 0), 0);
-          }, 0);
-          const unitPrice = baseUnit + modDelta;
-          return (
-            <div className="space-y-4">
-              {customizingItem.variants?.length > 0 && (
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-                    Select Size / Variant
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {customizingItem.variants.map((v: any) => (
-                      <button
-                        key={v.id}
-                        type="button"
-                        onClick={() => setChosenVariantId(v.id)}
-                        className={`min-h-[52px] p-3.5 rounded-xl border-2 text-left text-sm font-bold transition-colors ${
-                          chosenVariantId === v.id
-                            ? 'border-orange-600 bg-orange-50 text-orange-900'
-                            : 'border-slate-200 hover:border-slate-300'
-                        }`}
-                      >
-                        <div>{v.name}</div>
-                        <div className="text-xs text-slate-500 tabular-nums">{formatInr(v.price)}</div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {customizingItem.modifiers?.map((mod: any) => (
-                <div key={mod.id}>
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-                    {mod.name}{' '}
-                    <span className="font-normal normal-case text-slate-400">({mod.selection_type})</span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {(mod.options || []).map((opt: any) => {
-                      const selected = chosenModifierOptionIds.includes(opt.id);
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            if (mod.selection_type === 'single') {
-                              const siblingIds = mod.options.map((o: any) => o.id);
-                              setChosenModifierOptionIds((prev) => [
-                                ...prev.filter((id) => !siblingIds.includes(id)),
-                                ...(selected ? [] : [opt.id])
-                              ]);
-                            } else {
-                              setChosenModifierOptionIds((prev) =>
-                                selected ? prev.filter((id) => id !== opt.id) : [...prev, opt.id]
-                              );
-                            }
-                          }}
-                          className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
-                            selected
-                              ? 'border-orange-600 bg-orange-50 text-orange-900'
-                              : 'border-slate-200 text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          {opt.name} {Number(opt.price_delta) > 0 ? `(+₹${opt.price_delta})` : ''}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Special Kitchen Note</label>
-                <input
-                  type="text"
-                  value={customNotes}
-                  onChange={(e) => setCustomNotes(e.target.value)}
-                  placeholder="e.g. Less oil, no onion"
-                  className="w-full min-h-[42px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                />
-              </div>
-
-              <div className="flex items-center gap-3 pt-2 border-t border-slate-100">
-                <div className="inline-flex items-center rounded-xl border border-slate-300 bg-slate-50 overflow-hidden shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setCustomQty((q) => Math.max(1, q - 1))}
-                    className="w-11 h-12 flex items-center justify-center text-slate-700 hover:bg-slate-200"
-                    aria-label="Decrease quantity"
-                  >
-                    <Minus className="w-4 h-4" />
-                  </button>
-                  <span className="w-10 text-center text-base font-extrabold tabular-nums text-slate-900">
-                    {customQty}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setCustomQty((q) => q + 1)}
-                    className="w-11 h-12 flex items-center justify-center text-slate-700 hover:bg-slate-200"
-                    aria-label="Increase quantity"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    submitAddItem({
-                      menuItemId: customizingItem.id,
-                      variantId: chosenVariantId || null,
-                      modifierOptionIds: chosenModifierOptionIds,
-                      quantity: customQty,
-                      itemNotes: customNotes.trim() || null
-                    })
-                  }
-                  className="flex-1 min-h-[48px] px-4 py-3 rounded-xl bg-orange-600 text-white font-bold text-sm hover:bg-orange-700 active:scale-[0.98] transition-all tabular-nums shadow-sm"
-                >
-                  Add {customQty} to Order · {formatInr(unitPrice * customQty)}
-                </button>
-              </div>
-            </div>
-          );
-        })()}
-      </Modal>
+        onAdd={handleModalAddItem}
+      />
 
       {/* Enhanced Bill Discount Modal */}
       <DiscountModal
@@ -1838,6 +2543,74 @@ export function PosPage() {
         onTransfer={handleTransferTable}
         onMerge={handleMergeOrder}
       />
+
+      {/* Void Kitchen-Fired Item Modal */}
+      <Modal
+        isOpen={Boolean(voidItemTarget)}
+        onClose={() => setVoidItemTarget(null)}
+        title="Void Kitchen Item"
+        subtitle={
+          voidItemTarget
+            ? `${voidItemTarget.item_name_snapshot} · KOT ${voidItemTarget.kot_sent_qty}/${voidItemTarget.quantity} already sent`
+            : undefined
+        }
+        size="sm"
+      >
+        {voidItemTarget && (
+          <form onSubmit={handleConfirmVoidItem} className="space-y-4">
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-900">
+              This dish was already sent to the kitchen. Voiding cancels it from the bill, updates Kitchen Display, and logs an audit record.
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-700">Reason for Void / Cancel</label>
+              <div className="flex flex-wrap gap-1.5">
+                {['Guest cancelled', 'Wrong entry', 'Out of stock', 'Kitchen delay'].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setVoidItemReason(preset)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                      voidItemReason === preset
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={300}
+                value={voidItemReason}
+                onChange={(e) => setVoidItemReason(e.target.value)}
+                placeholder="e.g. Guest cancelled"
+                className="w-full min-h-[42px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setVoidItemTarget(null)}
+                className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Keep Dish
+              </button>
+              <button
+                type="submit"
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-red-600 text-white font-bold text-sm hover:bg-red-700 shadow-sm inline-flex items-center gap-1.5"
+              >
+                <Ban className="w-4 h-4" />
+                Confirm Void
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       {/* Cancel Order Modal */}
       <Modal
@@ -1920,13 +2693,15 @@ export function PosPage() {
         onSubmit={handleSavePosCustomer}
       />
 
-      {/* Payment Modal (Supports Single & Split Payments) */}
+      {/* Payment Modal (Supports Single, Split & Hold Payments) */}
       <RecordPaymentModal
         invoice={payModalOpen ? activeInvoice : null}
         enableSplitPayments={publicConfig?.features.enableSplitPayments !== false}
+        hasActiveTable={Boolean(activeInvoice?.table_id || committedOrder?.table_id)}
         onClose={() => setPayModalOpen(false)}
         onPreviewBill={(inv) => setPrintState({ open: true, type: 'invoice', data: inv })}
         onSuccess={handlePaymentSettled}
+        onHold={handlePaymentHeld}
       />
 
       <PrintPreviewModal

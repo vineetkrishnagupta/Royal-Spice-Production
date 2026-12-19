@@ -25,7 +25,97 @@ export function resolveAssetUrl(url: string | null | undefined): string {
 let inMemoryAccessToken: string | null = null;
 let refreshPromise: Promise<string | null> | null = null;
 
+export interface GetRequestOptions {
+  /** Bypass fresh cache and always hit the server */
+  forceRefresh?: boolean;
+  /** Override how long cached data is considered fresh (ms) */
+  staleTimeMs?: number;
+}
+
+export interface PeekOptions {
+  /** Return cached data even after TTL/invalidation so UI can paint immediately while revalidating */
+  allowStale?: boolean;
+  /** Maximum age allowed for stale fallback (default 10 minutes) */
+  maxAgeMs?: number;
+}
+
+interface CacheEntry {
+  data: unknown;
+  updatedAt: number;
+  invalidated: boolean;
+}
+
+const DEFAULT_MAX_PEEK_AGE_MS = 10 * 60_000;
+const responseCache = new Map<string, CacheEntry>();
+const inFlightGets = new Map<string, { promise: Promise<unknown>; epoch: number }>();
+let cacheEpoch = 0;
+
+function resolveDefaultStaleTimeMs(path: string): number {
+  if (path.startsWith('/public/config')) return 5 * 60_000;
+  if (path.startsWith('/restaurant/profile') || path.startsWith('/restaurant/tax-rates')) return 2 * 60_000;
+  if (path.startsWith('/staff/roles')) return 2 * 60_000;
+  if (path.startsWith('/menu/') || path.startsWith('/customers') || path.startsWith('/staff/')) return 60_000;
+  if (path.startsWith('/subscriptions/')) return 60_000;
+  if (path.startsWith('/reports/')) return 45_000;
+  if (path.startsWith('/auth/me')) return 30_000;
+  if (path.startsWith('/tables') || path.startsWith('/orders') || path.startsWith('/kot') || path.startsWith('/billing')) {
+    return 15_000;
+  }
+  return 20_000;
+}
+
+const MUTATION_INVALIDATIONS: Array<{ match: string; invalidate: string[] }> = [
+  { match: '/menu', invalidate: ['/menu', '/subscriptions'] },
+  { match: '/tables', invalidate: ['/tables', '/orders', '/subscriptions'] },
+  { match: '/orders', invalidate: ['/orders', '/tables', '/kot', '/customers', '/reports', '/subscriptions'] },
+  { match: '/kot', invalidate: ['/kot', '/orders', '/tables'] },
+  { match: '/billing', invalidate: ['/billing', '/orders', '/tables', '/customers', '/reports'] },
+  { match: '/customers', invalidate: ['/customers', '/orders', '/reports'] },
+  { match: '/staff', invalidate: ['/staff', '/reports', '/subscriptions'] },
+  { match: '/restaurant', invalidate: ['/restaurant', '/auth/me', '/reports'] },
+  { match: '/auth', invalidate: ['/auth/me'] }
+];
+
+export function invalidateApiCache(prefixes: string | string[]) {
+  const list = Array.isArray(prefixes) ? prefixes : [prefixes];
+  cacheEpoch += 1;
+  for (const [key, entry] of responseCache.entries()) {
+    if (list.some((p) => key.startsWith(p))) {
+      entry.invalidated = true;
+    }
+  }
+}
+
+export function clearApiCache() {
+  cacheEpoch += 1;
+  responseCache.clear();
+  inFlightGets.clear();
+}
+
+function invalidateForMutationPath(path: string) {
+  cacheEpoch += 1;
+  const targets = new Set<string>();
+  for (const rule of MUTATION_INVALIDATIONS) {
+    if (path.startsWith(rule.match)) {
+      rule.invalidate.forEach((p) => targets.add(p));
+    }
+  }
+  if (targets.size === 0) {
+    const seg = '/' + path.split('?')[0].split('/').filter(Boolean).slice(0, 2).join('/');
+    if (seg !== '/') targets.add(seg);
+  }
+  const targetList = Array.from(targets);
+  for (const [key, entry] of responseCache.entries()) {
+    if (targetList.some((p) => key.startsWith(p))) {
+      entry.invalidated = true;
+    }
+  }
+}
+
 export function setAccessToken(token: string | null) {
+  if (token === null) {
+    clearApiCache();
+  }
   inMemoryAccessToken = token;
 }
 
@@ -128,34 +218,106 @@ async function parseResponse<T>(res: Response): Promise<T> {
   return json?.data as T;
 }
 
+async function performGet<T>(path: string, options?: GetRequestOptions): Promise<T> {
+  const staleTimeMs = options?.staleTimeMs ?? resolveDefaultStaleTimeMs(path);
+  const existing = responseCache.get(path);
+
+  if (
+    !options?.forceRefresh &&
+    existing &&
+    !existing.invalidated &&
+    Date.now() - existing.updatedAt <= staleTimeMs
+  ) {
+    return existing.data as T;
+  }
+
+  if (!options?.forceRefresh) {
+    const pending = inFlightGets.get(path);
+    if (pending) {
+      return pending.promise as Promise<T>;
+    }
+  }
+
+  const startEpoch = cacheEpoch;
+  const p = request<T>(path, { method: 'GET' })
+    .then((data) => {
+      // Only write back into cache if no invalidating mutation happened while this GET was in flight
+      if (startEpoch === cacheEpoch || options?.forceRefresh) {
+        responseCache.set(path, {
+          data,
+          updatedAt: Date.now(),
+          invalidated: false
+        });
+      }
+      return data;
+    })
+    .finally(() => {
+      const current = inFlightGets.get(path);
+      if (current && current.promise === p) {
+        inFlightGets.delete(path);
+      }
+    });
+
+  inFlightGets.set(path, { promise: p, epoch: startEpoch });
+  return p;
+}
+
 export const api = {
-  get: <T>(path: string) => request<T>(path, { method: 'GET' }),
-  post: <T>(path: string, body?: unknown, extraHeaders?: Record<string, string>) =>
-    request<T>(path, {
+  peek: <T>(path: string, options?: PeekOptions): T | null => {
+    const entry = responseCache.get(path);
+    if (!entry) return null;
+    const maxAge = options?.maxAgeMs ?? DEFAULT_MAX_PEEK_AGE_MS;
+    if (Date.now() - entry.updatedAt > maxAge) return null;
+    if (options?.allowStale === false && entry.invalidated) return null;
+    return entry.data as T;
+  },
+  prefetch: (path: string, options?: GetRequestOptions) => {
+    void performGet(path, options).catch(() => undefined);
+  },
+  invalidate: invalidateApiCache,
+  clearCache: clearApiCache,
+  get: <T>(path: string, options?: GetRequestOptions) => performGet<T>(path, options),
+  post: async <T>(path: string, body?: unknown, extraHeaders?: Record<string, string>) => {
+    const res = await request<T>(path, {
       method: 'POST',
       body: body !== undefined ? JSON.stringify(body) : undefined,
       headers: extraHeaders
-    }),
-  put: <T>(path: string, body?: unknown) =>
-    request<T>(path, {
+    });
+    invalidateForMutationPath(path);
+    return res;
+  },
+  put: async <T>(path: string, body?: unknown) => {
+    const res = await request<T>(path, {
       method: 'PUT',
       body: body !== undefined ? JSON.stringify(body) : undefined
-    }),
-  patch: <T>(path: string, body?: unknown) =>
-    request<T>(path, {
+    });
+    invalidateForMutationPath(path);
+    return res;
+  },
+  patch: async <T>(path: string, body?: unknown) => {
+    const res = await request<T>(path, {
       method: 'PATCH',
       body: body !== undefined ? JSON.stringify(body) : undefined
-    }),
-  delete: <T>(path: string, body?: unknown) =>
-    request<T>(path, {
+    });
+    invalidateForMutationPath(path);
+    return res;
+  },
+  delete: async <T>(path: string, body?: unknown) => {
+    const res = await request<T>(path, {
       method: 'DELETE',
       body: body !== undefined ? JSON.stringify(body) : undefined
-    }),
-  upload: <T>(path: string, formData: FormData) =>
-    request<T>(path, {
+    });
+    invalidateForMutationPath(path);
+    return res;
+  },
+  upload: async <T>(path: string, formData: FormData) => {
+    const res = await request<T>(path, {
       method: 'POST',
       body: formData
-    }),
+    });
+    invalidateForMutationPath(path);
+    return res;
+  },
   downloadCsv: async (path: string, filename: string) => {
     const headers = new Headers();
     if (inMemoryAccessToken) {

@@ -8,8 +8,8 @@ import { formatDateIst, formatInr } from '../../utils/format';
 
 export function SubscriptionPage() {
   const { showToast } = useToast();
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<any>(() => api.peek<any>('/subscriptions/current'));
+  const [loading, setLoading] = useState(() => !api.peek<any>('/subscriptions/current'));
 
   useEffect(() => {
     api

@@ -6,6 +6,8 @@ interface ModalProps {
   onClose: () => void;
   title: string;
   subtitle?: string;
+  titleBadge?: React.ReactNode;
+  headerMedia?: React.ReactNode;
   size?: 'sm' | 'md' | 'lg' | 'xl';
   children: React.ReactNode;
 }
@@ -17,7 +19,16 @@ const SIZE_CLASS: Record<NonNullable<ModalProps['size']>, string> = {
   xl: 'max-w-4xl'
 };
 
-export function Modal({ isOpen, onClose, title, subtitle, size = 'md', children }: ModalProps) {
+export function Modal({
+  isOpen,
+  onClose,
+  title,
+  subtitle,
+  titleBadge,
+  headerMedia,
+  size = 'md',
+  children
+}: ModalProps) {
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -34,12 +45,18 @@ export function Modal({ isOpen, onClose, title, subtitle, size = 'md', children 
       <div
         className={`relative w-full ${SIZE_CLASS[size]} rounded-2xl bg-white shadow-2xl border border-slate-200/90 max-h-[92dvh] flex flex-col overflow-hidden`}
       >
-        <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50/60 shrink-0">
-          <div className="min-w-0">
-            <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">{title}</h3>
-            {subtitle && (
-              <p className="text-xs text-slate-500 mt-0.5 truncate">{subtitle}</p>
-            )}
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50/60 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            {headerMedia && <div className="shrink-0">{headerMedia}</div>}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">{title}</h3>
+                {titleBadge}
+              </div>
+              {subtitle && (
+                <p className="text-xs text-slate-500 mt-0.5 truncate">{subtitle}</p>
+              )}
+            </div>
           </div>
           <button
             type="button"

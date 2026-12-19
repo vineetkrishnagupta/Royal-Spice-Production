@@ -23,14 +23,14 @@ export function TablesPage() {
   const { showToast } = useToast();
   const canManage = hasPermission('tables:manage');
 
-  const [tables, setTables] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [tables, setTables] = useState<any[]>(() => api.peek<any[]>('/tables') || []);
+  const [loading, setLoading] = useState(() => !api.peek<any[]>('/tables'));
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState({ floorSection: 'Main Hall', tableNumber: '', capacity: '4' });
 
   const loadTables = async () => {
-    setLoading(true);
+    if (!api.peek('/tables')) setLoading(true);
     try {
       const data = await api.get<any[]>('/tables');
       setTables(data);
