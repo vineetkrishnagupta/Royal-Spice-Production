@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { API_BASE, api, setAccessToken } from '../services/api';
+import { API_BASE, api, clearApiCache, setAccessToken } from '../services/api';
 import type { PublicConfig, SessionData } from '../types/api';
 
 interface AuthContextValue {
@@ -21,6 +21,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (newSession.scope !== 'super_admin') {
       throw new Error('Only Platform Super Admin accounts may sign in to this console.');
     }
+    clearApiCache();
     setAccessToken(accessToken);
     setSession(newSession);
   }, []);
@@ -31,6 +32,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     } finally {
+      clearApiCache();
       setAccessToken(null);
       setSession(null);
     }

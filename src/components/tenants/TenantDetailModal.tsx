@@ -70,9 +70,16 @@ export function TenantDetailModal({
 
   const loadDetail = useCallback(async () => {
     if (!tenantId) return;
-    setLoading(true);
+    const key = `/super-admin/tenants/${tenantId}`;
+    const cached = api.peek<any>(key);
+    if (cached) {
+      setDetail(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const res = await api.get<any>(`/super-admin/tenants/${tenantId}`);
+      const res = await api.get<any>(key);
       setDetail(res);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to load restaurant details', 'error');

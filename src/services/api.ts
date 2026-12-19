@@ -18,7 +18,69 @@ export const API_BASE = `${API_ORIGIN}/api/v1`;
 let inMemoryAccessToken: string | null = null;
 let refreshPromise: Promise<string | null> | null = null;
 
+export interface GetRequestOptions {
+  forceRefresh?: boolean;
+  staleTimeMs?: number;
+}
+
+export interface PeekOptions {
+  allowStale?: boolean;
+  maxAgeMs?: number;
+}
+
+interface CacheEntry {
+  data: unknown;
+  updatedAt: number;
+  invalidated: boolean;
+}
+
+const DEFAULT_MAX_PEEK_AGE_MS = 10 * 60_000;
+const responseCache = new Map<string, CacheEntry>();
+const inFlightGets = new Map<string, { promise: Promise<unknown>; epoch: number }>();
+let cacheEpoch = 0;
+
+function resolveDefaultStaleTimeMs(path: string): number {
+  if (path.startsWith('/public/config')) return 5 * 60_000;
+  if (path.startsWith('/super-admin/plans') || path.startsWith('/super-admin/settings')) return 2 * 60_000;
+  if (path.startsWith('/super-admin/dashboard') || path.startsWith('/super-admin/audit-logs')) return 30_000;
+  if (path.startsWith('/super-admin/tenants')) return 25_000;
+  return 20_000;
+}
+
+export function invalidateApiCache(prefixes: string | string[]) {
+  const list = Array.isArray(prefixes) ? prefixes : [prefixes];
+  cacheEpoch += 1;
+  for (const [key, entry] of responseCache.entries()) {
+    if (list.some((p) => key.startsWith(p))) {
+      entry.invalidated = true;
+    }
+  }
+}
+
+export function clearApiCache() {
+  cacheEpoch += 1;
+  responseCache.clear();
+  inFlightGets.clear();
+}
+
+function invalidateForMutationPath(path: string) {
+  cacheEpoch += 1;
+  const targets = path.startsWith('/super-admin/plans')
+    ? ['/super-admin/plans', '/super-admin/tenants', '/super-admin/dashboard']
+    : path.startsWith('/super-admin/settings')
+    ? ['/super-admin/settings', '/super-admin/audit-logs', '/public/config']
+    : ['/super-admin'];
+  for (const [key, entry] of responseCache.entries()) {
+    if (targets.some((p) => key.startsWith(p))) {
+      entry.invalidated = true;
+    }
+  }
+}
+
 export function setAccessToken(token: string | null) {
+  if (token === null) {
+    clearApiCache();
+  }
   inMemoryAccessToken = token;
 }
 
@@ -103,12 +165,77 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return parseResponse<T>(res);
 }
 
+async function performGet<T>(path: string, options?: GetRequestOptions): Promise<T> {
+  const staleTimeMs = options?.staleTimeMs ?? resolveDefaultStaleTimeMs(path);
+  const existing = responseCache.get(path);
+
+  if (
+    !options?.forceRefresh &&
+    existing &&
+    !existing.invalidated &&
+    Date.now() - existing.updatedAt <= staleTimeMs
+  ) {
+    return existing.data as T;
+  }
+
+  if (!options?.forceRefresh) {
+    const pending = inFlightGets.get(path);
+    if (pending) {
+      return pending.promise as Promise<T>;
+    }
+  }
+
+  const startEpoch = cacheEpoch;
+  const p = request<T>(path, { method: 'GET' })
+    .then((data) => {
+      if (startEpoch === cacheEpoch || options?.forceRefresh) {
+        responseCache.set(path, {
+          data,
+          updatedAt: Date.now(),
+          invalidated: false
+        });
+      }
+      return data;
+    })
+    .finally(() => {
+      const current = inFlightGets.get(path);
+      if (current && current.promise === p) {
+        inFlightGets.delete(path);
+      }
+    });
+
+  inFlightGets.set(path, { promise: p, epoch: startEpoch });
+  return p;
+}
+
 export const api = {
-  get: <T>(path: string) => request<T>(path, { method: 'GET' }),
-  post: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: 'POST', body: body !== undefined ? JSON.stringify(body) : undefined }),
-  patch: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: 'PATCH', body: body !== undefined ? JSON.stringify(body) : undefined }),
-  delete: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: 'DELETE', body: body !== undefined ? JSON.stringify(body) : undefined })
+  peek: <T>(path: string, options?: PeekOptions): T | null => {
+    const entry = responseCache.get(path);
+    if (!entry) return null;
+    const maxAge = options?.maxAgeMs ?? DEFAULT_MAX_PEEK_AGE_MS;
+    if (Date.now() - entry.updatedAt > maxAge) return null;
+    if (options?.allowStale === false && entry.invalidated) return null;
+    return entry.data as T;
+  },
+  prefetch: (path: string, options?: GetRequestOptions) => {
+    void performGet(path, options).catch(() => undefined);
+  },
+  invalidate: invalidateApiCache,
+  clearCache: clearApiCache,
+  get: <T>(path: string, options?: GetRequestOptions) => performGet<T>(path, options),
+  post: async <T>(path: string, body?: unknown) => {
+    const res = await request<T>(path, { method: 'POST', body: body !== undefined ? JSON.stringify(body) : undefined });
+    invalidateForMutationPath(path);
+    return res;
+  },
+  patch: async <T>(path: string, body?: unknown) => {
+    const res = await request<T>(path, { method: 'PATCH', body: body !== undefined ? JSON.stringify(body) : undefined });
+    invalidateForMutationPath(path);
+    return res;
+  },
+  delete: async <T>(path: string, body?: unknown) => {
+    const res = await request<T>(path, { method: 'DELETE', body: body !== undefined ? JSON.stringify(body) : undefined });
+    invalidateForMutationPath(path);
+    return res;
+  }
 };

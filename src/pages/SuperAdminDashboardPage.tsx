@@ -8,8 +8,8 @@ import { formatInr } from '../utils/format';
 
 export function SuperAdminDashboardPage() {
   const { showToast } = useToast();
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<any>(() => api.peek<any>('/super-admin/dashboard'));
+  const [loading, setLoading] = useState(() => !api.peek<any>('/super-admin/dashboard'));
 
   useEffect(() => {
     api

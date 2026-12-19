@@ -19,9 +19,13 @@ const BUSINESS_TYPES = [
 
 export function TenantsPage() {
   const { showToast } = useToast();
-  const [tenants, setTenants] = useState<any[]>([]);
-  const [plans, setPlans] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [tenants, setTenants] = useState<any[]>(
+    () => api.peek<{ items: any[] }>('/super-admin/tenants?limit=50')?.items || []
+  );
+  const [plans, setPlans] = useState<any[]>(() => api.peek<any[]>('/super-admin/plans') || []);
+  const [loading, setLoading] = useState(
+    () => !(api.peek('/super-admin/tenants?limit=50') && api.peek('/super-admin/plans'))
+  );
   const [statusFilter, setStatusFilter] = useState('');
 
   // Detail modal state
@@ -94,12 +98,21 @@ export function TenantsPage() {
   const [archiveReason, setArchiveReason] = useState('');
 
   const loadData = async () => {
-    setLoading(true);
+    const qs = new URLSearchParams({ limit: '50' });
+    if (statusFilter) qs.set('status', statusFilter);
+    const tKey = `/super-admin/tenants?${qs.toString()}`;
+    const cachedT = api.peek<{ items: any[] }>(tKey);
+    const cachedP = api.peek<any[]>('/super-admin/plans');
+    if (cachedT && cachedP) {
+      setTenants(cachedT.items || []);
+      setPlans(cachedP);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const qs = new URLSearchParams({ limit: '50' });
-      if (statusFilter) qs.set('status', statusFilter);
       const [tRes, pRes] = await Promise.all([
-        api.get<{ items: any[] }>(`/super-admin/tenants?${qs.toString()}`),
+        api.get<{ items: any[] }>(tKey),
         api.get<any[]>('/super-admin/plans')
       ]);
       setTenants(tRes.items || []);

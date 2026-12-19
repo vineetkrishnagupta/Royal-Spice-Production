@@ -12,6 +12,22 @@ import {
   X
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { api } from '../../services/api';
+
+function prefetchSuperAdminRoute(target: string) {
+  const path = target.split('?')[0];
+  if (path === '/') {
+    api.prefetch('/super-admin/dashboard');
+  } else if (path === '/tenants') {
+    api.prefetch('/super-admin/tenants?limit=50');
+    api.prefetch('/super-admin/plans');
+  } else if (path === '/plans') {
+    api.prefetch('/super-admin/plans');
+  } else if (path === '/settings') {
+    api.prefetch('/super-admin/settings');
+    api.prefetch('/super-admin/audit-logs?limit=40');
+  }
+}
 
 function getInitials(name?: string | null, fallback?: string | null) {
   const src = (name || fallback || 'SA').trim();
@@ -96,6 +112,8 @@ export function SuperAdminLayout({ title, children }: { title: string; children:
               to={item.to}
               end={item.to === '/'}
               onClick={() => setSidebarOpen(false)}
+              onMouseEnter={() => prefetchSuperAdminRoute(item.to)}
+              onFocus={() => prefetchSuperAdminRoute(item.to)}
               className={({ isActive }) =>
                 `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                   isActive ? 'bg-orange-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
