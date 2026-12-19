@@ -32,6 +32,8 @@ tablesRouter.get('/', requirePermission('tables:view', 'pos:view'), async (req, 
                 o.status AS active_order_status,
                 o.grand_total AS active_order_total,
                 o.due_amount AS active_order_due,
+                o.is_payment_held AS active_order_payment_held,
+                o.payment_hold_note AS active_order_hold_note,
                 o.created_at AS active_order_created_at
          FROM dining_tables dt
          JOIN branches b ON b.id = dt.branch_id

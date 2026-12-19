@@ -20,6 +20,7 @@ billingRouter.use(authenticate, requireTenantUser);
 async function fetchHydratedInvoice(client: PoolClient, tenantId: string, invoiceId: string) {
   const invRes = await client.query(
     `SELECT i.*, o.order_number, o.service_charge_amount,
+            o.is_payment_held, o.payment_hold_note, o.payment_held_at, o.table_id,
             (SELECT COALESCE(SUM(r.amount), 0) FROM refunds r WHERE r.invoice_id = i.id) AS refunded_total
      FROM invoices i
      JOIN orders o ON o.id = i.order_id
@@ -87,7 +88,7 @@ billingRouter.post(
       const invoice = await withReqTenant(req, async (client) => {
         if (idempKey) {
           const existingByKey = await client.query<{ id: string }>(
-            `SELECT id FROM invoices WHERE tenant_id = $1 AND idempotency_key = $2`,
+            `SELECT id FROM invoices WHERE tenant_id = $1 AND idempotency_key = $2 AND status <> 'void'`,
             [req.auth!.tenantId, idempKey]
           );
           if (existingByKey.rows[0]) {
@@ -312,9 +313,102 @@ billingRouter.post(
   }
 );
 
+billingRouter.post(
+  '/invoices/:id/hold',
+  requireActiveSubscription,
+  requirePermission('billing:record_payment', 'pos:update_order'),
+  validateBody(
+    z.object({
+      releaseTable: z.boolean().optional().default(false),
+      note: z.string().trim().max(250).optional().nullable()
+    })
+  ),
+  async (req, res, next) => {
+    try {
+      const { releaseTable, note } = req.body;
+      const invoice = await withReqTenant(req, async (client) => {
+        const invRes = await client.query<{
+          id: string;
+          order_id: string;
+          invoice_number: string;
+          status: string;
+          due_amount: string;
+        }>(
+          `SELECT id, order_id, invoice_number, status, due_amount
+           FROM invoices WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [req.params.id, req.auth!.tenantId]
+        );
+        const inv = invRes.rows[0];
+        if (!inv) throw new NotFoundError('Invoice not found');
+        if (!['issued', 'partially_paid'].includes(inv.status) || Number(inv.due_amount) <= 0) {
+          throw new ConflictError(`Cannot hold payment on a ${inv.status} invoice`);
+        }
+
+        await client.query(
+          `UPDATE orders
+           SET is_payment_held = TRUE,
+               payment_hold_note = COALESCE($1, payment_hold_note),
+               payment_held_at = NOW(),
+               payment_held_by_user_id = $2
+           WHERE id = $3 AND tenant_id = $4`,
+          [note?.trim() || null, req.auth!.userId, inv.order_id, req.auth!.tenantId]
+        );
+
+        let releasedTableNumber: string | null = null;
+        if (releaseTable) {
+          const tblRes = await client.query<{ id: string; table_number: string }>(
+            `UPDATE dining_tables
+             SET status = 'available', active_order_id = NULL
+             WHERE active_order_id = $1 AND tenant_id = $2
+             RETURNING id, table_number`,
+            [inv.order_id, req.auth!.tenantId]
+          );
+          if (tblRes.rows[0]) {
+            releasedTableNumber = tblRes.rows[0].table_number;
+            await writeAuditLog(client, {
+              tenantId: req.auth!.tenantId!,
+              actorUserId: req.auth!.userId,
+              actorUsername: req.auth!.username,
+              actorScope: 'tenant_user',
+              action: 'TABLE_RELEASED_ON_HOLD',
+              entityType: 'dining_table',
+              entityId: tblRes.rows[0].id,
+              summary: `Released Table ${releasedTableNumber} while placing ${inv.invoice_number} on payment hold`,
+              ipAddress: req.ip
+            });
+          }
+        }
+
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'PAYMENT_HELD',
+          entityType: 'invoice',
+          entityId: inv.id,
+          summary: `Placed invoice ${inv.invoice_number} (Due ₹${inv.due_amount}) on payment hold${
+            releasedTableNumber ? ` & released Table ${releasedTableNumber}` : ''
+          }${note ? ` — ${note}` : ''}`,
+          ipAddress: req.ip
+        });
+
+        return fetchHydratedInvoice(client, req.auth!.tenantId!, inv.id);
+      });
+
+      res.json({ success: true, data: invoice });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 const RecordPaymentSchema = z.object({
   invoiceId: z.string().uuid(),
   idempotencyKey: z.string().trim().min(4).max(120).optional(),
+  holdRemaining: z.boolean().optional().default(false),
+  holdNote: z.string().trim().max(250).optional().nullable(),
+  releaseTable: z.boolean().optional().default(false),
   payments: z
     .array(
       z.object({
@@ -432,14 +526,31 @@ billingRouter.post(
           [nextPaid.toFixed(2), effectiveDue, nextStatus, inv.id, req.auth!.tenantId]
         );
 
+        const holdRequested = !isFullyPaid && Boolean(req.body.holdRemaining);
+        const holdNoteVal = req.body.holdNote?.trim() || null;
+
         await client.query(
           `UPDATE orders
            SET paid_amount = $1,
                due_amount = $2,
                status = $3,
-               closed_at = CASE WHEN $4 THEN NOW() ELSE closed_at END
+               closed_at = CASE WHEN $4 THEN NOW() ELSE closed_at END,
+               is_payment_held = CASE WHEN $4 THEN FALSE WHEN $7 THEN TRUE ELSE is_payment_held END,
+               payment_hold_note = CASE WHEN $4 THEN NULL WHEN $7 THEN COALESCE($8, payment_hold_note) ELSE payment_hold_note END,
+               payment_held_at = CASE WHEN $4 THEN NULL WHEN $7 THEN NOW() ELSE payment_held_at END,
+               payment_held_by_user_id = CASE WHEN $4 THEN NULL WHEN $7 THEN $9 ELSE payment_held_by_user_id END
            WHERE id = $5 AND tenant_id = $6`,
-          [nextPaid.toFixed(2), effectiveDue, nextStatus, isFullyPaid, inv.order_id, req.auth!.tenantId]
+          [
+            nextPaid.toFixed(2),
+            effectiveDue,
+            nextStatus,
+            isFullyPaid,
+            inv.order_id,
+            req.auth!.tenantId,
+            holdRequested,
+            holdNoteVal,
+            req.auth!.userId
+          ]
         );
 
         if (isFullyPaid) {
@@ -453,6 +564,27 @@ billingRouter.post(
              WHERE active_order_id = $1 AND tenant_id = $2`,
             [inv.order_id, req.auth!.tenantId]
           );
+        } else if (holdRequested && req.body.releaseTable) {
+          const releasedTbl = await client.query<{ id: string; table_number: string }>(
+            `UPDATE dining_tables
+             SET status = 'available', active_order_id = NULL
+             WHERE active_order_id = $1 AND tenant_id = $2
+             RETURNING id, table_number`,
+            [inv.order_id, req.auth!.tenantId]
+          );
+          if (releasedTbl.rows[0]) {
+            await writeAuditLog(client, {
+              tenantId: req.auth!.tenantId!,
+              actorUserId: req.auth!.userId,
+              actorUsername: req.auth!.username,
+              actorScope: 'tenant_user',
+              action: 'TABLE_RELEASED_ON_HOLD',
+              entityType: 'dining_table',
+              entityId: releasedTbl.rows[0].id,
+              summary: `Released Table ${releasedTbl.rows[0].table_number} while holding remaining ₹${effectiveDue} on ${inv.invoice_number}`,
+              ipAddress: req.ip
+            });
+          }
         }
 
         await writeAuditLog(client, {
@@ -472,6 +604,96 @@ billingRouter.post(
       });
 
       res.status(201).json({ success: true, data: invoice });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+billingRouter.post(
+  '/invoices/:id/hold',
+  requireActiveSubscription,
+  requirePermission('billing:record_payment', 'pos:update_order'),
+  validateBody(
+    z.object({
+      releaseTable: z.boolean().optional().default(false),
+      note: z.string().trim().max(250).optional().nullable()
+    })
+  ),
+  async (req, res, next) => {
+    try {
+      const { releaseTable, note } = req.body;
+      const invoice = await withReqTenant(req, async (client) => {
+        const invRes = await client.query<{
+          id: string;
+          order_id: string;
+          invoice_number: string;
+          status: string;
+          due_amount: string;
+        }>(
+          `SELECT id, order_id, invoice_number, status, due_amount
+           FROM invoices WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [req.params.id, req.auth!.tenantId]
+        );
+        const inv = invRes.rows[0];
+        if (!inv) throw new NotFoundError('Invoice not found');
+        if (!['issued', 'partially_paid'].includes(inv.status) || Number(inv.due_amount) <= 0) {
+          throw new ConflictError(`Cannot hold payment on a ${inv.status} invoice`);
+        }
+
+        await client.query(
+          `UPDATE orders
+           SET is_payment_held = TRUE,
+               payment_hold_note = COALESCE($1, payment_hold_note),
+               payment_held_at = NOW(),
+               payment_held_by_user_id = $2
+           WHERE id = $3 AND tenant_id = $4`,
+          [note?.trim() || null, req.auth!.userId, inv.order_id, req.auth!.tenantId]
+        );
+
+        let releasedTableNumber: string | null = null;
+        if (releaseTable) {
+          const tblRes = await client.query<{ id: string; table_number: string }>(
+            `UPDATE dining_tables
+             SET status = 'available', active_order_id = NULL
+             WHERE active_order_id = $1 AND tenant_id = $2
+             RETURNING id, table_number`,
+            [inv.order_id, req.auth!.tenantId]
+          );
+          if (tblRes.rows[0]) {
+            releasedTableNumber = tblRes.rows[0].table_number;
+            await writeAuditLog(client, {
+              tenantId: req.auth!.tenantId!,
+              actorUserId: req.auth!.userId,
+              actorUsername: req.auth!.username,
+              actorScope: 'tenant_user',
+              action: 'TABLE_RELEASED_ON_HOLD',
+              entityType: 'dining_table',
+              entityId: tblRes.rows[0].id,
+              summary: `Released Table ${releasedTableNumber} while placing ${inv.invoice_number} on payment hold`,
+              ipAddress: req.ip
+            });
+          }
+        }
+
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'PAYMENT_HELD',
+          entityType: 'invoice',
+          entityId: inv.id,
+          summary: `Placed invoice ${inv.invoice_number} (Due ₹${inv.due_amount}) on payment hold${
+            releasedTableNumber ? ` & released Table ${releasedTableNumber}` : ''
+          }${note ? ` — ${note}` : ''}`,
+          ipAddress: req.ip
+        });
+
+        return fetchHydratedInvoice(client, req.auth!.tenantId!, inv.id);
+      });
+
+      res.json({ success: true, data: invoice });
     } catch (err) {
       next(err);
     }
