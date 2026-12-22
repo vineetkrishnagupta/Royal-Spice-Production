@@ -23,6 +23,7 @@ import {
 import { AppLayout } from '../../components/ui/AppLayout';
 import { DataTable } from '../../components/ui/DataTable';
 import { DateRangePicker } from '../../components/ui/DateRangePicker';
+import { ReportsSkeleton } from '../../components/ui/StateViews';
 import { Tabs } from '../../components/ui/Tabs';
 import {
   DonutBreakdownChart,
@@ -661,6 +662,11 @@ export function ReportsPage() {
           )}
         </div>
 
+        {/* ==================== ALL REPORT VIEWS OR MATCHING SKELETON ==================== */}
+        {loading && !payload ? (
+          <ReportsSkeleton />
+        ) : (
+          <>
         {/* ==================== 1. SALES SUMMARY ==================== */}
         {tab === 'sales' && (
           <div className="space-y-4">
@@ -1715,6 +1721,8 @@ export function ReportsPage() {
               ]}
             />
           </div>
+        )}
+          </>
         )}
       </div>
     </AppLayout>

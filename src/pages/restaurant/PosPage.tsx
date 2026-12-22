@@ -112,6 +112,7 @@ export function PosPage() {
   const { session, publicConfig, hasPermission } = useAuth();
   const { showToast } = useToast();
   const posSettings = session?.tenant?.posSettings;
+  const billingSettings = session?.tenant?.billingSettings;
   const platformCaps = usePlatformCapabilities();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const floorSplitRef = useRef<HTMLDivElement>(null);
@@ -204,6 +205,15 @@ export function PosPage() {
 
   // Discount Modal
   const [discountModalOpen, setDiscountModalOpen] = useState(false);
+
+  // Order Charges Override Modal (Service, Packaging & Delivery)
+  const [chargesModalOpen, setChargesModalOpen] = useState(false);
+  const [chargesSaving, setChargesSaving] = useState(false);
+  const [chargeForm, setChargeForm] = useState<{
+    serviceMode: 'default' | 'enabled' | 'waived';
+    packagingOverride: string;
+    deliveryOverride: string;
+  }>({ serviceMode: 'default', packagingOverride: '', deliveryOverride: '' });
 
   // Transfer / Merge Table Modal
   const [transferModalOpen, setTransferModalOpen] = useState(false);
@@ -379,28 +389,111 @@ export function PosPage() {
       }
     }
 
+    const effectiveOrderType = (base.order_type || orderType) as 'dine_in' | 'takeaway' | 'delivery';
+    const gstPricingMode = billingSettings?.gstPricingMode || 'product_wise';
+
     let subtotal = 0;
     let taxTotal = 0;
+    let itemLevelDisc = 0;
     for (const it of items) {
       if (it.prep_status === 'cancelled') continue;
       const lineGross =
         (Number(it.unit_price || 0) + Number(it.modifiers_unit_total || 0)) *
         Number(it.quantity || 0);
       const rate = Number(it.tax_rate_percent || 0);
-      if (it.tax_inclusive && rate > 0) {
-        const baseAmt = lineGross / (1 + rate / 100);
-        subtotal += baseAmt;
-        taxTotal += lineGross - baseAmt;
+      const disc = Number(it.discount_amount || 0);
+      itemLevelDisc += disc;
+      const netAmt = Math.max(0, lineGross - disc);
+      const itemTaxIncl =
+        gstPricingMode === 'included'
+          ? true
+          : gstPricingMode === 'excluded'
+          ? false
+          : Boolean(it.tax_inclusive);
+      if (itemTaxIncl && rate > 0) {
+        const baseAmt = netAmt / (1 + rate / 100);
+        subtotal += lineGross;
+        taxTotal += netAmt - baseAmt;
       } else {
         subtotal += lineGross;
-        taxTotal += lineGross * (rate / 100);
+        taxTotal += netAmt * (rate / 100);
       }
     }
 
-    const discountAmt = Number(base.discount_amount || 0);
-    const serviceChargeAmt = Number(base.service_charge_amount || 0);
+    const billDiscAmt = Number(base.bill_discount_total || 0);
+    const discountAmt = Number(base.discount_amount || itemLevelDisc + billDiscAmt || 0);
+    const postDiscBase = Math.max(0, subtotal - discountAmt);
     const taxable = Math.max(0, subtotal - discountAmt);
-    const estGrand = Math.max(0, taxable + taxTotal + serviceChargeAmt);
+
+    // Live Service Charge preview
+    let serviceChargeAmt = 0;
+    if (subtotal > 0) {
+      if (base._optimistic || pendingOps.length > 0) {
+        const svcPct = Number(billingSettings?.serviceChargePercent || 0);
+        const svcAllowed =
+          base.service_charge_override === true
+            ? true
+            : base.service_charge_override === false
+            ? false
+            : Boolean(billingSettings?.serviceChargeEnabled) &&
+              (!billingSettings?.serviceChargeDineInOnly || effectiveOrderType === 'dine_in');
+        if (svcAllowed && svcPct > 0 && postDiscBase > 0) {
+          serviceChargeAmt = Number(((postDiscBase * svcPct) / 100).toFixed(2));
+        }
+      } else {
+        serviceChargeAmt = Number(base.service_charge_amount || 0);
+      }
+    }
+
+    // Live Packaging Charge preview
+    let packagingChargeAmt = 0;
+    if (subtotal > 0) {
+      if (base._optimistic || pendingOps.length > 0) {
+        if (base.packaging_charge_override !== undefined && base.packaging_charge_override !== null) {
+          packagingChargeAmt = Math.max(0, Number(base.packaging_charge_override));
+        } else if (billingSettings?.packagingChargeEnabled) {
+          const pkgApplies =
+            billingSettings.packagingChargeApplyTo === 'all' ||
+            effectiveOrderType === 'takeaway' ||
+            effectiveOrderType === 'delivery';
+          const val = Number(billingSettings.packagingChargeValue || 0);
+          if (pkgApplies && val > 0) {
+            packagingChargeAmt =
+              billingSettings.packagingChargeType === 'percent'
+                ? Number(((postDiscBase * val) / 100).toFixed(2))
+                : val;
+          }
+        }
+      } else {
+        packagingChargeAmt = Number(base.packaging_charge_amount || 0);
+      }
+    }
+
+    // Live Delivery Charge preview
+    let deliveryChargeAmt = 0;
+    if (subtotal > 0) {
+      if (base._optimistic || pendingOps.length > 0) {
+        if (base.delivery_charge_override !== undefined && base.delivery_charge_override !== null) {
+          deliveryChargeAmt = Math.max(0, Number(base.delivery_charge_override));
+        } else if (billingSettings?.deliveryChargeEnabled && effectiveOrderType === 'delivery') {
+          const freeAbove = billingSettings.deliveryChargeFreeAbove;
+          const isFree = freeAbove !== null && freeAbove > 0 && postDiscBase >= freeAbove;
+          const val = Number(billingSettings.deliveryChargeValue || 0);
+          if (!isFree && val > 0) {
+            deliveryChargeAmt =
+              billingSettings.deliveryChargeType === 'percent'
+                ? Number(((postDiscBase * val) / 100).toFixed(2))
+                : val;
+          }
+        }
+      } else {
+        deliveryChargeAmt = Number(base.delivery_charge_amount || 0);
+      }
+    }
+
+    const estRawGrand = Math.max(0, taxable + taxTotal + serviceChargeAmt + packagingChargeAmt + deliveryChargeAmt);
+    const estGrand =
+      billingSettings?.enableRoundOff !== false ? Math.round(estRawGrand) : Number(estRawGrand.toFixed(2));
 
     return {
       ...base,
@@ -410,7 +503,10 @@ export function PosPage() {
       cgst_amount: (taxTotal / 2).toFixed(2),
       sgst_amount: (taxTotal / 2).toFixed(2),
       igst_amount: taxTotal.toFixed(2),
-      grand_total: Math.round(estGrand).toFixed(2),
+      service_charge_amount: serviceChargeAmt.toFixed(2),
+      packaging_charge_amount: packagingChargeAmt.toFixed(2),
+      delivery_charge_amount: deliveryChargeAmt.toFixed(2),
+      grand_total: estGrand.toFixed(2),
       _optimistic: true
     };
   }, [
@@ -423,6 +519,7 @@ export function PosPage() {
     selectedCustomerId,
     customerName,
     customerPhone,
+    billingSettings,
     orderNotes
   ]);
 
@@ -623,7 +720,10 @@ export function PosPage() {
     const opId = `op-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const tempId = `temp-${opId}`;
     const unitGross = previewMeta.unitPrice + previewMeta.modifiersUnitTotal;
-    const estLineTotal = previewMeta.taxInclusive
+    const gstMode = billingSettings?.gstPricingMode || 'product_wise';
+    const effectiveInclusive =
+      gstMode === 'included' ? true : gstMode === 'excluded' ? false : previewMeta.taxInclusive;
+    const estLineTotal = effectiveInclusive
       ? unitGross * itemPayload.quantity
       : unitGross * itemPayload.quantity * (1 + previewMeta.taxRatePercent / 100);
 
@@ -638,7 +738,7 @@ export function PosPage() {
       unit_price: previewMeta.unitPrice.toFixed(2),
       modifiers_unit_total: previewMeta.modifiersUnitTotal.toFixed(2),
       tax_rate_percent: String(previewMeta.taxRatePercent),
-      tax_inclusive: previewMeta.taxInclusive,
+      tax_inclusive: effectiveInclusive,
       quantity: itemPayload.quantity,
       kot_sent_qty: 0,
       prep_status: 'pending',
@@ -1612,20 +1712,52 @@ export function PosPage() {
             {/* Totals & Actions */}
             {selectedOrder ? (
               <div className="px-3 py-2.5 border-t border-slate-200 bg-slate-50/70 space-y-1.5 shrink-0">
-                <div className="flex items-center justify-between text-[11px]">
-                  {hasPermission('pos:apply_discount') && (
-                    <button
-                      type="button"
-                      disabled={busy || isOrderSyncing || !canEditTicketItems}
-                      onClick={() => setDiscountModalOpen(true)}
-                      className="inline-flex items-center gap-1 font-semibold text-orange-700 hover:underline disabled:opacity-40"
-                    >
-                      <Tag className="w-3 h-3" />
-                      {Number(selectedOrder.discount_amount) > 0
-                        ? `Edit Discount (-${formatInr(selectedOrder.discount_amount)})`
-                        : 'Apply Discount'}
-                    </button>
-                  )}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {hasPermission('pos:apply_discount') && (
+                      <button
+                        type="button"
+                        disabled={busy || isOrderSyncing || !canEditTicketItems}
+                        onClick={() => setDiscountModalOpen(true)}
+                        className="inline-flex items-center gap-1 font-semibold text-orange-700 hover:underline disabled:opacity-40"
+                      >
+                        <Tag className="w-3 h-3" />
+                        {Number(selectedOrder.discount_amount) > 0
+                          ? `Edit Disc (-${formatInr(selectedOrder.discount_amount)})`
+                          : 'Discount'}
+                      </button>
+                    )}
+                    {committedOrder && hasPermission('pos:update_order') && (
+                      <button
+                        type="button"
+                        disabled={busy || isOrderSyncing || !canEditTicketItems}
+                        onClick={() => {
+                          setChargeForm({
+                            serviceMode:
+                              committedOrder.service_charge_override === true
+                                ? 'enabled'
+                                : committedOrder.service_charge_override === false
+                                ? 'waived'
+                                : 'default',
+                            packagingOverride:
+                              committedOrder.packaging_charge_override !== null &&
+                              committedOrder.packaging_charge_override !== undefined
+                                ? String(committedOrder.packaging_charge_override)
+                                : '',
+                            deliveryOverride:
+                              committedOrder.delivery_charge_override !== null &&
+                              committedOrder.delivery_charge_override !== undefined
+                                ? String(committedOrder.delivery_charge_override)
+                                : ''
+                          });
+                          setChargesModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:underline disabled:opacity-40"
+                      >
+                        Charges (Pkg/Del/Svc)
+                      </button>
+                    )}
+                  </div>
                   <button
                     type="button"
                     disabled={busy || isOrderSyncing || !canEditTicketItems}
@@ -1664,8 +1796,20 @@ export function PosPage() {
                   )}
                   {Number(selectedOrder.service_charge_amount) > 0 && (
                     <div className="flex justify-between">
-                      <span>Service Charge</span>
+                      <span>{billingSettings?.serviceChargeLabel || 'Service Charge'}</span>
                       <span>{formatInr(selectedOrder.service_charge_amount)}</span>
+                    </div>
+                  )}
+                  {Number(selectedOrder.packaging_charge_amount) > 0 && (
+                    <div className="flex justify-between">
+                      <span>{billingSettings?.packagingChargeLabel || 'Packaging Charge'}</span>
+                      <span>{formatInr(selectedOrder.packaging_charge_amount)}</span>
+                    </div>
+                  )}
+                  {Number(selectedOrder.delivery_charge_amount) > 0 && (
+                    <div className="flex justify-between">
+                      <span>{billingSettings?.deliveryChargeLabel || 'Delivery Charge'}</span>
+                      <span>{formatInr(selectedOrder.delivery_charge_amount)}</span>
                     </div>
                   )}
                   <div className="flex justify-between text-sm sm:text-base font-extrabold text-slate-900 pt-1.5 border-t border-slate-200">
@@ -2866,6 +3010,124 @@ export function PosPage() {
         data={printState.data}
         defaultPaperWidth={publicConfig?.printing.defaultPaperWidth}
       />
+
+      {/* Order Charges Override Modal */}
+      <Modal
+        isOpen={chargesModalOpen}
+        onClose={() => setChargesModalOpen(false)}
+        title="Order Charges (Service / Packaging / Delivery)"
+        subtitle={committedOrder ? `Order ${committedOrder.order_number}` : undefined}
+        size="sm"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!committedOrder || chargesSaving) return;
+            setChargesSaving(true);
+            try {
+              const res = await api.patch<any>(`/orders/${committedOrder.id}/charges`, {
+                serviceChargeOverride:
+                  chargeForm.serviceMode === 'enabled'
+                    ? true
+                    : chargeForm.serviceMode === 'waived'
+                    ? false
+                    : null,
+                packagingChargeOverride:
+                  chargeForm.packagingOverride.trim() === ''
+                    ? null
+                    : Number(chargeForm.packagingOverride),
+                deliveryChargeOverride:
+                  chargeForm.deliveryOverride.trim() === ''
+                    ? null
+                    : Number(chargeForm.deliveryOverride)
+              });
+              setSelectedOrder(res);
+              setChargesModalOpen(false);
+              showToast('Order charges updated', 'success');
+              void loadWorkspace(committedOrder.id, true);
+            } catch (err) {
+              showToast(err instanceof ApiError ? err.message : 'Failed to update charges', 'error');
+            } finally {
+              setChargesSaving(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              {billingSettings?.serviceChargeLabel || 'Service Charge'} ({billingSettings?.serviceChargePercent ?? 0}%)
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {([
+                { id: 'default', label: 'Store Default' },
+                { id: 'enabled', label: 'Force Apply' },
+                { id: 'waived', label: 'Waive (₹0)' }
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setChargeForm({ ...chargeForm, serviceMode: opt.id })}
+                  className={`py-2 px-2 rounded-xl border text-xs font-semibold transition ${
+                    chargeForm.serviceMode === opt.id
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                {billingSettings?.packagingChargeLabel || 'Packaging Charge'} Override (₹)
+              </label>
+              <input
+                type="number"
+                step="1"
+                min="0"
+                placeholder="Blank = store rule, 0 = free"
+                value={chargeForm.packagingOverride}
+                onChange={(e) => setChargeForm({ ...chargeForm, packagingOverride: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                {billingSettings?.deliveryChargeLabel || 'Delivery Charge'} Override (₹)
+              </label>
+              <input
+                type="number"
+                step="1"
+                min="0"
+                placeholder="Blank = store rule, 0 = free"
+                value={chargeForm.deliveryOverride}
+                onChange={(e) => setChargeForm({ ...chargeForm, deliveryOverride: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setChargesModalOpen(false)}
+              className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={chargesSaving}
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-orange-600 text-white text-xs font-bold hover:bg-orange-700 disabled:opacity-50"
+            >
+              {chargesSaving ? 'Applying...' : 'Apply Charges'}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       <ConfirmDialog
         isOpen={Boolean(removeItemTarget)}

@@ -331,8 +331,11 @@ export function DashboardPage() {
                 <div className="text-xl font-extrabold text-slate-900 mt-1.5 tabular-nums">
                   {formatInr(summary.totalTax)}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
-                  Svc Charge: {formatInr(summary.serviceChargeTotal)}
+                <div className="text-[11px] text-slate-500 mt-1 tabular-nums truncate">
+                  Svc: {formatInr(summary.serviceChargeTotal)} · Pkg/Del:{' '}
+                  {formatInr(
+                    Number(summary.packagingChargeTotal || 0) + Number(summary.deliveryChargeTotal || 0)
+                  )}
                 </div>
               </div>
 

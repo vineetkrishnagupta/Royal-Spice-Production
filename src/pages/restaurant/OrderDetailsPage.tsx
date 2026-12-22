@@ -19,6 +19,7 @@ import {
   Wallet
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
+import { OrderDetailsSkeleton } from '../../components/ui/StateViews';
 import { Tabs } from '../../components/ui/Tabs';
 import { ORDER_STATUS_STYLE, RefundModal } from '../../components/orders/RefundModal';
 import { RecordPaymentModal } from '../../components/orders/RecordPaymentModal';
@@ -258,20 +259,7 @@ export function OrderDetailsPage() {
   return (
     <AppLayout title={order ? `Order ${order.order_number}` : 'Order Details'}>
       {loading ? (
-        <div aria-busy="true" className="space-y-4 animate-pulse">
-          <div className="h-24 rounded-2xl bg-white border border-slate-200" />
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-8 space-y-4">
-              <div className="h-56 rounded-2xl bg-white border border-slate-200" />
-              <div className="h-36 rounded-2xl bg-white border border-slate-200" />
-              <div className="h-36 rounded-2xl bg-white border border-slate-200" />
-            </div>
-            <div className="lg:col-span-4 space-y-4">
-              <div className="h-64 rounded-2xl bg-white border border-slate-200" />
-              <div className="h-40 rounded-2xl bg-white border border-slate-200" />
-            </div>
-          </div>
-        </div>
+        <OrderDetailsSkeleton />
       ) : error || !order ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center space-y-3 shadow-sm">
           <AlertCircle className="w-9 h-9 text-red-500 mx-auto" />
@@ -598,6 +586,18 @@ export function OrderDetailsPage() {
                     <div className="flex justify-between">
                       <span>Service Charge</span>
                       <span>{formatInr(order.service_charge_amount)}</span>
+                    </div>
+                  )}
+                  {Number(order.packaging_charge_amount) > 0 && (
+                    <div className="flex justify-between">
+                      <span>Packaging Charge</span>
+                      <span>{formatInr(order.packaging_charge_amount)}</span>
+                    </div>
+                  )}
+                  {Number(order.delivery_charge_amount) > 0 && (
+                    <div className="flex justify-between">
+                      <span>Delivery Charge</span>
+                      <span>{formatInr(order.delivery_charge_amount)}</span>
                     </div>
                   )}
                   {Number(order.round_off) !== 0 && (

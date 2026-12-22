@@ -39,9 +39,10 @@ const FOOD_TYPE_STYLE: Record<string, string> = {
 export function MenuManagementPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { hasPermission } = useAuth();
+  const { session, hasPermission } = useAuth();
   const { showToast } = useToast();
   const canManage = hasPermission('menu:manage');
+  const storeGstMode = session?.tenant?.billingSettings?.gstPricingMode || 'product_wise';
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pendingImageItemIdRef = useRef<string | null>(null);
   const [cropTarget, setCropTarget] = useState<{ itemId: string; file: File } | null>(null);
@@ -60,6 +61,7 @@ export function MenuManagementPage() {
 
   const [catFilter, setCatFilter] = useState('');
   const [foodFilter, setFoodFilter] = useState('');
+  const [gstFilter, setGstFilter] = useState('');
 
   // Category Modal
   const [catModalOpen, setCatModalOpen] = useState(false);
@@ -142,6 +144,20 @@ export function MenuManagementPage() {
       showToast(`${item.name} marked ${!item.is_available ? 'Available' : 'Out of Stock'}`, 'info');
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to update stock', 'error');
+    }
+  };
+
+  const toggleTaxInclusive = async (item: any) => {
+    if (!canManage) return;
+    try {
+      const nextVal = !item.tax_inclusive;
+      await api.patch(`/menu/items/${item.id}`, { taxInclusive: nextVal });
+      setItems((prev) =>
+        prev.map((i) => (i.id === item.id ? { ...i, tax_inclusive: nextVal } : i))
+      );
+      showToast(`${item.name} set to GST ${nextVal ? 'Included' : 'Excluded'}`, 'info');
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Failed to update GST mode', 'error');
     }
   };
 
@@ -401,6 +417,8 @@ export function MenuManagementPage() {
   const filteredItems = items.filter((it) => {
     if (catFilter && it.category_id !== catFilter) return false;
     if (foodFilter && it.food_type !== foodFilter) return false;
+    if (gstFilter === 'inclusive' && !it.tax_inclusive) return false;
+    if (gstFilter === 'exclusive' && Boolean(it.tax_inclusive)) return false;
     return true;
   });
 
@@ -478,7 +496,13 @@ export function MenuManagementPage() {
         ) : tab === 'items' ? (
           <DataTable
             title="Menu Catalog"
-            subtitle="Search, sort, toggle stock, or edit variants & GST slabs"
+            subtitle={`Store GST Pricing Rule: ${
+              storeGstMode === 'included'
+                ? 'All Excluded overridden -> GST Included globally'
+                : storeGstMode === 'excluded'
+                ? 'All prices GST Excluded globally'
+                : 'Product Wise (uses each item Incl./Excl. setting)'
+            }`}
             rows={filteredItems}
             rowKey={(it) => it.id}
             searchable
@@ -507,6 +531,15 @@ export function MenuManagementPage() {
                   <option value="veg">Veg</option>
                   <option value="non_veg">Non-Veg</option>
                   <option value="egg">Egg</option>
+                </select>
+                <select
+                  value={gstFilter}
+                  onChange={(e) => setGstFilter(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm"
+                >
+                  <option value="">GST: All</option>
+                  <option value="inclusive">GST Included</option>
+                  <option value="exclusive">GST Excluded</option>
                 </select>
               </div>
             }
@@ -572,9 +605,21 @@ export function MenuManagementPage() {
                 header: 'GST',
                 sortValue: (it) => Number(it.tax_rate_percent),
                 render: (it) => (
-                  <div className="text-xs">
-                    <span className="font-semibold text-slate-800">{it.tax_rate_percent}%</span>{' '}
-                    <span className="text-slate-500">({it.tax_inclusive ? 'Incl.' : 'Excl.'})</span>
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <span className="font-semibold text-slate-800">{it.tax_rate_percent}%</span>
+                    <button
+                      type="button"
+                      disabled={!canManage}
+                      onClick={() => toggleTaxInclusive(it)}
+                      title={canManage ? 'Click to toggle GST Included / Excluded for this dish' : undefined}
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border transition ${
+                        it.tax_inclusive
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                          : 'bg-blue-50 border-blue-200 text-blue-800 hover:bg-blue-100'
+                      } disabled:cursor-default`}
+                    >
+                      {it.tax_inclusive ? 'Incl. GST' : 'Excl. GST'}
+                    </button>
                   </div>
                 )
               },
