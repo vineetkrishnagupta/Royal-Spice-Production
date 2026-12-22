@@ -25,6 +25,7 @@ import {
   SlidersHorizontal
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { SearchableSelect } from '../../components/ui/SearchableSelect';
@@ -35,6 +36,7 @@ import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
 import type { PosSettingsConfig } from '../../types/api';
+import { usePlatformCapabilities } from '../../utils/platform';
 import {
   getCitiesForState,
   INDIAN_STATE_NAMES,
@@ -84,6 +86,7 @@ const DEFAULT_POS_FORM: PosSettingsConfig = {
 export function SettingsPage() {
   const { hasPermission, logout, publicConfig, theme, setThemePreview, refreshMe } = useAuth();
   const { showToast } = useToast();
+  const platformCaps = usePlatformCapabilities();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const canViewSettings = hasPermission('settings:view', 'settings:manage');
@@ -103,6 +106,8 @@ export function SettingsPage() {
   const [loading, setLoading] = useState(canViewSettings && !initialProfile);
   const [saving, setSaving] = useState(false);
   const [logoCropFile, setLogoCropFile] = useState<File | null>(null);
+  const [deletePrinterTarget, setDeletePrinterTarget] = useState<any>(null);
+  const [deletingPrinter, setDeletingPrinter] = useState(false);
 
   const [themeForm, setThemeForm] = useState<UiThemeConfig>(() =>
     initialProfile?.settings
@@ -517,13 +522,18 @@ export function SettingsPage() {
     }
   };
 
-  const handleDeletePrinter = async (id: string) => {
+  const handleConfirmDeletePrinter = async () => {
+    if (!deletePrinterTarget || deletingPrinter) return;
+    setDeletingPrinter(true);
     try {
-      await api.delete(`/restaurant/printers/${id}`);
-      showToast('Printer removed', 'success');
+      await api.delete(`/restaurant/printers/${deletePrinterTarget.id}`);
+      showToast(`Printer "${deletePrinterTarget.name}" removed`, 'success');
+      setDeletePrinterTarget(null);
       loadAll();
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to remove printer', 'error');
+    } finally {
+      setDeletingPrinter(false);
     }
   };
 
@@ -1111,7 +1121,7 @@ export function SettingsPage() {
                       },
                       {
                         key: 'showKeyboardHints' as const,
-                        label: 'Show Keyboard Shortcut Hints (F2 / F9 / F10)'
+                        label: `Show Desktop Shortcut Hints (${platformCaps.shortcuts.search} / ${platformCaps.shortcuts.kot} / ${platformCaps.shortcuts.pay})`
                       },
                       {
                         key: 'showQuickNotesBar' as const,
@@ -1483,7 +1493,7 @@ export function SettingsPage() {
                             label: 'Remove Printer',
                             icon: <Trash2 className="w-3.5 h-3.5" />,
                             variant: 'danger',
-                            onClick: () => handleDeletePrinter(p.id)
+                            onClick: () => setDeletePrinterTarget(p)
                           }
                         ]}
                       />
@@ -1956,6 +1966,23 @@ export function SettingsPage() {
           setLogoCropFile(null);
           void uploadCroppedLogo(croppedFile);
         }}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(deletePrinterTarget)}
+        onClose={() => setDeletePrinterTarget(null)}
+        onConfirm={handleConfirmDeletePrinter}
+        loading={deletingPrinter}
+        title="Remove Printer Configuration"
+        confirmLabel="Yes, Remove Printer"
+        description={
+          deletePrinterTarget ? (
+            <>
+              Are you sure you want to delete printer <strong>{deletePrinterTarget.name}</strong> (
+              {deletePrinterTarget.printer_type})?
+            </>
+          ) : null
+        }
       />
     </AppLayout>
   );

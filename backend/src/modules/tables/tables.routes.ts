@@ -9,7 +9,16 @@ import {
 } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
 import { writeAuditLog } from '../../utils/audit.js';
+import {
+  buildCsv,
+  extractCsvTextFromUpload,
+  parseBoolCsv,
+  parseCsv,
+  pickCsvField,
+  uploadCsv
+} from '../../utils/csv.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
+import { encryptTableToken } from '../../utils/tableCrypto.js';
 
 export const tablesRouter = Router();
 
@@ -42,6 +51,17 @@ tablesRouter.get('/', requirePermission('tables:view', 'pos:view'), async (req, 
          ORDER BY dt.floor_section ASC, dt.sort_order ASC, dt.table_number ASC`,
         params
       );
+      // Ensure every table has an AES-256-GCM encrypted qr_token ID
+      for (const row of r.rows) {
+        if ('qr_token' in row && (!row.qr_token || !String(row.qr_token).startsWith('etbl_'))) {
+          const encrypted = encryptTableToken(req.auth!.tenantId!, row.id);
+          await client.query(
+            `UPDATE dining_tables SET qr_token = $1 WHERE id = $2 AND tenant_id = $3`,
+            [encrypted, row.id, req.auth!.tenantId]
+          );
+          row.qr_token = encrypted;
+        }
+      }
       return r.rows;
     });
     res.json({ success: true, data: rows });
@@ -49,6 +69,193 @@ tablesRouter.get('/', requirePermission('tables:view', 'pos:view'), async (req, 
     next(err);
   }
 });
+
+tablesRouter.get('/export-csv', requirePermission('tables:view', 'tables:manage'), async (req, res, next) => {
+  try {
+    const rows = await withReqTenant(req, async (client) => {
+      const r = await client.query(
+        `SELECT dt.id, dt.table_number, dt.floor_section, dt.capacity, dt.status, dt.is_active,
+                (to_jsonb(dt)->>'qr_token') AS qr_token
+         FROM dining_tables dt
+         WHERE dt.tenant_id = $1 AND dt.archived_at IS NULL
+         ORDER BY dt.floor_section ASC, dt.sort_order ASC, dt.table_number ASC`,
+        [req.auth!.tenantId]
+      );
+      return r.rows;
+    });
+    const csv = buildCsv(
+      ['table_number', 'floor_section', 'capacity', 'status', 'is_active', 'encrypted_id'],
+      rows.map((r) => [
+        r.table_number,
+        r.floor_section,
+        r.capacity,
+        r.status,
+        r.is_active,
+        r.qr_token || encryptTableToken(req.auth!.tenantId!, r.id)
+      ])
+    );
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="dining-tables.csv"');
+    res.send(csv);
+  } catch (err) {
+    next(err);
+  }
+});
+
+tablesRouter.post(
+  '/import-csv',
+  requireActiveSubscription,
+  requirePermission('tables:manage'),
+  uploadCsv.single('file'),
+  async (req, res, next) => {
+    try {
+      const csvText = extractCsvTextFromUpload(req.file, req.body?.csvText);
+      const parsed = parseCsv(csvText);
+      if (parsed.headers.length === 0 || parsed.rows.length === 0) {
+        throw new BadRequestError('CSV must include a header row and at least one table row');
+      }
+      if (parsed.rows.length > 200) {
+        throw new BadRequestError('Maximum 200 tables can be imported per CSV upload');
+      }
+
+      const updateExisting =
+        String(req.query.updateExisting ?? req.body?.updateExisting ?? 'true').toLowerCase() !== 'false';
+
+      const summary = await withReqTenant(req, async (client) => {
+        const tenantId = req.auth!.tenantId!;
+        let branchId = req.auth!.branchId;
+        if (!branchId) {
+          const br = await client.query<{ id: string }>(
+            `SELECT id FROM branches WHERE tenant_id = $1 AND archived_at IS NULL ORDER BY is_default DESC LIMIT 1`,
+            [tenantId]
+          );
+          branchId = br.rows[0]?.id ?? null;
+        }
+        if (!branchId) throw new BadRequestError('Branch is required');
+
+        const limit = req.auth!.subscription?.limits.tables ?? 15;
+        const existingRes = await client.query<{ id: string; table_number: string; active_order_id: string | null }>(
+          `SELECT id, table_number, active_order_id
+           FROM dining_tables
+           WHERE tenant_id = $1 AND archived_at IS NULL`,
+          [tenantId]
+        );
+        const byNumber = new Map<string, { id: string; activeOrderId: string | null }>();
+        for (const row of existingRes.rows) {
+          byNumber.set(row.table_number.trim().toLowerCase(), {
+            id: row.id,
+            activeOrderId: row.active_order_id
+          });
+        }
+
+        let currentCount = existingRes.rows.length;
+        let created = 0;
+        let updated = 0;
+        let skipped = 0;
+        const errors: Array<{ row: number; name: string; error: string }> = [];
+
+        for (let idx = 0; idx < parsed.rows.length; idx++) {
+          const rowNum = idx + 2;
+          const raw = parsed.rows[idx];
+          const tableNumber = pickCsvField(raw, ['table_number', 'table', 'number', 'table_no', 'name']);
+
+          try {
+            if (!tableNumber || tableNumber.length > 30) {
+              throw new Error('Table number is required (1–30 chars)');
+            }
+            const floorSection =
+              pickCsvField(raw, ['floor_section', 'section', 'floor', 'area']) || 'Main Hall';
+            if (floorSection.length > 80) {
+              throw new Error('Floor/section cannot exceed 80 chars');
+            }
+            const capRaw = pickCsvField(raw, ['capacity', 'seats', 'seating']);
+            const capacity = capRaw ? Number(capRaw) : 4;
+            if (!Number.isInteger(capacity) || capacity < 1 || capacity > 50) {
+              throw new Error(`Invalid capacity "${capRaw}" (must be 1–50)`);
+            }
+            const rawStatus = pickCsvField(raw, ['status']).toLowerCase();
+            const status =
+              rawStatus === 'reserved' || rawStatus === 'cleaning' || rawStatus === 'available'
+                ? rawStatus
+                : 'available';
+            const isActive = parseBoolCsv(pickCsvField(raw, ['is_active', 'active']), true);
+
+            const key = tableNumber.toLowerCase();
+            const existing = byNumber.get(key);
+            if (existing) {
+              if (!updateExisting) {
+                skipped++;
+                continue;
+              }
+              await client.query(
+                `UPDATE dining_tables
+                 SET floor_section = $1,
+                     capacity = $2,
+                     is_active = $3,
+                     status = CASE WHEN active_order_id IS NULL THEN $4 ELSE status END
+                 WHERE id = $5 AND tenant_id = $6`,
+                [floorSection, capacity, isActive, status, existing.id, tenantId]
+              );
+              updated++;
+            } else {
+              if (currentCount >= limit) {
+                throw new Error(`Plan table limit (${limit}) reached`);
+              }
+              const ins = await client.query<{ id: string }>(
+                `INSERT INTO dining_tables (
+                  tenant_id, branch_id, floor_section, table_number, display_name, capacity, status, is_active
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+                [
+                  tenantId,
+                  branchId,
+                  floorSection,
+                  tableNumber,
+                  `Table ${tableNumber}`,
+                  capacity,
+                  status,
+                  isActive
+                ]
+              );
+              const tableId = ins.rows[0].id;
+              const encryptedToken = encryptTableToken(tenantId, tableId);
+              await client.query(
+                `UPDATE dining_tables SET qr_token = $1 WHERE id = $2 AND tenant_id = $3`,
+                [encryptedToken, tableId, tenantId]
+              );
+              byNumber.set(key, { id: tableId, activeOrderId: null });
+              currentCount++;
+              created++;
+            }
+          } catch (rowErr) {
+            errors.push({
+              row: rowNum,
+              name: tableNumber || `Row ${rowNum}`,
+              error: (rowErr as Error).message
+            });
+          }
+        }
+
+        await writeAuditLog(client, {
+          tenantId,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'TABLES_CSV_IMPORTED',
+          entityType: 'dining_table',
+          summary: `CSV imported dining tables: ${created} added, ${updated} updated, ${skipped} skipped`,
+          metadata: { created, updated, skipped, errorCount: errors.length },
+          ipAddress: req.ip
+        });
+
+        return { totalRows: parsed.rows.length, created, updated, skipped, errors };
+      });
+
+      res.json({ success: true, data: summary });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 const TableSchema = z.object({
   branchId: z.string().uuid().optional(),
@@ -91,9 +298,9 @@ tablesRouter.post(
         }
         if (!branchId) throw new BadRequestError('Branch is required');
 
-        const r = await client.query(
+        const r = await client.query<{ id: string }>(
           `INSERT INTO dining_tables (tenant_id, branch_id, floor_section, table_number, display_name, capacity, sort_order)
-           VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+           VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
           [
             req.auth!.tenantId,
             branchId,
@@ -104,7 +311,12 @@ tablesRouter.post(
             b.sortOrder
           ]
         );
-        return r.rows[0];
+        const encryptedToken = encryptTableToken(req.auth!.tenantId!, r.rows[0].id);
+        const updatedRow = await client.query(
+          `UPDATE dining_tables SET qr_token = $1 WHERE id = $2 AND tenant_id = $3 RETURNING *`,
+          [encryptedToken, r.rows[0].id, req.auth!.tenantId]
+        );
+        return updatedRow.rows[0];
       });
       res.status(201).json({ success: true, data: row });
     } catch (err) {
@@ -194,6 +406,43 @@ tablesRouter.patch(
         return r.rows[0];
       });
 
+      res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+tablesRouter.post(
+  '/:id/regenerate-qr',
+  requireActiveSubscription,
+  requirePermission('tables:manage'),
+  async (req, res, next) => {
+    try {
+      const updated = await withReqTenant(req, async (client) => {
+        const cur = await client.query<{ id: string; table_number: string }>(
+          `SELECT id, table_number FROM dining_tables WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL`,
+          [req.params.id, req.auth!.tenantId]
+        );
+        if (!cur.rows[0]) throw new NotFoundError('Table not found');
+        const nextToken = encryptTableToken(req.auth!.tenantId!, cur.rows[0].id);
+        const r = await client.query(
+          `UPDATE dining_tables SET qr_token = $1 WHERE id = $2 AND tenant_id = $3 RETURNING *`,
+          [nextToken, cur.rows[0].id, req.auth!.tenantId]
+        );
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'TABLE_QR_REGENERATED',
+          entityType: 'dining_table',
+          entityId: cur.rows[0].id,
+          summary: `Regenerated encrypted QR ID for Table ${cur.rows[0].table_number}`,
+          ipAddress: req.ip
+        });
+        return r.rows[0];
+      });
       res.json({ success: true, data: updated });
     } catch (err) {
       next(err);

@@ -36,6 +36,7 @@ import { NetworkStatusBanner } from './NetworkStatusBanner';
 import { ResizeHandle, useMemoryToggle, useResizablePanel } from './Resizable';
 import { api } from '../../services/api';
 import { formatDateIst, todayDateInputIst } from '../../utils/format';
+import { usePlatformCapabilities } from '../../utils/platform';
 
 function prefetchFooderRoute(target: string) {
   const path = target.split('?')[0];
@@ -111,6 +112,7 @@ export function AppLayout({
   const [accountOpen, setAccountOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [sidebarCollapsed, toggleSidebarCollapsed] = useMemoryToggle('fooder-sidebar-collapsed', false);
+  const platformCaps = usePlatformCapabilities();
   const sidebarResize = useResizablePanel({
     storageKey: 'fooder-sidebar-width',
     defaultSize: 256,
@@ -703,15 +705,21 @@ export function AppLayout({
           <button
             type="button"
             onClick={() => setCommandOpen(true)}
-            aria-label="Open quick command palette (Ctrl+K or Cmd+K)"
-            title="Quick Jump & Search (⌘K / Ctrl+K)"
+            aria-label="Open quick command palette"
+            title={
+              platformCaps.showShortcuts
+                ? `Quick Jump & Search (${platformCaps.shortcuts.quickJump})`
+                : 'Quick Jump & Search'
+            }
             className="min-h-[38px] hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100 hover:text-slate-900 text-xs font-medium transition active:scale-[0.98]"
           >
             <Search className="w-3.5 h-3.5 shrink-0 text-slate-400" />
             <span className={headerCenter ? 'hidden 2xl:inline' : 'hidden md:inline'}>Quick Jump</span>
-            <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono text-slate-500">
-              ⌘K
-            </kbd>
+            {platformCaps.showShortcuts && (
+              <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono text-slate-500">
+                {platformCaps.shortcuts.quickJump}
+              </kbd>
+            )}
           </button>
 
           <button

@@ -17,6 +17,7 @@ import {
   X
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
 import { useToast } from '../../components/ui/ToastContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
@@ -117,6 +118,7 @@ export function MenuItemFormPage() {
   const [modifiers, setModifiers] = useState<any[]>([]);
   const [taxRates, setTaxRates] = useState<any[]>([]);
   const [form, setForm] = useState<ItemFormState>(() => makeEmptyForm());
+  const [removeVariantIdx, setRemoveVariantIdx] = useState<number | null>(null);
 
   // Dish image state
   const [existingImageUrl, setExistingImageUrl] = useState<string | null>(null);
@@ -899,7 +901,7 @@ export function MenuItemFormPage() {
                         <div className="sm:col-span-1 flex justify-end">
                           <button
                             type="button"
-                            onClick={() => removeVariant(idx)}
+                            onClick={() => setRemoveVariantIdx(idx)}
                             title="Remove variant"
                             className="p-2 rounded-lg text-red-500 hover:bg-red-50"
                           >
@@ -1134,6 +1136,27 @@ export function MenuItemFormPage() {
         defaultOutputSize={800}
         onCancel={() => setCropFile(null)}
         onConfirm={handleCropConfirm}
+      />
+
+      <ConfirmDialog
+        isOpen={removeVariantIdx !== null}
+        onClose={() => setRemoveVariantIdx(null)}
+        onConfirm={() => {
+          if (removeVariantIdx !== null) {
+            removeVariant(removeVariantIdx);
+            setRemoveVariantIdx(null);
+          }
+        }}
+        title="Remove Size / Variant"
+        confirmLabel="Yes, Remove"
+        description={
+          removeVariantIdx !== null ? (
+            <>
+              Are you sure you want to remove variant{' '}
+              <strong>{form.variants[removeVariantIdx]?.name || `#${removeVariantIdx + 1}`}</strong>?
+            </>
+          ) : null
+        }
       />
     </AppLayout>
   );

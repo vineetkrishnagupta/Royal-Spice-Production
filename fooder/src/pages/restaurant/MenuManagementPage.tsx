@@ -17,6 +17,7 @@ import {
   Power
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { Tabs } from '../../components/ui/Tabs';
@@ -83,6 +84,14 @@ export function MenuManagementPage() {
     options: [{ name: '', priceDelta: '0' }]
   });
 
+  // Delete Item / Modifier confirmation modal state
+  const [deleteEntity, setDeleteEntity] = useState<{
+    kind: 'item' | 'modifier';
+    id: string;
+    name: string;
+  } | null>(null);
+  const [deletingEntity, setDeletingEntity] = useState(false);
+
   // CSV Import Modal
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [csvFile, setCsvFile] = useState<File | null>(null);
@@ -148,13 +157,28 @@ export function MenuManagementPage() {
     }
   };
 
-  const handleDeleteItem = async (id: string) => {
+  const handleConfirmDeleteEntity = async () => {
+    if (!deleteEntity || deletingEntity) return;
+    setDeletingEntity(true);
     try {
-      await api.delete(`/menu/items/${id}`);
-      showToast('Item archived', 'success');
+      if (deleteEntity.kind === 'item') {
+        await api.delete(`/menu/items/${deleteEntity.id}`);
+        showToast(`Dish "${deleteEntity.name}" archived`, 'success');
+      } else {
+        await api.delete(`/menu/modifiers/${deleteEntity.id}`);
+        showToast(`Modifier group "${deleteEntity.name}" archived`, 'success');
+      }
+      setDeleteEntity(null);
       loadAll();
     } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Failed to archive item', 'error');
+      showToast(
+        err instanceof ApiError
+          ? err.message
+          : `Failed to archive ${deleteEntity.kind === 'item' ? 'item' : 'modifier group'}`,
+        'error'
+      );
+    } finally {
+      setDeletingEntity(false);
     }
   };
 
@@ -286,16 +310,6 @@ export function MenuManagementPage() {
       loadAll();
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to create modifier', 'error');
-    }
-  };
-
-  const handleDeleteModifier = async (id: string) => {
-    try {
-      await api.delete(`/menu/modifiers/${id}`);
-      showToast('Modifier group archived', 'success');
-      loadAll();
-    } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Failed to archive modifier group', 'error');
     }
   };
 
@@ -618,7 +632,7 @@ export function MenuManagementPage() {
                           icon: <Trash2 className="w-3.5 h-3.5" />,
                           variant: 'danger',
                           dividerBefore: true,
-                          onClick: () => handleDeleteItem(it.id)
+                          onClick: () => setDeleteEntity({ kind: 'item', id: it.id, name: it.name })
                         }
                       ]}
                     />
@@ -781,7 +795,7 @@ export function MenuManagementPage() {
                           label: 'Archive Modifier Group',
                           icon: <Trash2 className="w-3.5 h-3.5" />,
                           variant: 'danger',
-                          onClick: () => handleDeleteModifier(m.id)
+                          onClick: () => setDeleteEntity({ kind: 'modifier', id: m.id, name: m.name })
                         }
                       ]}
                     />
@@ -1249,6 +1263,22 @@ export function MenuManagementPage() {
             void handleItemImageUpload(targetId, croppedFile);
           }
         }}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteEntity)}
+        onClose={() => setDeleteEntity(null)}
+        onConfirm={handleConfirmDeleteEntity}
+        loading={deletingEntity}
+        title={deleteEntity?.kind === 'modifier' ? 'Delete Modifier Group' : 'Delete / Archive Menu Item'}
+        confirmLabel={deleteEntity?.kind === 'modifier' ? 'Yes, Delete Group' : 'Yes, Archive Dish'}
+        description={
+          deleteEntity ? (
+            <>
+              Are you sure you want to remove <strong>{deleteEntity.name}</strong> from your active POS menu?
+            </>
+          ) : null
+        }
       />
     </AppLayout>
   );

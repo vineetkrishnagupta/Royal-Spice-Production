@@ -20,6 +20,7 @@ import {
   Users
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { Modal } from '../../components/ui/Modal';
@@ -80,6 +81,10 @@ export function CustomersPage() {
   // Customer Order History Modal
   const [detailCustomer, setDetailCustomer] = useState<any>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+
+  // Archive Confirmation Modal
+  const [archiveTarget, setArchiveTarget] = useState<any>(null);
+  const [archivingCustomer, setArchivingCustomer] = useState(false);
 
   // CSV Import Modal
   const [csvModalOpen, setCsvModalOpen] = useState(false);
@@ -235,13 +240,18 @@ export function CustomersPage() {
     }
   };
 
-  const handleArchiveCustomer = async (c: any) => {
+  const handleConfirmArchiveCustomer = async () => {
+    if (!archiveTarget || archivingCustomer) return;
+    setArchivingCustomer(true);
     try {
-      await api.delete(`/customers/${c.id}`);
-      showToast(`Customer "${c.name}" archived`, 'success');
+      await api.delete(`/customers/${archiveTarget.id}`);
+      showToast(`Customer "${archiveTarget.name}" archived`, 'success');
+      setArchiveTarget(null);
       loadCustomers();
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to archive customer', 'error');
+    } finally {
+      setArchivingCustomer(false);
     }
   };
 
@@ -583,7 +593,7 @@ export function CustomersPage() {
                               icon: <Trash2 className="w-3.5 h-3.5" />,
                               variant: 'danger' as const,
                               dividerBefore: true,
-                              onClick: () => handleArchiveCustomer(c)
+                              onClick: () => setArchiveTarget(c)
                             }
                           ]
                         : [])
@@ -1026,6 +1036,23 @@ export function CustomersPage() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={Boolean(archiveTarget)}
+        onClose={() => setArchiveTarget(null)}
+        onConfirm={handleConfirmArchiveCustomer}
+        loading={archivingCustomer}
+        title="Delete / Archive Customer"
+        confirmLabel="Yes, Archive Customer"
+        description={
+          archiveTarget ? (
+            <>
+              Are you sure you want to archive customer <strong>{archiveTarget.name}</strong> (
+              {archiveTarget.phone})? Past orders will remain intact in billing history.
+            </>
+          ) : null
+        }
+      />
     </AppLayout>
   );
 }

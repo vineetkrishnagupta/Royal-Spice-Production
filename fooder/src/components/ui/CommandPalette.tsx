@@ -26,6 +26,7 @@ import {
 import { useAuth } from '../../app/AuthContext';
 import { api } from '../../services/api';
 import { formatInr } from '../../utils/format';
+import { usePlatformCapabilities } from '../../utils/platform';
 
 interface CommandAction {
   id: string;
@@ -45,6 +46,7 @@ export function CommandPalette({
   onClose: () => void;
 }) {
   const { hasPermission, theme, setQuickThemeMode } = useAuth();
+  const platformCaps = usePlatformCapabilities();
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
@@ -368,12 +370,14 @@ export function CommandPalette({
           )}
         </div>
 
-        <div className="px-4 py-2 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between text-[11px] text-slate-500">
-          <span className="inline-flex items-center gap-1.5">
-            <Command className="w-3 h-3" /> Navigate with ↑↓ &amp; Enter
-          </span>
-          <span>ESC to close</span>
-        </div>
+        {platformCaps.showShortcuts && (
+          <div className="px-4 py-2 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between text-[11px] text-slate-500">
+            <span className="inline-flex items-center gap-1.5">
+              <Command className="w-3 h-3" /> Navigate with ↑↓ &amp; Enter
+            </span>
+            <span>ESC to close</span>
+          </div>
+        )}
       </div>
     </div>
   );
