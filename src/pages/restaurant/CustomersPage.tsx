@@ -25,7 +25,7 @@ import { DataTable } from '../../components/ui/DataTable';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { Modal } from '../../components/ui/Modal';
 import { ORDER_STATUS_STYLE } from '../../components/orders/RefundModal';
-import { TableSkeleton } from '../../components/ui/StateViews';
+import { Skeleton, TableSkeleton } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError } from '../../services/api';
@@ -336,9 +336,16 @@ export function CustomersPage() {
       <div className="space-y-6">
         {/* Top Summary KPI Strip */}
         {loading ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-24 rounded-2xl border border-slate-200 bg-white" />
+              <div key={i} className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <Skeleton className="h-3 w-24" />
+                  <Skeleton className="h-4 w-4 rounded" />
+                </div>
+                <Skeleton className="h-7 w-20" />
+                <Skeleton className="h-3 w-28" />
+              </div>
             ))}
           </div>
         ) : (

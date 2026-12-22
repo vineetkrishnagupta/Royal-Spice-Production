@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowUp,
   Check,
   ChefHat,
   ImagePlus,
@@ -111,7 +112,9 @@ export function MenuItemFormPage() {
 
   const nameInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const topHeaderRef = useRef<HTMLDivElement>(null);
   const objectUrlRef = useRef<string | null>(null);
+  const [showFloatingActions, setShowFloatingActions] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [notFoundError, setNotFoundError] = useState<string | null>(null);
@@ -235,6 +238,28 @@ export function MenuItemFormPage() {
   useEffect(() => {
     loadFormData();
   }, [loadFormData]);
+
+  useEffect(() => {
+    if (loading || notFoundError) {
+      setShowFloatingActions(false);
+      return;
+    }
+    const target = topHeaderRef.current;
+    if (!target || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const scrolledPastTop = !entry.isIntersecting && entry.boundingClientRect.top < 200;
+        setShowFloatingActions(scrolledPastTop);
+      },
+      { threshold: 0.1 }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [loading, notFoundError]);
 
   const handleImagePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -465,17 +490,28 @@ export function MenuItemFormPage() {
   return (
     <AppLayout title={isEdit ? 'Edit Menu Item' : 'Add Menu Item'}>
       {loading ? (
-        <div aria-busy="true" className="space-y-5 animate-pulse">
-          <div className="h-20 rounded-2xl bg-white border border-slate-200" />
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-8 space-y-5">
-              <div className="h-72 rounded-2xl bg-white border border-slate-200" />
-              <div className="h-48 rounded-2xl bg-white border border-slate-200" />
-              <div className="h-40 rounded-2xl bg-white border border-slate-200" />
+        <div aria-busy="true" className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-8 space-y-5">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+              <div className="ui-shimmer h-4 w-36 rounded-lg" />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div key={idx} className="space-y-2">
+                    <div className="ui-shimmer h-3.5 w-24 rounded" />
+                    <div className="ui-shimmer h-10 w-full rounded-xl" />
+                  </div>
+                ))}
+              </div>
             </div>
-            <div className="lg:col-span-4 space-y-5">
-              <div className="h-64 rounded-2xl bg-white border border-slate-200" />
-              <div className="h-44 rounded-2xl bg-white border border-slate-200" />
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+              <div className="ui-shimmer h-4 w-44 rounded-lg" />
+              <div className="ui-shimmer h-20 w-full rounded-xl" />
+            </div>
+          </div>
+          <div className="lg:col-span-4 space-y-5">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+              <div className="ui-shimmer h-4 w-32 rounded-lg" />
+              <div className="ui-shimmer h-48 w-full rounded-2xl" />
             </div>
           </div>
         </div>
@@ -496,7 +532,10 @@ export function MenuItemFormPage() {
       ) : (
         <form onSubmit={handleSubmit} className="space-y-5 pb-6">
           {/* Header Bar */}
-          <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+          <div
+            ref={topHeaderRef}
+            className="rounded-2xl border border-slate-200/90 bg-white shadow-sm px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4"
+          >
             <div className="flex items-center gap-3 min-w-0">
               <Link
                 to="/app/menu"
@@ -1136,27 +1175,73 @@ export function MenuItemFormPage() {
                 </div>
               </section>
 
-              {/* Mobile / Bottom Submit Actions */}
-              <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm p-4 space-y-2.5 lg:hidden">
+              {/* Mobile view note or preview finishes cleanly above; unified animated floating action card sits at bottom of form */}
+            </div>
+          </div>
+
+          {/* Sticky / Floating Bottom Action Card — animates in smoothly once top header card scrolls off-screen */}
+          <div
+            aria-hidden={!showFloatingActions}
+            className={`sticky bottom-3 z-30 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform ${
+              showFloatingActions
+                ? 'opacity-100 translate-y-0 scale-100 pointer-events-auto'
+                : 'opacity-0 translate-y-4 scale-[0.98] pointer-events-none'
+            }`}
+          >
+            <div className="rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-md shadow-[0_14px_34px_-10px_rgba(15,23,42,0.22)] px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <button
-                  type="submit"
-                  disabled={Boolean(submittingMode)}
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 disabled:opacity-50"
+                  type="button"
+                  onClick={() => topHeaderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                  title="Scroll back to top"
+                  aria-label="Scroll back to top"
+                  className="p-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 shrink-0 transition-colors"
                 >
-                  <Save className="w-4 h-4" />
-                  {submittingMode === 'save' ? 'Saving...' : isEdit ? 'Update Menu Item' : 'Save Menu Item'}
+                  <ArrowUp className="w-4 h-4" />
                 </button>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                    {form.name.trim() || (isEdit ? 'Menu Item' : 'New Menu Item')}
+                  </div>
+                  <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                    <span>{form.basePrice ? formatInr(Number(form.basePrice) || 0) : '₹0.00'}</span>
+                    <span>•</span>
+                    <span className={form.isActive && form.isAvailable ? 'text-emerald-600 font-semibold' : 'text-amber-600 font-semibold'}>
+                      {!form.isActive ? 'Hidden on POS' : form.isAvailable ? 'In Stock' : 'Out of Stock'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 ml-auto">
+                <Link
+                  to="/app/menu"
+                  tabIndex={showFloatingActions ? 0 : -1}
+                  className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 transition-colors"
+                >
+                  Cancel
+                </Link>
                 {!isEdit && (
                   <button
                     type="button"
+                    tabIndex={showFloatingActions ? 0 : -1}
                     disabled={Boolean(submittingMode)}
                     onClick={() => submitForm('save_another')}
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-orange-300 bg-orange-50 text-orange-800 text-sm font-semibold hover:bg-orange-100 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-orange-300 bg-orange-50 text-orange-800 text-xs sm:text-sm font-semibold hover:bg-orange-100 disabled:opacity-50 transition-colors"
                   >
                     <Plus className="w-4 h-4" />
                     {submittingMode === 'save_another' ? 'Saving...' : 'Save & Add Another'}
                   </button>
                 )}
+                <button
+                  type="submit"
+                  tabIndex={showFloatingActions ? 0 : -1}
+                  disabled={Boolean(submittingMode)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm transition-colors"
+                >
+                  <Save className="w-4 h-4" />
+                  {submittingMode === 'save' ? 'Saving...' : isEdit ? 'Update Item' : 'Save Menu Item'}
+                </button>
               </div>
             </div>
           </div>

@@ -203,28 +203,50 @@ export function ReportsSkeleton() {
 
 export function OrderDetailsSkeleton() {
   return (
-    <div aria-busy="true" aria-label="Loading order details" className="space-y-5">
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Skeleton className="h-9 w-24 rounded-xl shrink-0" />
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <Skeleton className="h-6 w-28" />
-              <Skeleton className="h-5 w-16 rounded-full" />
-              <Skeleton className="h-5 w-20 rounded-full" />
+    <div aria-busy="true" aria-label="Loading order details" className="space-y-4 sm:space-y-5">
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <div className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Skeleton className="h-9 w-24 rounded-xl shrink-0" />
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <Skeleton className="h-6 w-28" />
+                <Skeleton className="h-5 w-16 rounded-full" />
+                <Skeleton className="h-5 w-20 rounded-full" />
+              </div>
+              <Skeleton className="h-3 w-56 bg-slate-200/60" />
             </div>
-            <Skeleton className="h-3 w-56 bg-slate-200/60" />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Skeleton className="h-9 w-9 rounded-xl" />
+            <Skeleton className="h-9 w-24 rounded-xl" />
+            <Skeleton className="h-9 w-32 rounded-xl" />
+            <Skeleton className="h-9 w-24 rounded-xl" />
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Skeleton className="h-9 w-28 rounded-xl" />
-          <Skeleton className="h-9 w-28 rounded-xl" />
-          <Skeleton className="h-9 w-28 rounded-xl" />
+        <div className="border-t border-slate-200 bg-slate-50/70 grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-slate-200">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="px-4 py-2.5 flex items-center justify-between gap-2">
+              <div className="space-y-1.5">
+                <Skeleton className="h-2.5 w-16" />
+                <Skeleton className="h-4 w-20" />
+              </div>
+              <Skeleton className="h-3 w-14" />
+            </div>
+          ))}
         </div>
       </div>
 
+      <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-white border border-slate-200 p-1 shadow-sm">
+        <Skeleton className="h-8 w-28 rounded-lg" />
+        <Skeleton className="h-8 w-36 rounded-lg" />
+        <Skeleton className="h-8 w-44 rounded-lg" />
+        <Skeleton className="h-8 w-32 rounded-lg" />
+        <Skeleton className="h-8 w-28 rounded-lg" />
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-8 space-y-5">
+        <div className="lg:col-span-8">
           <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
             <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50/60 flex justify-between">
               <Skeleton className="h-4 w-36" />
@@ -232,12 +254,8 @@ export function OrderDetailsSkeleton() {
             </div>
             <TableSkeleton columns={5} rows={4} />
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm space-y-3">
-            <Skeleton className="h-4 w-44" />
-            <Skeleton className="h-16 w-full rounded-xl" />
-          </div>
         </div>
-        <div className="lg:col-span-4 space-y-5">
+        <div className="lg:col-span-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm space-y-3">
             <Skeleton className="h-4 w-36" />
             <div className="space-y-2 pt-2">
@@ -250,11 +268,6 @@ export function OrderDetailsSkeleton() {
               <Skeleton className="h-14 rounded-xl" />
               <Skeleton className="h-14 rounded-xl" />
             </div>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm space-y-3">
-            <Skeleton className="h-4 w-36" />
-            <Skeleton className="h-4 w-48" />
-            <Skeleton className="h-3.5 w-32 bg-slate-200/60" />
           </div>
         </div>
       </div>
@@ -513,29 +526,82 @@ export function FormSkeleton({
   );
 }
 
-export function AppShellSkeleton() {
+export function RouteContentSkeleton({ pathname = '/app/dashboard' }: { pathname?: string }) {
+  const path = pathname.split('?')[0];
+  if (path === '/app/pos') return <PosTerminalSkeleton />;
+  if (path === '/app/kitchen') {
+    return (
+      <CardGridSkeleton
+        count={8}
+        columnsClass="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3.5 sm:gap-4"
+      />
+    );
+  }
+  if (path === '/app/tables') {
+    return (
+      <CardGridSkeleton
+        count={10}
+        columnsClass="grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4"
+      />
+    );
+  }
+  if (path.startsWith('/app/orders/')) return <OrderDetailsSkeleton />;
+  if (path === '/app/reports') return <ReportsSkeleton />;
+  if (path === '/app/subscription') return <SubscriptionSkeleton />;
+  if (path === '/app/settings') return <FormSkeleton fields={8} hasTabs={7} hasHeaderMedia />;
+  if (path === '/app/onboarding') return <FormSkeleton fields={6} hasTabs={6} hasHeaderMedia={false} />;
+  if (path === '/app/menu/new' || (path.startsWith('/app/menu/') && path.endsWith('/edit'))) {
+    return <FormSkeleton fields={6} hasHeaderMedia />;
+  }
+  if (['/app/orders', '/app/menu', '/app/customers', '/app/staff'].includes(path)) {
+    return (
+      <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
+        <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50/60 flex items-center justify-between gap-3">
+          <Skeleton className="h-5 w-40" />
+          <Skeleton className="h-9 w-56 rounded-xl" />
+        </div>
+        <TableSkeleton columns={6} rows={6} />
+      </div>
+    );
+  }
+  return <DashboardSkeleton />;
+}
+
+export function AppShellSkeleton({ pathname = '/app/dashboard' }: { pathname?: string }) {
+  const path = pathname.split('?')[0];
+  const hideSidebar = path === '/app/pos' || path === '/app/kitchen';
+
   return (
     <div aria-busy="true" aria-label="Loading application" className="min-h-screen lg:h-[100dvh] lg:overflow-hidden flex bg-slate-50">
-      <aside className="hidden lg:flex w-64 bg-slate-900 flex-col p-4 shrink-0 space-y-4">
-        <Skeleton className="h-9 w-full rounded-xl bg-slate-800" />
-        <Skeleton className="h-11 w-full rounded-xl bg-slate-800/80" />
-        <div className="space-y-2 pt-2">
-          {Array.from({ length: 7 }).map((_, idx) => (
-            <Skeleton key={idx} className="h-10 w-full rounded-xl bg-slate-800/80" />
-          ))}
-        </div>
-      </aside>
+      {!hideSidebar && (
+        <aside className="hidden lg:flex w-64 bg-slate-900 flex-col justify-between p-4 shrink-0">
+          <div className="space-y-4">
+            <Skeleton className="h-9 w-full rounded-xl bg-slate-800" />
+            <Skeleton className="h-11 w-full rounded-xl bg-slate-800/80" />
+            <div className="space-y-2 pt-1">
+              {Array.from({ length: 8 }).map((_, idx) => (
+                <Skeleton key={idx} className="h-10 w-full rounded-xl bg-slate-800/80" />
+              ))}
+            </div>
+          </div>
+          <div className="space-y-2 pt-3 border-t border-slate-800">
+            <Skeleton className="h-16 w-full rounded-xl bg-slate-800/80" />
+            <Skeleton className="h-10 w-full rounded-xl bg-slate-800/60" />
+          </div>
+        </aside>
+      )}
       <div className="flex-1 flex flex-col min-w-0">
         <header className="shrink-0 bg-white border-b border-slate-200 px-3 sm:px-6 py-3 flex items-center justify-between gap-3">
-          <Skeleton className="h-6 w-40" />
+          <Skeleton className="h-6 w-44" />
           <div className="flex items-center gap-2">
-            <Skeleton className="h-9 w-16 rounded-xl" />
+            <Skeleton className="h-9 w-24 rounded-xl hidden sm:block" />
+            <Skeleton className="h-9 w-9 rounded-xl" />
             <Skeleton className="h-9 w-16 rounded-xl" />
             <Skeleton className="h-9 w-28 rounded-xl" />
           </div>
         </header>
-        <div className="flex-1 p-3 sm:p-5 lg:p-6 w-full">
-          <DashboardSkeleton />
+        <div className={`flex-1 overflow-hidden w-full ${hideSidebar ? 'p-2.5 sm:p-4' : 'p-3 sm:p-5 lg:p-6'}`}>
+          <RouteContentSkeleton pathname={path} />
         </div>
       </div>
     </div>

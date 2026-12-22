@@ -5,7 +5,7 @@ import { useAuth } from '../../app/AuthContext';
 import { formatInr } from '../../utils/format';
 
 export function LandingPage() {
-  const { session, publicConfig } = useAuth();
+  const { session, publicConfig, isInitializing } = useAuth();
   const appName = publicConfig?.app.name || 'VyaparBite Restaurant POS';
 
   return (
@@ -20,7 +20,9 @@ export function LandingPage() {
             <span className="text-base sm:text-xl font-bold tracking-tight truncate">{appName}</span>
           </div>
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            {session ? (
+            {isInitializing ? (
+              <div className="h-9 w-28 sm:w-36 rounded-xl ui-shimmer" aria-label="Loading account status" />
+            ) : session ? (
               <Link
                 to="/app/dashboard"
                 className="px-3 sm:px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700"

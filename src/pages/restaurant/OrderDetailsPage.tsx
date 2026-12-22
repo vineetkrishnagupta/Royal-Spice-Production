@@ -10,6 +10,7 @@ import {
   History,
   MapPin,
   Printer,
+  Receipt,
   RefreshCw,
   RotateCcw,
   Save,
@@ -45,11 +46,13 @@ export function OrderDetailsPage() {
   const [order, setOrder] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const reqTab = searchParams.get('tab');
-  const detailTab: 'kot' | 'billing' | 'customer' | 'activity' =
-    reqTab === 'billing' || reqTab === 'customer' || reqTab === 'activity' ? reqTab : 'kot';
-  const setDetailTab = (next: 'kot' | 'billing' | 'customer' | 'activity') => {
+  const detailTab: 'overview' | 'kot' | 'billing' | 'customer' | 'activity' =
+    reqTab === 'kot' || reqTab === 'billing' || reqTab === 'customer' || reqTab === 'activity'
+      ? reqTab
+      : 'overview';
+  const setDetailTab = (next: 'overview' | 'kot' | 'billing' | 'customer' | 'activity') => {
     const p = new URLSearchParams(searchParams);
-    if (next === 'kot') p.delete('tab');
+    if (next === 'overview') p.delete('tab');
     else p.set('tab', next);
     setSearchParams(p, { replace: true });
   };
@@ -239,6 +242,9 @@ export function OrderDetailsPage() {
     (order?.invoices || []).find((inv: any) => inv.status !== 'void') || order?.invoices?.[0];
   const items = order?.items || [];
   const activeItemCount = items.filter((it: any) => it.prep_status !== 'cancelled').length;
+  const activeUnits = items
+    .filter((it: any) => it.prep_status !== 'cancelled')
+    .reduce((sum: number, it: any) => sum + Number(it.quantity || 0), 0);
   const pendingKotUnits = items
     .filter((it: any) => it.prep_status !== 'cancelled')
     .reduce((sum: number, it: any) => sum + Math.max(0, Number(it.quantity || 0) - Number(it.kot_sent_qty || 0)), 0);
@@ -282,119 +288,283 @@ export function OrderDetailsPage() {
           </div>
         </div>
       ) : (
-        <div className="space-y-5 text-sm">
-          {/* Unified Command Header Card */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="flex items-start gap-3 min-w-0">
-              <button
-                type="button"
-                onClick={() => navigate('/app/orders')}
-                className="mt-0.5 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-bold text-slate-700 hover:bg-slate-100 shrink-0"
-                title="Back to Orders & Bills"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span className="hidden sm:inline">Orders</span>
-              </button>
+        <div className="space-y-4 sm:space-y-5 text-sm">
+          {/* Unified Command Header Card with Quick Summary Strip */}
+          <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+            <div className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => navigate('/app/orders')}
+                  className="mt-0.5 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-bold text-slate-700 hover:bg-slate-100 shrink-0"
+                  title="Back to Orders & Bills"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span className="hidden sm:inline">Orders</span>
+                </button>
 
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">{order.order_number}</h2>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs font-bold capitalize ${
-                      ORDER_STATUS_STYLE[order.status] || 'bg-slate-100 text-slate-700'
-                    }`}
-                  >
-                    {order.status?.replace('_', ' ')}
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-xs font-bold uppercase text-slate-700">
-                    {order.order_type?.replace('_', ' ')}
-                    {order.table_number ? ` · Table ${order.table_number}` : ''}
-                  </span>
-                  {order.floor_section && (
-                    <span className="text-xs text-slate-500 font-medium">{order.floor_section}</span>
-                  )}
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">{order.order_number}</h2>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-xs font-bold capitalize ${
+                        ORDER_STATUS_STYLE[order.status] || 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {order.status?.replace('_', ' ')}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-xs font-bold uppercase text-slate-700">
+                      {order.order_type?.replace('_', ' ')}
+                      {order.table_number ? ` · Table ${order.table_number}` : ''}
+                    </span>
+                    {order.floor_section && (
+                      <span className="text-xs text-slate-500 font-medium">{order.floor_section}</span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+                    <span>Created: {formatDateTimeIst(order.created_at)}</span>
+                    {order.billed_at && <span>Billed: {formatDateTimeIst(order.billed_at)}</span>}
+                    {order.closed_at && <span>Closed: {formatDateTimeIst(order.closed_at)}</span>}
+                    {order.branch_name && <span>Branch: {order.branch_name}</span>}
+                    {order.created_by_name && <span>By: {order.created_by_name}</span>}
+                    {Number(order.guest_count) > 0 && order.order_type === 'dine_in' && (
+                      <span>Guests: {order.guest_count}</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDetailTab('customer')}
+                      className="inline-flex items-center gap-1 text-slate-700 font-semibold hover:text-orange-600 transition-colors"
+                    >
+                      <User className="w-3.5 h-3.5 text-slate-400" />
+                      <span>{order.customer_name || 'Walk-in Customer'}</span>
+                    </button>
+                  </div>
                 </div>
+              </div>
 
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
-                  <span>Created: {formatDateTimeIst(order.created_at)}</span>
-                  {order.billed_at && <span>Billed: {formatDateTimeIst(order.billed_at)}</span>}
-                  {order.closed_at && <span>Closed: {formatDateTimeIst(order.closed_at)}</span>}
-                  {order.branch_name && <span>Branch: {order.branch_name}</span>}
-                  {order.created_by_name && <span>By: {order.created_by_name}</span>}
-                  {Number(order.guest_count) > 0 && order.order_type === 'dine_in' && (
-                    <span>Guests: {order.guest_count}</span>
-                  )}
+              {/* Action Cluster */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={loadOrder}
+                  title="Refresh order details"
+                  aria-label="Refresh order details"
+                  className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrintState({ open: true, docType: 'token', data: order })}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  <Ticket className="w-4 h-4" /> Token
+                </button>
+                {activeInvoice && canReprintBill ? (
                   <button
                     type="button"
-                    onClick={() => setDetailTab('customer')}
-                    className="inline-flex items-center gap-1 text-slate-700 font-semibold hover:text-orange-600 transition-colors"
+                    onClick={() => handleReprintBill(activeInvoice.id)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 text-xs font-semibold text-white hover:bg-orange-700 shadow-sm"
                   >
-                    <User className="w-3.5 h-3.5 text-slate-400" />
-                    <span>{order.customer_name || 'Walk-in Customer'}</span>
+                    <Printer className="w-4 h-4" /> Print / Reprint Bill
                   </button>
-                </div>
+                ) : !activeInvoice && order.status !== 'cancelled' && activeItemCount > 0 && canGenerateBill ? (
+                  <button
+                    type="button"
+                    disabled={billingBusy}
+                    onClick={handleGenerateAndPrintBill}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 text-xs font-semibold text-white hover:bg-orange-700 disabled:opacity-50 shadow-sm"
+                  >
+                    <Printer className="w-4 h-4" /> {billingBusy ? 'Generating Bill...' : 'Generate & Print Bill'}
+                  </button>
+                ) : null}
+                {canCollectPayment && (
+                  <button
+                    type="button"
+                    disabled={billingBusy}
+                    onClick={() => handleOpenPayment(activeInvoice || undefined)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 shadow-sm"
+                  >
+                    <Wallet className="w-4 h-4" /> Record Payment
+                  </button>
+                )}
+                {activeInvoice && canRefund && Number(order.paid_amount) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenRefund(activeInvoice.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                  >
+                    <RotateCcw className="w-4 h-4" /> Refund
+                  </button>
+                )}
+                {!['paid', 'cancelled'].includes(order.status) && hasPermission('pos:view') && (
+                  <Link
+                    to="/app/pos"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800"
+                  >
+                    Open POS Terminal
+                  </Link>
+                )}
               </div>
             </div>
 
-            {/* Action Cluster */}
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setPrintState({ open: true, docType: 'token', data: order })}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100"
-              >
-                <Ticket className="w-4 h-4" /> Token
-              </button>
-              {activeInvoice && canReprintBill ? (
-                <button
-                  type="button"
-                  onClick={() => handleReprintBill(activeInvoice.id)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 text-xs font-semibold text-white hover:bg-orange-700"
-                >
-                  <Printer className="w-4 h-4" /> Print / Reprint Bill
-                </button>
-              ) : !activeInvoice && order.status !== 'cancelled' && activeItemCount > 0 && canGenerateBill ? (
-                <button
-                  type="button"
-                  disabled={billingBusy}
-                  onClick={handleGenerateAndPrintBill}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 text-xs font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
-                >
-                  <Printer className="w-4 h-4" /> {billingBusy ? 'Generating Bill...' : 'Generate & Print Bill'}
-                </button>
-              ) : null}
-              {canCollectPayment && (
-                <button
-                  type="button"
-                  disabled={billingBusy}
-                  onClick={() => handleOpenPayment(activeInvoice || undefined)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                >
-                  <Wallet className="w-4 h-4" /> Record Payment
-                </button>
-              )}
-              {activeInvoice && canRefund && Number(order.paid_amount) > 0 && (
-                <button
-                  type="button"
-                  onClick={() => handleOpenRefund(activeInvoice.id)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                >
-                  <RotateCcw className="w-4 h-4" /> Refund
-                </button>
-              )}
-              {!['paid', 'cancelled'].includes(order.status) && hasPermission('pos:view') && (
-                <Link
-                  to="/app/pos"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800"
-                >
-                  Open POS Terminal
-                </Link>
-              )}
+            {/* Compact Order Snapshot Strip — stays visible across every tab */}
+            <div className="border-t border-slate-200 bg-slate-50/70 grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-slate-200 text-xs">
+              <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Grand Total</div>
+                  <div className="text-sm font-extrabold text-slate-900 tabular-nums mt-0.5">
+                    {formatInr(order.grand_total)}
+                  </div>
+                </div>
+                <span className="text-[11px] font-medium text-slate-500 text-right tabular-nums">
+                  {activeUnits} {activeUnits === 1 ? 'unit' : 'units'} · {items.length} line{items.length === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Paid Amount</div>
+                  <div className="text-sm font-extrabold text-emerald-700 tabular-nums mt-0.5">
+                    {formatInr(order.paid_amount)}
+                  </div>
+                </div>
+                <span className="text-[11px] font-medium text-slate-500 text-right">
+                  {payments.length} payment{payments.length === 1 ? '' : 's'}
+                  {refunds.length > 0 ? ` · ${refunds.length} refund` : ''}
+                </span>
+              </div>
+              <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Balance Due</div>
+                  <div
+                    className={`text-sm font-extrabold tabular-nums mt-0.5 ${
+                      Number(order.due_amount) > 0.009 ? 'text-rose-700' : 'text-slate-700'
+                    }`}
+                  >
+                    {formatInr(order.due_amount)}
+                  </div>
+                </div>
+                <span className="text-[11px] font-mono text-slate-500 truncate max-w-[115px] text-right">
+                  {activeInvoice ? activeInvoice.invoice_number : 'Unbilled'}
+                </span>
+              </div>
+              <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Kitchen & GST</div>
+                  <div className="text-sm font-bold text-slate-800 mt-0.5">
+                    {kots.length} KOT{kots.length === 1 ? '' : 's'}{' '}
+                    {pendingKotUnits > 0 ? (
+                      <span className="text-orange-600 font-semibold">· {pendingKotUnits} pending</span>
+                    ) : (
+                      <span className="text-slate-500 font-medium">· Synced</span>
+                    )}
+                  </div>
+                </div>
+                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold uppercase text-slate-600 shrink-0">
+                  {order.tax_mode === 'igst' ? 'IGST' : 'CGST+SGST'}
+                </span>
+              </div>
             </div>
           </div>
 
-          {/* Balanced 2-Column Workspace: Ordered Items + Bill Summary */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* TOP-LEVEL TAB BAR — governs the workspace directly below the header */}
+          <Tabs
+            size="sm"
+            value={detailTab}
+            onChange={(nextTab) => {
+              setDetailTab(nextTab);
+              if (nextTab !== 'customer' && editingCustomer) {
+                setEditingCustomer(false);
+              }
+            }}
+            tabs={[
+              {
+                id: 'overview',
+                label: 'Items & Bill',
+                count: items.length,
+                icon: <Receipt className="w-4 h-4" />
+              },
+              {
+                id: 'kot',
+                label: 'Kitchen Tickets (KOT)',
+                count: kots.length,
+                icon: <ChefHat className="w-4 h-4" />
+              },
+              {
+                id: 'billing',
+                label: 'Invoices, Payments & Refunds',
+                count: invoices.length + payments.length + refunds.length,
+                icon: <CreditCard className="w-4 h-4" />
+              },
+              {
+                id: 'customer',
+                label: 'Customer & Notes',
+                icon: <User className="w-4 h-4" />
+              },
+              {
+                id: 'activity',
+                label: 'Activity Log',
+                count: activityLogs.length,
+                icon: <History className="w-4 h-4" />
+              }
+            ]}
+            rightSlot={
+              detailTab === 'overview' || detailTab === 'kot' ? (
+                !isOrderClosed && pendingKotUnits > 0 && canSendKot ? (
+                  <button
+                    type="button"
+                    disabled={kotBusy}
+                    onClick={handleSendKot}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    {kotBusy ? 'Sending...' : `Send KOT (${pendingKotUnits} pending)`}
+                  </button>
+                ) : null
+              ) : detailTab === 'billing' ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {!activeInvoice && !isOrderClosed && activeItemCount > 0 && canGenerateBill && (
+                    <button
+                      type="button"
+                      disabled={billingBusy}
+                      onClick={handleGenerateAndPrintBill}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-orange-300 bg-orange-50 text-orange-800 text-xs font-semibold hover:bg-orange-100 disabled:opacity-50"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      {billingBusy ? 'Generating...' : 'Generate & Print Bill'}
+                    </button>
+                  )}
+                  {canCollectPayment && (
+                    <button
+                      type="button"
+                      disabled={billingBusy}
+                      onClick={() => handleOpenPayment(activeInvoice || undefined)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 shadow-sm"
+                    >
+                      <Wallet className="w-3.5 h-3.5" /> Record Payment
+                    </button>
+                  )}
+                </div>
+              ) : detailTab === 'customer' && !isOrderClosed && canUpdateOrder ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    syncCustomerForm(order);
+                    setEditingCustomer((prev) => !prev);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-sm"
+                >
+                  <Edit2 className="w-3.5 h-3.5" /> {editingCustomer ? 'Cancel Edit' : 'Edit Customer & Notes'}
+                </button>
+              ) : null
+            }
+          />
+
+          {/* ACTIVE TAB PANEL CONTENT */}
+          {detailTab === 'overview' ? (
+            /* Balanced 2-Column Workspace: Ordered Items + Bill Summary */
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* LEFT COLUMN: Ordered Items Table */}
             <div className="lg:col-span-8 min-w-0">
               <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
@@ -538,7 +708,7 @@ export function OrderDetailsPage() {
             </div>
 
             {/* RIGHT COLUMN: Bill & Tax Breakdown */}
-            <div className="lg:col-span-4 min-w-0">
+            <div className="lg:col-span-4 min-w-0 lg:sticky lg:top-4">
               <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
                 <div className="px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50/70 font-bold text-sm text-slate-900">
                   Bill & Tax Breakdown
@@ -649,94 +819,7 @@ export function OrderDetailsPage() {
             </div>
           </div>
 
-          {/* FULL-WIDTH TABBED OPERATIONAL SECTION: Kitchen Tickets | Invoices & Payments | Customer & Notes */}
-          <div className="space-y-3">
-            <Tabs
-              size="sm"
-              value={detailTab}
-              onChange={(nextTab) => {
-                setDetailTab(nextTab);
-                if (nextTab !== 'customer' && editingCustomer) {
-                  setEditingCustomer(false);
-                }
-              }}
-              tabs={[
-                {
-                  id: 'kot',
-                  label: 'Kitchen Tickets (KOT)',
-                  count: kots.length,
-                  icon: <ChefHat className="w-4 h-4" />
-                },
-                {
-                  id: 'billing',
-                  label: 'Invoices, Payments & Refunds',
-                  count: invoices.length + payments.length + refunds.length,
-                  icon: <CreditCard className="w-4 h-4" />
-                },
-                {
-                  id: 'customer',
-                  label: 'Customer & Notes',
-                  icon: <User className="w-4 h-4" />
-                },
-                {
-                  id: 'activity',
-                  label: 'Activity Log',
-                  count: activityLogs.length,
-                  icon: <History className="w-4 h-4" />
-                }
-              ]}
-              rightSlot={
-                detailTab === 'kot' ? (
-                  !isOrderClosed && pendingKotUnits > 0 && canSendKot ? (
-                    <button
-                      type="button"
-                      disabled={kotBusy}
-                      onClick={handleSendKot}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      {kotBusy ? 'Sending...' : `Send KOT (${pendingKotUnits} pending)`}
-                    </button>
-                  ) : null
-                ) : detailTab === 'billing' ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {!activeInvoice && !isOrderClosed && activeItemCount > 0 && canGenerateBill && (
-                      <button
-                        type="button"
-                        disabled={billingBusy}
-                        onClick={handleGenerateAndPrintBill}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-orange-300 bg-orange-50 text-orange-800 text-xs font-semibold hover:bg-orange-100 disabled:opacity-50"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        {billingBusy ? 'Generating...' : 'Generate & Print Bill'}
-                      </button>
-                    )}
-                    {canCollectPayment && (
-                      <button
-                        type="button"
-                        disabled={billingBusy}
-                        onClick={() => handleOpenPayment(activeInvoice || undefined)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 shadow-sm"
-                      >
-                        <Wallet className="w-3.5 h-3.5" /> Record Payment
-                      </button>
-                    )}
-                  </div>
-                ) : detailTab === 'customer' && !isOrderClosed && canUpdateOrder ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      syncCustomerForm(order);
-                      setEditingCustomer((prev) => !prev);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-sm"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" /> {editingCustomer ? 'Cancel Edit' : 'Edit Customer & Notes'}
-                  </button>
-                ) : null
-              }
-            />
-
+          ) : (
             <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
               {detailTab === 'kot' ? (
                 kots.length === 0 ? (
@@ -1232,7 +1315,7 @@ export function OrderDetailsPage() {
                 </div>
               )}
             </div>
-          </div>
+          )}
         </div>
       )}
 

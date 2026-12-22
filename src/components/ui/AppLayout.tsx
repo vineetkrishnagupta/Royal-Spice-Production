@@ -1,5 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import React, {
+  Suspense,
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   ShoppingBag,
@@ -30,15 +41,18 @@ import {
   PanelLeftOpen
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { preloadCommonFooderChunks, preloadFooderChunk } from '../../app/routeLoaders';
 import { CommandPalette } from './CommandPalette';
 import { ErrorBoundary } from './ErrorBoundary';
 import { NetworkStatusBanner } from './NetworkStatusBanner';
 import { ResizeHandle, useMemoryToggle, useResizablePanel } from './Resizable';
+import { RouteContentSkeleton } from './StateViews';
 import { api } from '../../services/api';
 import { formatDateIst, todayDateInputIst } from '../../utils/format';
 import { usePlatformCapabilities } from '../../utils/platform';
 
 function prefetchFooderRoute(target: string) {
+  preloadFooderChunk(target);
   const path = target.split('?')[0];
   if (path === '/app/pos') {
     api.prefetch('/menu/categories?activeOnly=true');
@@ -94,6 +108,113 @@ interface NavItem {
   permission?: string[];
 }
 
+interface ShellSlotsSnapshot {
+  ownerId: string | null;
+  title: string;
+  headerCenter?: React.ReactNode;
+  rightPanel?: React.ReactNode;
+}
+
+interface AppShellStore {
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => ShellSlotsSnapshot;
+  set: (ownerId: string, next: Omit<ShellSlotsSnapshot, 'ownerId'>) => void;
+  clear: (ownerId: string) => void;
+}
+
+function createAppShellStore(initialTitle = 'VyaparBite POS'): AppShellStore {
+  let snapshot: ShellSlotsSnapshot = {
+    ownerId: null,
+    title: initialTitle,
+    headerCenter: undefined,
+    rightPanel: undefined
+  };
+  const listeners = new Set<() => void>();
+  const emit = () => {
+    for (const l of listeners) l();
+  };
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getSnapshot: () => snapshot,
+    set: (ownerId, next) => {
+      if (
+        snapshot.ownerId === ownerId &&
+        snapshot.title === next.title &&
+        snapshot.headerCenter === next.headerCenter &&
+        snapshot.rightPanel === next.rightPanel
+      ) {
+        return;
+      }
+      snapshot = { ownerId, ...next };
+      emit();
+    },
+    clear: (ownerId) => {
+      if (snapshot.ownerId === ownerId) {
+        snapshot = {
+          ownerId: null,
+          title: 'VyaparBite POS',
+          headerCenter: undefined,
+          rightPanel: undefined
+        };
+        emit();
+      }
+    }
+  };
+}
+
+const AppShellStoreContext = createContext<AppShellStore | null>(null);
+
+const PersistentMainContent = React.memo(function PersistentMainContent({
+  scrollContainerRef,
+  homePath,
+  isPosOrKotScreen,
+  pathname,
+  store
+}: {
+  scrollContainerRef: React.RefObject<HTMLDivElement | null>;
+  homePath: string;
+  isPosOrKotScreen: boolean;
+  pathname: string;
+  store: AppShellStore;
+}) {
+  const { rightPanel } = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  return (
+    <div ref={scrollContainerRef} className="flex-1 min-w-0 lg:overflow-y-auto print:overflow-visible">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={`w-full print:p-0 focus:outline-none ${
+          isPosOrKotScreen || rightPanel ? 'p-2.5 sm:p-4' : 'p-3 sm:p-5 lg:p-6'
+        }`}
+      >
+        <ErrorBoundary homePath={homePath}>
+          <Suspense fallback={<RouteContentSkeleton pathname={pathname} />}>
+            <div key={pathname} className="animate-ui-page">
+              <Outlet />
+            </div>
+          </Suspense>
+        </ErrorBoundary>
+      </main>
+    </div>
+  );
+});
+
+export function PersistentFooderShell() {
+  const store = useMemo(() => createAppShellStore(), []);
+  return (
+    <AppShellStoreContext.Provider value={store}>
+      <AppLayoutShellView store={store} isPersistentShell>
+        <Outlet />
+      </AppLayoutShellView>
+    </AppShellStoreContext.Provider>
+  );
+}
+
 export function AppLayout({
   title,
   headerCenter,
@@ -105,9 +226,70 @@ export function AppLayout({
   rightPanel?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const store = useContext(AppShellStoreContext);
+  const ownerId = useId();
+
+  useLayoutEffect(() => {
+    if (!store) return;
+    store.set(ownerId, { title, headerCenter, rightPanel });
+  }, [store, ownerId, title, headerCenter, rightPanel]);
+
+  useLayoutEffect(() => {
+    if (!store) return;
+    return () => {
+      store.clear(ownerId);
+    };
+  }, [store, ownerId]);
+
+  if (store) {
+    return <>{children}</>;
+  }
+
+  return (
+    <StandaloneAppLayout title={title} headerCenter={headerCenter} rightPanel={rightPanel}>
+      {children}
+    </StandaloneAppLayout>
+  );
+}
+
+function StandaloneAppLayout({
+  title,
+  headerCenter,
+  rightPanel,
+  children
+}: {
+  title: string;
+  headerCenter?: React.ReactNode;
+  rightPanel?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const store = useMemo(() => createAppShellStore(title), []);
+  const ownerId = useId();
+
+  useLayoutEffect(() => {
+    store.set(ownerId, { title, headerCenter, rightPanel });
+  }, [store, ownerId, title, headerCenter, rightPanel]);
+
+  return <AppLayoutShellView store={store}>{children}</AppLayoutShellView>;
+}
+
+function AppLayoutShellView({
+  store,
+  isPersistentShell = false,
+  children
+}: {
+  store: AppShellStore;
+  isPersistentShell?: boolean;
+  children: React.ReactNode;
+}) {
+  const { title, headerCenter, rightPanel } = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot
+  );
   const { session, publicConfig, theme, setQuickThemeMode, logout, hasPermission } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
@@ -132,7 +314,18 @@ export function AppLayout({
   useEffect(() => {
     setAccountOpen(false);
     setCommandOpen(false);
+    setSidebarOpen(false);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      preloadCommonFooderChunks();
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
@@ -846,23 +1039,33 @@ export function AppLayout({
           </div>
         )}
 
-        <div className="flex-1 min-w-0 lg:overflow-y-auto print:overflow-visible">
-            <main
-              id="main-content"
-              tabIndex={-1}
-              className={`w-full print:p-0 focus:outline-none ${
-                isPosOrKotScreen || rightPanel
-                  ? 'p-2.5 sm:p-4'
-                  : 'p-3 sm:p-5 lg:p-6'
-              }`}
-            >
-              <ErrorBoundary homePath={hasPermission('dashboard:view') ? '/app/dashboard' : '/app/pos'}>
-                <div key={location.pathname} className="animate-ui-page">
-                  {children}
-                </div>
-              </ErrorBoundary>
-            </main>
-        </div>
+        {isPersistentShell ? (
+          <PersistentMainContent
+            scrollContainerRef={scrollContainerRef}
+            homePath={hasPermission('dashboard:view') ? '/app/dashboard' : '/app/pos'}
+            isPosOrKotScreen={isPosOrKotScreen}
+            pathname={location.pathname}
+            store={store}
+          />
+        ) : (
+          <div ref={scrollContainerRef} className="flex-1 min-w-0 lg:overflow-y-auto print:overflow-visible">
+              <main
+                id="main-content"
+                tabIndex={-1}
+                className={`w-full print:p-0 focus:outline-none ${
+                  isPosOrKotScreen || rightPanel
+                    ? 'p-2.5 sm:p-4'
+                    : 'p-3 sm:p-5 lg:p-6'
+                }`}
+              >
+                <ErrorBoundary homePath={hasPermission('dashboard:view') ? '/app/dashboard' : '/app/pos'}>
+                  <div key={location.pathname} className="animate-ui-page">
+                    {children}
+                  </div>
+                </ErrorBoundary>
+              </main>
+          </div>
+        )}
       </div>
 
       <CommandPalette isOpen={commandOpen} onClose={() => setCommandOpen(false)} />

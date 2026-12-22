@@ -2768,7 +2768,7 @@ export function PosPage() {
                 <Loader2 className="w-3 h-3 animate-spin text-orange-600" />
                 <span>Loading {pendingOrderLabel || 'order'}...</span>
               </div>
-              <div className="h-4 w-20 rounded bg-slate-200 animate-pulse" />
+              <div className="h-4 w-20 rounded ui-shimmer" />
             </div>
           ) : (
             <>
