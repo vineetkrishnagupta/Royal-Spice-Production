@@ -56,9 +56,9 @@ function prefetchFooderRoute(target: string) {
     const today = todayDateInputIst();
     api.prefetch(`/reports/dashboard?from=${today}&to=${today}`);
   } else if (path === '/app/orders') {
-    api.prefetch('/orders?limit=100');
+    api.prefetch('/orders?limit=500');
   } else if (path === '/app/customers') {
-    api.prefetch('/customers?limit=200');
+    api.prefetch('/customers?limit=500');
   } else if (path === '/app/menu') {
     api.prefetch('/menu/categories');
     api.prefetch('/menu/items');
@@ -70,7 +70,7 @@ function prefetchFooderRoute(target: string) {
     api.prefetch('/staff/roles');
   } else if (path === '/app/reports') {
     const today = todayDateInputIst();
-    api.prefetch(`/reports/sales?from=${today}&to=${today}&groupBy=day`);
+    api.prefetch(`/reports/sales?from=${today}&to=${today}&limit=500&groupBy=day`);
   } else if (path === '/app/settings') {
     api.prefetch('/restaurant/profile');
   } else if (path === '/app/subscription') {

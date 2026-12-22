@@ -356,12 +356,14 @@ export function DonutBreakdownChart({
   title,
   subtitle,
   emptyText,
-  segments
+  segments,
+  valueFormatter = formatInr
 }: {
   title: string;
   subtitle?: string;
   emptyText: string;
   segments: DonutSegment[];
+  valueFormatter?: (v: number) => string;
 }) {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const total = segments.reduce((sum, s) => sum + s.value, 0);
@@ -433,7 +435,7 @@ export function DonutBreakdownChart({
                 {activeSlice ? activeSlice.label : 'Total'}
               </span>
               <span className="text-xs font-extrabold text-slate-900 tabular-nums">
-                {formatInr(activeSlice ? activeSlice.value : total)}
+                {valueFormatter(activeSlice ? activeSlice.value : total)}
               </span>
               {activeSlice && (
                 <span className="text-[10px] font-bold text-orange-600">{activeSlice.pct}%</span>
@@ -456,7 +458,7 @@ export function DonutBreakdownChart({
                     {s.sublabel && <span className="text-slate-400 truncate">({s.sublabel})</span>}
                   </div>
                   <div className="font-extrabold text-slate-900 tabular-nums shrink-0">
-                    {formatInr(s.value)} <span className="text-slate-400 font-semibold">· {s.pct}%</span>
+                    {valueFormatter(s.value)} <span className="text-slate-400 font-semibold">· {s.pct}%</span>
                   </div>
                 </div>
                 <div className="w-full h-1.5 rounded-full bg-slate-200/70 overflow-hidden">
@@ -479,13 +481,15 @@ export function RankedBarListCard({
   subtitle,
   emptyText,
   rows,
-  accentColor = 'bg-orange-600'
+  accentColor = 'bg-orange-600',
+  valueFormatter = formatInr
 }: {
   title: string;
   subtitle?: string;
   emptyText: string;
   rows: Array<{ key: string; label: string; amount: number; countLabel: string }>;
   accentColor?: string;
+  valueFormatter?: (v: number) => string;
 }) {
   const maxAmount = Math.max(1, ...rows.map((r) => r.amount));
 
@@ -514,8 +518,8 @@ export function RankedBarListCard({
                     <span className="font-semibold text-slate-800 truncate">{r.label}</span>
                   </div>
                   <div className="text-right shrink-0 tabular-nums">
-                    <span className="font-bold text-slate-900">{formatInr(r.amount)}</span>
-                    <span className="text-slate-400 ml-1.5">({r.countLabel})</span>
+                    <span className="font-bold text-slate-900">{valueFormatter(r.amount)}</span>
+                    {r.countLabel && <span className="text-slate-400 ml-1.5">({r.countLabel})</span>}
                   </div>
                 </div>
                 <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
@@ -527,6 +531,224 @@ export function RankedBarListCard({
               </div>
             );
           })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ReportBarChartCard({
+  title,
+  subtitle,
+  emptyText,
+  data,
+  valueType = 'currency',
+  defaultMode = 'bar'
+}: {
+  title: string;
+  subtitle?: string;
+  emptyText: string;
+  data: Array<{ key: string; label: string; value: number; secondaryLabel?: string }>;
+  valueType?: 'currency' | 'number';
+  defaultMode?: 'bar' | 'area';
+}) {
+  const [chartMode, setChartMode] = useState<'bar' | 'area'>(defaultMode);
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  const total = data.reduce((sum, d) => sum + Number(d.value || 0), 0);
+  const maxVal = Math.max(valueType === 'currency' ? 100 : 5, ...data.map((d) => Number(d.value || 0)));
+  const active = hoveredIdx !== null && data[hoveredIdx] ? data[hoveredIdx] : null;
+  const fmtVal = (v: number) => (valueType === 'currency' ? formatInr(v) : String(Math.round(v)));
+
+  const width = 640;
+  const height = 220;
+  const padL = 54;
+  const padR = 16;
+  const padT = 18;
+  const padB = 36;
+  const innerW = width - padL - padR;
+  const innerH = height - padT - padB;
+  const slotW = data.length > 0 ? innerW / data.length : innerW;
+  const barW = Math.max(8, Math.min(34, slotW * 0.62));
+  const labelStride = Math.max(1, Math.ceil(data.length / 8));
+
+  const xAt = (idx: number) => {
+    if (data.length <= 1) return padL + innerW / 2;
+    return padL + (idx / (data.length - 1)) * innerW;
+  };
+  const yAt = (val: number) => padT + innerH - (Math.max(0, val) / maxVal) * innerH;
+
+  const linePath = data
+    .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${xAt(idx).toFixed(1)} ${yAt(p.value).toFixed(1)}`)
+    .join(' ');
+  const areaPath =
+    data.length > 0
+      ? `${linePath} L ${xAt(data.length - 1).toFixed(1)} ${(padT + innerH).toFixed(1)} L ${xAt(0).toFixed(1)} ${(padT + innerH).toFixed(1)} Z`
+      : '';
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
+        <div className="min-w-0">
+          <h3 className="font-bold text-slate-900">{title}</h3>
+          <p className="text-xs text-slate-500 mt-0.5 truncate">
+            {active ? (
+              <>
+                <strong className="text-slate-900">{active.label}</strong>: {fmtVal(active.value)}
+                {active.secondaryLabel ? ` · ${active.secondaryLabel}` : ''}
+              </>
+            ) : (
+              subtitle || 'Hover or tap bars to inspect exact figures'
+            )}
+          </p>
+        </div>
+
+        {data.length >= 2 && (
+          <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200 shrink-0">
+            <button
+              type="button"
+              onClick={() => setChartMode('bar')}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
+                chartMode === 'bar' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <BarChart3 className="w-3 h-3" /> Bars
+            </button>
+            <button
+              type="button"
+              onClick={() => setChartMode('area')}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
+                chartMode === 'area' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <TrendingUp className="w-3 h-3" /> Trend
+            </button>
+          </div>
+        )}
+      </div>
+
+      {data.length === 0 || total <= 0 ? (
+        <div className="h-[210px] rounded-xl border border-dashed border-slate-200 bg-slate-50/60 flex items-center justify-center text-center px-4 text-xs text-slate-400">
+          {emptyText}
+        </div>
+      ) : (
+        <div className="w-full overflow-x-auto">
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            className="w-full min-w-[420px] h-auto select-none"
+            onMouseLeave={() => setHoveredIdx(null)}
+          >
+            <defs>
+              <linearGradient id="reportAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="rgb(var(--accent-500))" stopOpacity="0.3" />
+                <stop offset="100%" stopColor="rgb(var(--accent-500))" stopOpacity="0.02" />
+              </linearGradient>
+            </defs>
+            {[0, 0.5, 1].map((ratio) => {
+              const y = padT + innerH - ratio * innerH;
+              const v = Math.round(maxVal * ratio);
+              const tickLabel =
+                valueType === 'currency'
+                  ? `₹${v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : v}`
+                  : String(v);
+              return (
+                <g key={ratio}>
+                  <line
+                    x1={padL}
+                    x2={width - padR}
+                    y1={y}
+                    y2={y}
+                    stroke="#cbd5e1"
+                    strokeOpacity="0.55"
+                    strokeDasharray={ratio === 0 ? undefined : '4 4'}
+                  />
+                  <text x={padL - 8} y={y + 4} textAnchor="end" className="fill-slate-400 text-[10px] tabular-nums">
+                    {tickLabel}
+                  </text>
+                </g>
+              );
+            })}
+
+            {chartMode === 'area' && data.length >= 2 ? (
+              <>
+                <path d={areaPath} fill="url(#reportAreaGrad)" />
+                <path
+                  d={linePath}
+                  fill="none"
+                  stroke="rgb(var(--accent-600))"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {data.map((d, idx) => {
+                  const cx = xAt(idx);
+                  const cy = yAt(d.value);
+                  const isHovered = hoveredIdx === idx;
+                  return (
+                    <g key={d.key}>
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={isHovered ? 5.5 : 3.2}
+                        fill={isHovered ? '#ffffff' : 'rgb(var(--accent-600))'}
+                        stroke="rgb(var(--accent-600))"
+                        strokeWidth={isHovered ? 2.5 : 1.5}
+                      />
+                      <rect
+                        x={cx - Math.max(10, slotW / 2)}
+                        y={padT}
+                        width={Math.max(20, slotW)}
+                        height={innerH}
+                        fill="transparent"
+                        className="cursor-pointer"
+                        onMouseEnter={() => setHoveredIdx(idx)}
+                        onClick={() => setHoveredIdx(idx)}
+                      />
+                    </g>
+                  );
+                })}
+              </>
+            ) : (
+              data.map((d, idx) => {
+                const cx = padL + idx * slotW + slotW / 2;
+                const y = yAt(d.value);
+                const barH = Math.max(d.value > 0 ? 4 : 0, padT + innerH - y);
+                const isHovered = hoveredIdx === idx;
+                return (
+                  <g
+                    key={d.key}
+                    className="cursor-pointer"
+                    onMouseEnter={() => setHoveredIdx(idx)}
+                    onClick={() => setHoveredIdx(idx)}
+                  >
+                    <rect
+                      x={cx - barW / 2}
+                      y={y}
+                      width={barW}
+                      height={barH}
+                      rx={4}
+                      fill={isHovered ? 'rgb(var(--accent-700))' : 'rgb(var(--accent-500))'}
+                      fillOpacity={d.value > 0 ? (isHovered ? 1 : 0.88) : 0.15}
+                    />
+                  </g>
+                );
+              })
+            )}
+
+            {data.map((d, idx) => {
+              if (idx % labelStride !== 0 && idx !== data.length - 1) return null;
+              const x =
+                chartMode === 'area' && data.length >= 2
+                  ? xAt(idx)
+                  : padL + idx * slotW + slotW / 2;
+              const shortLabel = d.label.length > 12 ? `${d.label.slice(0, 11)}…` : d.label;
+              return (
+                <text key={`lbl-${d.key}`} x={x} y={height - 10} textAnchor="middle" className="fill-slate-500 text-[10px]">
+                  {shortLabel}
+                </text>
+              );
+            })}
+          </svg>
         </div>
       )}
     </div>

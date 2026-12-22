@@ -539,6 +539,9 @@ html[data-theme-mode="dark"] .ui-shimmer {
   .thermal-A4 {
     width: 210mm !important;
     max-width: 210mm !important;
-    font-size: 13px !important;
+    min-height: 277mm;
+    padding: 10mm !important;
+    font-size: 12px !important;
+    box-sizing: border-box !important;
   }
 }
