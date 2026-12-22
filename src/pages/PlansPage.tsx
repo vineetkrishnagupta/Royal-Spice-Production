@@ -112,9 +112,9 @@ export function PlansPage() {
   };
 
   return (
-    <SuperAdminLayout title="SaaS Subscription Plans">
+    <SuperAdminLayout title="Plans">
       <DataTable
-        title="SaaS Subscription Plans"
+        title="Subscription Plans"
         subtitle="Configure pricing, billing cycles, trial periods, and tenant quotas"
         loading={loading}
         rows={plans}

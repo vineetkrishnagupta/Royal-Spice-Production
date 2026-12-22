@@ -276,7 +276,7 @@ export function TenantsPage() {
   };
 
   return (
-    <SuperAdminLayout title="Restaurants (Tenants)">
+    <SuperAdminLayout title="Restaurants">
       <DataTable
         title="Registered Restaurants"
         subtitle="Manage tenant accounts, subscription plans, usage quotas, and access controls"

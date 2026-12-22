@@ -165,7 +165,7 @@ export function PlatformSettingsPage() {
   };
 
   return (
-    <SuperAdminLayout title="Platform Audit & Settings">
+    <SuperAdminLayout title="Settings">
       <div className="space-y-6">
         <div
           role="tablist"

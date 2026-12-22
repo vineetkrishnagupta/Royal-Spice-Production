@@ -277,7 +277,7 @@ export function SuperAdminDashboardPage() {
       : 0;
 
   return (
-    <SuperAdminLayout title="Platform Overview">
+    <SuperAdminLayout title="Dashboard">
       {loading || !data ? (
         <DashboardSkeleton />
       ) : (

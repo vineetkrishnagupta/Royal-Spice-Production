@@ -713,7 +713,7 @@ export function TenantDetailsPage() {
                       <UtensilsCrossed className="w-4 h-4 text-orange-600" />
                     </div>
                     <div className="text-xl font-extrabold text-slate-900 tabular-nums">
-                      {pluralize(usage?.menu_items || 0, 'dish', 'dishes')} ·{' '}
+                      {pluralize(usage?.menu_items || 0, 'item', 'items')} ·{' '}
                       {pluralize(usage?.tables || 0, 'table')}
                     </div>
                     <div className="flex items-center justify-between text-xs text-slate-500">
