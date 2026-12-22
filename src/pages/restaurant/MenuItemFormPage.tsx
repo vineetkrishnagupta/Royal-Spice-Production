@@ -386,7 +386,7 @@ export function MenuItemFormPage() {
       return;
     }
     if (!form.name.trim()) {
-      showToast('Dish / item name is required', 'error');
+      showToast('Menu item name is required', 'error');
       nameInputRef.current?.focus();
       return;
     }
@@ -542,16 +542,16 @@ export function MenuItemFormPage() {
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-100 shrink-0"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span className="hidden sm:inline">Menu Catalog</span>
+                <span className="hidden sm:inline">Menu</span>
               </Link>
               <div className="min-w-0">
                 <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">
-                  {isEdit ? `Edit Item — ${form.name || 'Menu Item'}` : 'Add New Menu Item'}
+                  {isEdit ? `Edit Menu Item — ${form.name || 'Menu Item'}` : 'Add New Menu Item'}
                 </h1>
                 <p className="text-xs text-slate-500">
                   {isEdit
-                    ? 'Update dish pricing, GST slab, portion variants, add-ons, or availability.'
-                    : 'Configure dish details, GST pricing, portion variants, add-ons, and dish image.'}
+                    ? 'Update item pricing, GST slab, portion variants, add-ons, or availability.'
+                    : 'Configure item details, GST pricing, portion variants, add-ons, and item photo.'}
                 </p>
               </div>
             </div>
@@ -592,13 +592,13 @@ export function MenuItemFormPage() {
               <section className="rounded-2xl border border-slate-200/90 bg-white shadow-sm p-5 sm:p-6 space-y-4">
                 <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
                   <UtensilsCrossed className="w-4 h-4 text-orange-600" />
-                  <h2 className="text-sm font-bold text-slate-900">Dish Details</h2>
+                  <h2 className="text-sm font-bold text-slate-900">Item Details</h2>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="sm:col-span-2">
                     <label className="block text-sm font-medium text-slate-700 mb-1">
-                      Item / Dish Name *
+                      Item Name *
                     </label>
                     <input
                       ref={nameInputRef}
@@ -802,7 +802,7 @@ export function MenuItemFormPage() {
 
                 <div className="space-y-3 pt-1">
                   <div>
-                    <div className="text-xs font-bold text-slate-700 mb-1.5">Dish GST Pricing Mode</div>
+                    <div className="text-xs font-bold text-slate-700 mb-1.5">Item GST Pricing Mode</div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <button
                         type="button"
@@ -815,7 +815,7 @@ export function MenuItemFormPage() {
                       >
                         <div className="text-xs font-extrabold text-slate-900">GST Excluded</div>
                         <div className="text-[11px] text-slate-500">
-                          GST is calculated extra on top of dish price
+                          GST is calculated extra on top of item price
                         </div>
                       </button>
 
@@ -830,7 +830,7 @@ export function MenuItemFormPage() {
                       >
                         <div className="text-xs font-extrabold text-slate-900">GST Included</div>
                         <div className="text-[11px] text-slate-500">
-                          Entered dish price already includes GST
+                          Entered item price already includes GST
                         </div>
                       </button>
                     </div>
@@ -838,7 +838,7 @@ export function MenuItemFormPage() {
                       <p className="mt-1.5 text-[11px] text-amber-700 font-medium">
                         Note: Restaurant GST Rule is set to{' '}
                         <strong>{storeGstMode === 'included' ? 'GST Included' : 'GST Excluded'}</strong>{' '}
-                        globally in Settings. Switch Settings to <strong>Product Wise</strong> to use this dish-level rule.
+                        globally in Settings. Switch Settings to <strong>Product Wise</strong> to use this item-level rule.
                       </p>
                     )}
                   </div>
@@ -1008,7 +1008,7 @@ export function MenuItemFormPage() {
                   <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-5 text-center text-xs text-slate-500">
                     No modifier groups created yet. You can create them anytime from{' '}
                     <Link to="/app/menu?tab=modifiers" className="text-orange-600 font-semibold hover:underline">
-                      Menu Management → Modifiers
+                      Menu → Modifiers
                     </Link>
                     .
                   </div>
@@ -1061,12 +1061,12 @@ export function MenuItemFormPage() {
 
             {/* Right Sidebar Column */}
             <div className="lg:col-span-4 space-y-5 lg:sticky lg:top-4">
-              {/* Dish Image */}
+              {/* Item Image */}
               <section className="rounded-2xl border border-slate-200/90 bg-white shadow-sm p-5 space-y-3">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                   <div className="flex items-center gap-2">
                     <ImagePlus className="w-4 h-4 text-orange-600" />
-                    <h2 className="text-sm font-bold text-slate-900">Dish Photo</h2>
+                    <h2 className="text-sm font-bold text-slate-900">Item Photo</h2>
                   </div>
                   {selectedImageFile && (
                     <button
@@ -1092,7 +1092,7 @@ export function MenuItemFormPage() {
                     <div className="aspect-square w-full max-w-[260px] mx-auto rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                       <img
                         src={activePreviewImage}
-                        alt={form.name || 'Dish preview'}
+                        alt={form.name || 'Item preview'}
                         className="w-full h-full object-cover"
                       />
                     </div>
@@ -1111,7 +1111,7 @@ export function MenuItemFormPage() {
                     className="w-full aspect-square max-w-[260px] mx-auto rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 hover:bg-slate-100/70 hover:border-orange-400 transition-colors flex flex-col items-center justify-center gap-2 p-4 text-center"
                   >
                     <ImagePlus className="w-7 h-7 text-slate-400" />
-                    <div className="text-xs font-semibold text-slate-700">Click to upload dish image</div>
+                    <div className="text-xs font-semibold text-slate-700">Click to upload item photo</div>
                     <div className="text-[11px] text-slate-400">PNG, JPG, or WEBP · 1:1 Crop & Resize</div>
                   </button>
                 )}
@@ -1133,7 +1133,7 @@ export function MenuItemFormPage() {
                         <span className={`w-1.5 h-1.5 rounded-full ${foodMeta.dotClass}`} />
                       </span>
                       <span className="font-bold text-sm text-slate-900 truncate">
-                        {form.name.trim() || 'Sample Dish Name'}
+                        {form.name.trim() || 'Sample Item Name'}
                       </span>
                     </div>
                     <span
@@ -1250,8 +1250,8 @@ export function MenuItemFormPage() {
 
       <ImageCropResizeModal
         file={cropFile}
-        title="Crop & Resize Dish Photo (1:1)"
-        subtitle="Frame your dish cleanly in a 1:1 square and pick the output resolution."
+        title="Crop & Resize Item Photo (1:1)"
+        subtitle="Frame your menu item cleanly in a 1:1 square and pick the output resolution."
         confirmLabel="Use Cropped Photo"
         defaultFitMode="cover"
         defaultBgColor="transparent"

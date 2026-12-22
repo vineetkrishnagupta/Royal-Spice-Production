@@ -300,7 +300,7 @@ export function OrderDetailsPage() {
                   title="Back to Orders & Bills"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                  <span className="hidden sm:inline">Orders</span>
+                  <span className="hidden sm:inline">Orders & Bills</span>
                 </button>
 
                 <div className="space-y-1.5 min-w-0">

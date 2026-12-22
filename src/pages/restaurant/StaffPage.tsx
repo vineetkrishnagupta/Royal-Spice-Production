@@ -253,7 +253,7 @@ export function StaffPage() {
   };
 
   return (
-    <AppLayout title="Staff & Role Permissions">
+    <AppLayout title="Staff">
       <div className="space-y-6">
         <Tabs
           size="sm"

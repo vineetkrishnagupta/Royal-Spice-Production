@@ -82,7 +82,7 @@ export function PosTransferMergeModal({
                   )}
                 </div>
                 <div className="text-xs text-slate-500 truncate mt-0.5">
-                  {selectedOrder.customer_name || 'Walk-in Guest'} ·{' '}
+                  {selectedOrder.customer_name || 'Walk-in Customer'} ·{' '}
                   {(selectedOrder.items || []).filter((i: any) => !i.is_cancelled).length} active items
                 </div>
               </div>
@@ -268,7 +268,7 @@ export function PosTransferMergeModal({
                       </div>
                       <div className="flex items-center justify-between gap-2 mt-1.5 text-xs">
                         <span className="text-slate-500 truncate">
-                          {ao.customer_name || 'Walk-in Guest'}
+                          {ao.customer_name || 'Walk-in Customer'}
                         </span>
                         <span className="font-extrabold text-slate-900 tabular-nums shrink-0">
                           {formatInr(ao.grand_total)}

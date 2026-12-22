@@ -180,7 +180,7 @@ export function PrintPreviewModal({
           </div>
           <div>
             <span className="text-slate-600">Customer Name : </span>
-            <strong className="text-slate-900">{data.customer_name || 'Walk-in Guest'}</strong>
+            <strong className="text-slate-900">{data.customer_name || 'Walk-in Customer'}</strong>
           </div>
           {data.customer_phone && (
             <div>

@@ -130,7 +130,7 @@ export function DashboardPage() {
   const igstShare = totalTax > 0 ? Math.max(0, 100 - cgstShare - sgstShare) : 0;
 
   return (
-    <AppLayout title="Restaurant Dashboard">
+    <AppLayout title="Dashboard">
       <div className="space-y-5">
         {/* Date Filter & Quick Presets Toolbar */}
         <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -567,7 +567,7 @@ export function DashboardPage() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               <div className="lg:col-span-5 min-w-0">
                 <RankedBarListCard
-                  title="Top-Selling Dishes"
+                  title="Top-Selling Items"
                   subtitle="Best performers ranked by revenue & quantity"
                   emptyText="No items sold in this date range."
                   accentColor="bg-orange-600"

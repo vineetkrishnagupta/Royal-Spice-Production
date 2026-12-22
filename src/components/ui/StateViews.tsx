@@ -163,6 +163,38 @@ export function SubscriptionSkeleton() {
   );
 }
 
+export function ReportsHubSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading reports hub" className="space-y-5">
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-2">
+          <Skeleton className="h-6 w-40" />
+          <Skeleton className="h-3 w-72 bg-slate-200/60" />
+        </div>
+        <Skeleton className="h-9 w-60 rounded-xl" />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        {Array.from({ length: 9 }).map((_, idx) => (
+          <div key={idx} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Skeleton className="w-9 h-9 rounded-xl" />
+                <Skeleton className="h-4 w-24" />
+              </div>
+              <Skeleton className="h-5 w-20 rounded-full" />
+            </div>
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 space-y-2">
+              <Skeleton className="h-4 w-36" />
+              <Skeleton className="h-3 w-full bg-slate-200/60" />
+              <Skeleton className="h-3 w-3/4 bg-slate-200/60" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function ReportsSkeleton() {
   return (
     <div aria-busy="true" aria-label="Loading report" className="space-y-4">
@@ -176,19 +208,9 @@ export function ReportsSkeleton() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
-          <Skeleton className="h-4 w-44" />
-          <Skeleton className="h-3 w-52 bg-slate-200/60" />
-          <Skeleton className="h-44 w-full rounded-xl" />
-        </div>
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-          <Skeleton className="h-4 w-36" />
-          <div className="flex justify-center py-2">
-            <Skeleton className="w-28 h-28 rounded-full" />
-          </div>
-          <Skeleton className="h-8 w-full rounded-xl" />
-        </div>
+      <div className="inline-flex items-center gap-1 rounded-xl bg-white border border-slate-200 p-1 shadow-sm">
+        <Skeleton className="h-8 w-28 rounded-lg" />
+        <Skeleton className="h-8 w-36 rounded-lg" />
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
@@ -546,7 +568,12 @@ export function RouteContentSkeleton({ pathname = '/app/dashboard' }: { pathname
     );
   }
   if (path.startsWith('/app/orders/')) return <OrderDetailsSkeleton />;
-  if (path === '/app/reports') return <ReportsSkeleton />;
+  if (path === '/app/reports') {
+    const hasSelectedReport =
+      pathname.includes('report=') ||
+      (typeof window !== 'undefined' && window.location.search.includes('report='));
+    return hasSelectedReport ? <ReportsSkeleton /> : <ReportsHubSkeleton />;
+  }
   if (path === '/app/subscription') return <SubscriptionSkeleton />;
   if (path === '/app/settings') return <FormSkeleton fields={8} hasTabs={7} hasHeaderMedia />;
   if (path === '/app/onboarding') return <FormSkeleton fields={6} hasTabs={6} hasHeaderMedia={false} />;
