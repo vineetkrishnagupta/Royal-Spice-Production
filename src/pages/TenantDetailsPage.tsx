@@ -29,10 +29,24 @@ import {
   TenantStaffTab
 } from '../components/tenants/TenantDataTabs';
 import { Modal } from '../components/ui/Modal';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { FormSkeleton } from '../components/ui/StateViews';
 import { useToast } from '../components/ui/ToastContext';
 import { api, ApiError } from '../services/api';
 import { formatDateIst, formatDateTimeIst, formatInr } from '../utils/format';
+import {
+  getCitiesForState,
+  INDIAN_STATE_NAMES,
+  resolveIndianStateName
+} from '../data/indiaLocations';
+import {
+  sanitizeDigitsInput,
+  sanitizePhoneInput,
+  validateEmail,
+  validateIndianMobile,
+  validateIndianPhone,
+  validatePinCode
+} from '../utils/validators';
 
 type TenantDetailTab =
   | 'overview'
@@ -103,7 +117,7 @@ function buildEditFormState(t: any) {
     status: (t?.status || 'active') as 'active' | 'suspended' | 'inactive',
     suspensionReason: t?.suspension_reason || '',
     city: t?.city || '',
-    state: t?.state || '',
+    state: resolveIndianStateName(t?.state) || t?.state || '',
     pinCode: t?.pin_code || '',
     address: t?.address || '',
     phone: t?.restaurant_phone || t?.owner_mobile || '',
@@ -141,6 +155,7 @@ export function TenantDetailsPage() {
   const [notFoundError, setNotFoundError] = useState<string | null>(null);
 
   const [editForm, setEditForm] = useState(() => buildEditFormState(detail?.tenant));
+  const [editErrors, setEditErrors] = useState<Record<string, string | undefined>>({});
   const [savingEdit, setSavingEdit] = useState(false);
 
   const [showSubPanel, setShowSubPanel] = useState(false);
@@ -238,16 +253,38 @@ export function TenantDetailsPage() {
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!id || savingEdit) return;
+    const errs: Record<string, string | undefined> = {};
+    if (editForm.name.trim().length < 2) errs.name = 'Legal name must be at least 2 characters';
+    if (editForm.displayName.trim().length < 2) errs.displayName = 'Display name must be at least 2 characters';
+    const pinErr = validatePinCode(editForm.pinCode);
+    if (pinErr) errs.pinCode = pinErr;
+    const phoneErr = validateIndianPhone(editForm.phone);
+    if (phoneErr) errs.phone = phoneErr;
+    const emailErr = validateEmail(editForm.email);
+    if (emailErr) errs.email = emailErr;
+    if (editForm.ownerName.trim() && editForm.ownerName.trim().length < 2) {
+      errs.ownerName = 'Owner name must be at least 2 characters';
+    }
+    const ownerMobErr = validateIndianMobile(editForm.ownerMobile);
+    if (ownerMobErr) errs.ownerMobile = ownerMobErr;
+    const ownerEmailErr = validateEmail(editForm.ownerEmail);
+    if (ownerEmailErr) errs.ownerEmail = ownerEmailErr;
+    setEditErrors(errs);
+    if (Object.values(errs).some(Boolean)) {
+      showToast('Please fix the highlighted validation errors', 'error');
+      return;
+    }
+
     setSavingEdit(true);
     try {
       await api.patch(`/super-admin/tenants/${id}`, {
-        name: editForm.name,
-        displayName: editForm.displayName,
+        name: editForm.name.trim(),
+        displayName: editForm.displayName.trim(),
         businessType: editForm.businessType,
         status: editForm.status,
         suspensionReason: editForm.status === 'active' ? null : editForm.suspensionReason || null,
         city: editForm.city || null,
-        state: editForm.state || null,
+        state: resolveIndianStateName(editForm.state) || editForm.state || null,
         pinCode: editForm.pinCode || null,
         address: editForm.address || null,
         phone: editForm.phone || null,
@@ -256,6 +293,7 @@ export function TenantDetailsPage() {
         ownerMobile: editForm.ownerMobile || undefined,
         ownerEmail: editForm.ownerEmail.trim()
       });
+      setEditErrors({});
       showToast('Restaurant details saved', 'success');
       await loadAll();
     } catch (err) {
@@ -878,9 +916,15 @@ export function TenantDetailsPage() {
                       type="text"
                       required
                       value={editForm.name}
-                      onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                      onChange={(e) => {
+                        setEditForm({ ...editForm, name: e.target.value });
+                        setEditErrors((p) => ({ ...p, name: undefined }));
+                      }}
+                      className={`w-full rounded-xl border px-3.5 py-2 text-sm ${
+                        editErrors.name ? 'border-red-400' : 'border-slate-300'
+                      }`}
                     />
+                    {editErrors.name && <p className="mt-1 text-xs text-red-600">{editErrors.name}</p>}
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Display Name *</label>
@@ -888,9 +932,15 @@ export function TenantDetailsPage() {
                       type="text"
                       required
                       value={editForm.displayName}
-                      onChange={(e) => setEditForm({ ...editForm, displayName: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                      onChange={(e) => {
+                        setEditForm({ ...editForm, displayName: e.target.value });
+                        setEditErrors((p) => ({ ...p, displayName: undefined }));
+                      }}
+                      className={`w-full rounded-xl border px-3.5 py-2 text-sm ${
+                        editErrors.displayName ? 'border-red-400' : 'border-slate-300'
+                      }`}
                     />
+                    {editErrors.displayName && <p className="mt-1 text-xs text-red-600">{editErrors.displayName}</p>}
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Business Type</label>
@@ -947,38 +997,80 @@ export function TenantDetailsPage() {
                     <label className="block text-xs font-semibold text-slate-700 mb-1">PIN Code</label>
                     <input
                       type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="e.g. 560001"
                       value={editForm.pinCode}
-                      onChange={(e) => setEditForm({ ...editForm, pinCode: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                      onChange={(e) => {
+                        const clean = sanitizeDigitsInput(e.target.value, 6);
+                        setEditForm({ ...editForm, pinCode: clean });
+                        setEditErrors((p) => ({
+                          ...p,
+                          pinCode: clean ? validatePinCode(clean) : undefined
+                        }));
+                      }}
+                      onBlur={() =>
+                        setEditErrors((p) => ({ ...p, pinCode: validatePinCode(editForm.pinCode) }))
+                      }
+                      className={`w-full rounded-xl border px-3.5 py-2 text-sm font-mono ${
+                        editErrors.pinCode ? 'border-red-400' : 'border-slate-300'
+                      }`}
                     />
+                    {editErrors.pinCode && <p className="mt-1 text-xs text-red-600">{editErrors.pinCode}</p>}
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">City</label>
-                    <input
-                      type="text"
-                      value={editForm.city}
-                      onChange={(e) => setEditForm({ ...editForm, city: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">State</label>
+                    <SearchableSelect
+                      size="sm"
+                      value={resolveIndianStateName(editForm.state) || editForm.state}
+                      options={INDIAN_STATE_NAMES}
+                      clearable
+                      onChange={(nextState) => {
+                        const validCities = getCitiesForState(nextState);
+                        const keepCity = nextState && validCities.includes(editForm.city) ? editForm.city : '';
+                        setEditForm({ ...editForm, state: nextState, city: keepCity });
+                      }}
+                      placeholder="Select state / UT"
+                      searchPlaceholder="Search state or UT..."
+                      ariaLabel="Restaurant State"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">State</label>
-                    <input
-                      type="text"
-                      value={editForm.state}
-                      onChange={(e) => setEditForm({ ...editForm, state: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">City</label>
+                    <SearchableSelect
+                      size="sm"
+                      value={editForm.city}
+                      options={getCitiesForState(editForm.state)}
+                      disabled={!editForm.state}
+                      allowCustom
+                      clearable
+                      onChange={(nextCity) => setEditForm({ ...editForm, city: nextCity })}
+                      placeholder={editForm.state ? 'Search & select city' : 'Select state first'}
+                      searchPlaceholder="Search city..."
+                      emptyText="Type town name to add it"
+                      ariaLabel="Restaurant City"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Restaurant Phone</label>
                     <input
                       type="tel"
+                      inputMode="tel"
+                      placeholder="9876543210 or 080-41234567"
                       value={editForm.phone}
-                      onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                      onChange={(e) => {
+                        setEditForm({ ...editForm, phone: sanitizePhoneInput(e.target.value) });
+                        setEditErrors((p) => ({ ...p, phone: undefined }));
+                      }}
+                      onBlur={() =>
+                        setEditErrors((p) => ({ ...p, phone: validateIndianPhone(editForm.phone) }))
+                      }
+                      className={`w-full rounded-xl border px-3.5 py-2 text-sm ${
+                        editErrors.phone ? 'border-red-400' : 'border-slate-300'
+                      }`}
                     />
+                    {editErrors.phone && <p className="mt-1 text-xs text-red-600">{editErrors.phone}</p>}
                   </div>
 
                   <div>
@@ -986,9 +1078,18 @@ export function TenantDetailsPage() {
                     <input
                       type="email"
                       value={editForm.email}
-                      onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                      onChange={(e) => {
+                        setEditForm({ ...editForm, email: e.target.value });
+                        setEditErrors((p) => ({ ...p, email: undefined }));
+                      }}
+                      onBlur={() =>
+                        setEditErrors((p) => ({ ...p, email: validateEmail(editForm.email) }))
+                      }
+                      className={`w-full rounded-xl border px-3.5 py-2 text-sm ${
+                        editErrors.email ? 'border-red-400' : 'border-slate-300'
+                      }`}
                     />
+                    {editErrors.email && <p className="mt-1 text-xs text-red-600">{editErrors.email}</p>}
                   </div>
                 </div>
 
@@ -1002,27 +1103,53 @@ export function TenantDetailsPage() {
                       <input
                         type="text"
                         value={editForm.ownerName}
-                        onChange={(e) => setEditForm({ ...editForm, ownerName: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                        onChange={(e) => {
+                          setEditForm({ ...editForm, ownerName: e.target.value });
+                          setEditErrors((p) => ({ ...p, ownerName: undefined }));
+                        }}
+                        className={`w-full rounded-xl border px-3.5 py-2 text-sm ${
+                          editErrors.ownerName ? 'border-red-400' : 'border-slate-300'
+                        }`}
                       />
+                      {editErrors.ownerName && <p className="mt-1 text-xs text-red-600">{editErrors.ownerName}</p>}
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Owner Mobile</label>
                       <input
                         type="tel"
+                        inputMode="tel"
+                        placeholder="e.g. 9876543210"
                         value={editForm.ownerMobile}
-                        onChange={(e) => setEditForm({ ...editForm, ownerMobile: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                        onChange={(e) => {
+                          setEditForm({ ...editForm, ownerMobile: sanitizePhoneInput(e.target.value) });
+                          setEditErrors((p) => ({ ...p, ownerMobile: undefined }));
+                        }}
+                        onBlur={() =>
+                          setEditErrors((p) => ({ ...p, ownerMobile: validateIndianMobile(editForm.ownerMobile) }))
+                        }
+                        className={`w-full rounded-xl border px-3.5 py-2 text-sm ${
+                          editErrors.ownerMobile ? 'border-red-400' : 'border-slate-300'
+                        }`}
                       />
+                      {editErrors.ownerMobile && <p className="mt-1 text-xs text-red-600">{editErrors.ownerMobile}</p>}
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Owner Email</label>
                       <input
                         type="email"
                         value={editForm.ownerEmail}
-                        onChange={(e) => setEditForm({ ...editForm, ownerEmail: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                        onChange={(e) => {
+                          setEditForm({ ...editForm, ownerEmail: e.target.value });
+                          setEditErrors((p) => ({ ...p, ownerEmail: undefined }));
+                        }}
+                        onBlur={() =>
+                          setEditErrors((p) => ({ ...p, ownerEmail: validateEmail(editForm.ownerEmail) }))
+                        }
+                        className={`w-full rounded-xl border px-3.5 py-2 text-sm ${
+                          editErrors.ownerEmail ? 'border-red-400' : 'border-slate-300'
+                        }`}
                       />
+                      {editErrors.ownerEmail && <p className="mt-1 text-xs text-red-600">{editErrors.ownerEmail}</p>}
                     </div>
                   </div>
                 </div>
