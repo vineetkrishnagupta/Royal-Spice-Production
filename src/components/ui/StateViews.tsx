@@ -221,14 +221,36 @@ export function FormSkeleton({
   );
 }
 
-export function AppShellSkeleton() {
+export function RouteContentSkeleton({ pathname = '/' }: { pathname?: string }) {
+  const path = pathname.split('?')[0];
+  if (path.startsWith('/tenants/') && path !== '/tenants') {
+    return <TenantDetailsSkeleton />;
+  }
+  if (path === '/tenants' || path === '/plans') {
+    return (
+      <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
+        <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50/60 flex items-center justify-between gap-3">
+          <Skeleton className="h-5 w-44" />
+          <Skeleton className="h-9 w-48 rounded-xl" />
+        </div>
+        <TableSkeleton columns={6} rows={6} />
+      </div>
+    );
+  }
+  if (path === '/settings') {
+    return <FormSkeleton fields={3} includeTable hasTabs={2} hasHeaderMedia={false} />;
+  }
+  return <DashboardSkeleton />;
+}
+
+export function AppShellSkeleton({ pathname = '/' }: { pathname?: string }) {
   return (
     <div aria-busy="true" aria-label="Loading console" className="min-h-screen lg:h-[100dvh] lg:overflow-hidden flex bg-slate-50">
       <aside className="hidden lg:flex w-64 bg-slate-950 flex-col justify-between p-4 shrink-0">
         <div className="space-y-4">
           <Skeleton className="h-10 w-full rounded-xl bg-slate-800" />
           <div className="space-y-2">
-            {Array.from({ length: 5 }).map((_, idx) => (
+            {Array.from({ length: 4 }).map((_, idx) => (
               <Skeleton key={idx} className="h-10 w-full rounded-xl bg-slate-800/80" />
             ))}
           </div>
@@ -240,8 +262,8 @@ export function AppShellSkeleton() {
           <Skeleton className="h-6 w-40" />
           <Skeleton className="h-6 w-32 rounded-full hidden sm:block" />
         </header>
-        <div className="flex-1 p-3 sm:p-4 lg:p-5 w-full">
-          <DashboardSkeleton />
+        <div className="flex-1 overflow-hidden p-3 sm:p-4 lg:p-5 w-full">
+          <RouteContentSkeleton pathname={pathname} />
         </div>
       </div>
     </div>

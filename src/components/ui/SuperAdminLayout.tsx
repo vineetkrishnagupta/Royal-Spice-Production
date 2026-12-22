@@ -1,5 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import React, {
+  Suspense,
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Building2,
@@ -18,14 +29,17 @@ import {
   PanelLeftOpen
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { preloadCommonSuperAdminChunks, preloadSuperAdminChunk } from '../../app/routeLoaders';
 import { CommandPalette } from './CommandPalette';
 import { ErrorBoundary } from './ErrorBoundary';
 import { NetworkStatusBanner } from './NetworkStatusBanner';
 import { ResizeHandle, useMemoryToggle, useResizablePanel } from './Resizable';
+import { RouteContentSkeleton } from './StateViews';
 import { api } from '../../services/api';
 import { usePlatformCapabilities } from '../../utils/platform';
 
 function prefetchSuperAdminRoute(target: string) {
+  preloadSuperAdminChunk(target);
   const path = target.split('?')[0];
   if (path === '/') {
     api.prefetch('/super-admin/dashboard');
@@ -49,10 +63,99 @@ function getInitials(name?: string | null, fallback?: string | null) {
   return src.slice(0, 2).toUpperCase();
 }
 
+interface SaShellStore {
+  subscribe: (fn: () => void) => () => void;
+  getTitle: () => string;
+  set: (ownerId: string, title: string) => void;
+  clear: (ownerId: string) => void;
+}
+
+function createSaShellStore(initialTitle = 'VyaparBite Admin'): SaShellStore {
+  let owner: string | null = null;
+  let title = initialTitle;
+  const listeners = new Set<() => void>();
+  const emit = () => {
+    for (const fn of listeners) fn();
+  };
+  return {
+    subscribe: (fn) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    getTitle: () => title,
+    set: (ownerId, nextTitle) => {
+      if (owner === ownerId && title === nextTitle) return;
+      owner = ownerId;
+      title = nextTitle;
+      emit();
+    },
+    clear: (ownerId) => {
+      if (owner === ownerId) {
+        owner = null;
+        title = 'VyaparBite Admin';
+        emit();
+      }
+    }
+  };
+}
+
+const SaShellStoreContext = createContext<SaShellStore | null>(null);
+
+export function PersistentSuperAdminShell() {
+  const store = useMemo(() => createSaShellStore(), []);
+  return (
+    <SaShellStoreContext.Provider value={store}>
+      <SuperAdminShellView store={store} isPersistentShell>
+        <Outlet />
+      </SuperAdminShellView>
+    </SaShellStoreContext.Provider>
+  );
+}
+
 export function SuperAdminLayout({ title, children }: { title: string; children: React.ReactNode }) {
+  const store = useContext(SaShellStoreContext);
+  const ownerId = useId();
+
+  useLayoutEffect(() => {
+    if (!store) return;
+    store.set(ownerId, title);
+  }, [store, ownerId, title]);
+
+  useLayoutEffect(() => {
+    if (!store) return;
+    return () => store.clear(ownerId);
+  }, [store, ownerId]);
+
+  if (store) {
+    return <>{children}</>;
+  }
+
+  return <StandaloneSaLayout title={title}>{children}</StandaloneSaLayout>;
+}
+
+function StandaloneSaLayout({ title, children }: { title: string; children: React.ReactNode }) {
+  const store = useMemo(() => createSaShellStore(title), []);
+  const ownerId = useId();
+  useLayoutEffect(() => {
+    store.set(ownerId, title);
+  }, [store, ownerId, title]);
+  return <SuperAdminShellView store={store}>{children}</SuperAdminShellView>;
+}
+
+function SuperAdminShellView({
+  store,
+  isPersistentShell = false,
+  children
+}: {
+  store: SaShellStore;
+  isPersistentShell?: boolean;
+  children: React.ReactNode;
+}) {
+  const title = useSyncExternalStore(store.subscribe, store.getTitle);
   const { session, publicConfig, themeMode, setThemeMode, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
@@ -70,7 +173,18 @@ export function SuperAdminLayout({ title, children }: { title: string; children:
   useEffect(() => {
     setAccountOpen(false);
     setCommandOpen(false);
+    setSidebarOpen(false);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      preloadCommonSuperAdminChunks();
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
@@ -347,12 +461,20 @@ export function SuperAdminLayout({ title, children }: { title: string; children:
 
         <NetworkStatusBanner />
 
-        <div className="flex-1 min-w-0 lg:overflow-y-auto">
+        <div ref={scrollContainerRef} className="flex-1 min-w-0 lg:overflow-y-auto">
           <main id="main-content" tabIndex={-1} className="p-3 sm:p-4 lg:p-5 w-full focus:outline-none">
             <ErrorBoundary homePath="/">
-              <div key={location.pathname} className="animate-ui-page">
-                {children}
-              </div>
+              {isPersistentShell ? (
+                <Suspense fallback={<RouteContentSkeleton pathname={location.pathname} />}>
+                  <div key={location.pathname} className="animate-ui-page">
+                    <Outlet />
+                  </div>
+                </Suspense>
+              ) : (
+                <div key={location.pathname} className="animate-ui-page">
+                  {children}
+                </div>
+              )}
             </ErrorBoundary>
           </main>
         </div>
