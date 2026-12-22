@@ -20,6 +20,7 @@ billingRouter.use(authenticate, requireTenantUser);
 async function fetchHydratedInvoice(client: PoolClient, tenantId: string, invoiceId: string) {
   const invRes = await client.query(
     `SELECT i.*, o.order_number, o.service_charge_amount,
+            o.delivery_address, o.order_notes, o.discount_reason,
             o.is_payment_held, o.payment_hold_note, o.payment_held_at, o.table_id,
             (SELECT COALESCE(SUM(r.amount), 0) FROM refunds r WHERE r.invoice_id = i.id) AS refunded_total
      FROM invoices i
