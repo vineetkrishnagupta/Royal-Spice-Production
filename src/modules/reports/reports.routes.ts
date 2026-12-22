@@ -228,6 +228,8 @@ reportsRouter.get('/dashboard', requirePermission('dashboard:view', 'reports:vie
           COALESCE(SUM(igst_amount) FILTER (WHERE status <> 'cancelled'), 0)::numeric(12,2) AS igst_total,
           COALESCE(SUM(discount_amount) FILTER (WHERE status <> 'cancelled'), 0)::numeric(12,2) AS discount_total,
           COALESCE(SUM(service_charge_amount) FILTER (WHERE status <> 'cancelled'), 0)::numeric(12,2) AS service_charge_total,
+          COALESCE(SUM(packaging_charge_amount) FILTER (WHERE status <> 'cancelled'), 0)::numeric(12,2) AS packaging_charge_total,
+          COALESCE(SUM(delivery_charge_amount) FILTER (WHERE status <> 'cancelled'), 0)::numeric(12,2) AS delivery_charge_total,
           COALESCE(SUM(paid_amount) FILTER (WHERE status <> 'cancelled'), 0)::numeric(12,2) AS paid_total,
           COALESCE(SUM(due_amount) FILTER (WHERE status <> 'cancelled'), 0)::numeric(12,2) AS due_total
          FROM orders
@@ -422,6 +424,8 @@ reportsRouter.get('/dashboard', requirePermission('dashboard:view', 'reports:vie
           igstTotal: Number(kpi.igst_total),
           discountTotal: Number(kpi.discount_total),
           serviceChargeTotal: Number(kpi.service_charge_total),
+          packagingChargeTotal: Number(kpi.packaging_charge_total || 0),
+          deliveryChargeTotal: Number(kpi.delivery_charge_total || 0),
           paidTotal: Number(kpi.paid_total),
           dueTotal: Number(kpi.due_total),
           refundTotal: Number(refundRes.rows[0]?.refund_total || 0),
@@ -735,7 +739,8 @@ reportsRouter.get('/orders', requirePermission('reports:view'), async (req, res,
                 dt.table_number, dt.floor_section, o.customer_name, o.customer_phone,
                 COALESCE(u.full_name, 'Staff') AS cashier_name,
                 o.guest_count, o.subtotal, o.discount_amount, o.taxable_amount,
-                o.tax_amount, o.service_charge_amount, o.grand_total, o.paid_amount, o.due_amount,
+                o.tax_amount, o.service_charge_amount, o.packaging_charge_amount, o.delivery_charge_amount,
+                o.grand_total, o.paid_amount, o.due_amount,
                 o.created_at,
                 COALESCE((
                   SELECT string_agg(DISTINCT UPPER(pm.payment_method), ', ')

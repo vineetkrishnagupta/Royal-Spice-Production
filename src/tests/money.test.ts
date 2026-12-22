@@ -109,4 +109,152 @@ describe('Decimal-Safe Indian GST & Billing Engine', () => {
     expect(res.roundOff).toBe('-0.13');
     expect(res.grandTotal).toBe('545.00');
   });
+
+  it('applies packaging, delivery (with free threshold), service charge dine-in filter, and overrides cleanly', () => {
+    const baseLines = [
+      {
+        id: 'a',
+        quantity: 1,
+        unitPrice: '300.00',
+        modifiersUnitTotal: '0',
+        discountType: 'none' as const,
+        discountValue: '0',
+        taxRatePercent: '5.00',
+        taxInclusive: false
+      }
+    ];
+
+    // Delivery order below free delivery threshold (500): gets packaging (flat 20) + delivery (flat 40), skips dine-in-only service charge
+    const delRes = calculateBillTotals({
+      orderType: 'delivery',
+      lines: baseLines,
+      billDiscountType: 'none',
+      billDiscountValue: '0',
+      taxMode: 'cgst_sgst',
+      serviceChargeEnabled: true,
+      serviceChargePercent: '5',
+      serviceChargeDineInOnly: true,
+      packagingChargeEnabled: true,
+      packagingChargeType: 'flat',
+      packagingChargeValue: '20',
+      packagingChargeApplyTo: 'takeaway_delivery',
+      deliveryChargeEnabled: true,
+      deliveryChargeType: 'flat',
+      deliveryChargeValue: '40',
+      deliveryFreeAbove: '500',
+      enableRoundOff: false
+    });
+    expect(delRes.taxAmount).toBe('15.00');
+    expect(delRes.serviceChargeAmount).toBe('0.00');
+    expect(delRes.packagingChargeAmount).toBe('20.00');
+    expect(delRes.deliveryChargeAmount).toBe('40.00');
+    expect(delRes.grandTotal).toBe('375.00');
+
+    // Delivery order meeting free delivery threshold (600 >= 500): delivery becomes 0
+    const freeDelRes = calculateBillTotals({
+      orderType: 'delivery',
+      lines: [{ ...baseLines[0], quantity: 2 }],
+      billDiscountType: 'none',
+      billDiscountValue: '0',
+      taxMode: 'cgst_sgst',
+      serviceChargeEnabled: false,
+      serviceChargePercent: '0',
+      packagingChargeEnabled: true,
+      packagingChargeType: 'percent',
+      packagingChargeValue: '5',
+      packagingChargeApplyTo: 'takeaway_delivery',
+      deliveryChargeEnabled: true,
+      deliveryChargeType: 'flat',
+      deliveryChargeValue: '40',
+      deliveryFreeAbove: '500',
+      enableRoundOff: false
+    });
+    expect(freeDelRes.packagingChargeAmount).toBe('30.00'); // 5% of 600
+    expect(freeDelRes.deliveryChargeAmount).toBe('0.00'); // Free above 500
+
+    // Per-order overrides work on Dine-In too
+    const overrideRes = calculateBillTotals({
+      orderType: 'dine_in',
+      lines: baseLines,
+      billDiscountType: 'none',
+      billDiscountValue: '0',
+      taxMode: 'cgst_sgst',
+      serviceChargeEnabled: true,
+      serviceChargePercent: '10',
+      serviceChargeOverride: false, // Waived by manager
+      packagingChargeEnabled: false,
+      packagingChargeOverride: '15', // Custom box charge added
+      enableRoundOff: false
+    });
+    expect(overrideRes.serviceChargeAmount).toBe('0.00');
+    expect(overrideRes.packagingChargeAmount).toBe('15.00');
+    expect(overrideRes.grandTotal).toBe('330.00');
+  });
+
+  it('enforces store GST pricing modes: included, excluded, and product_wise', () => {
+    const mixedLines = [
+      {
+        id: 'i1',
+        quantity: 1,
+        unitPrice: '105.00',
+        modifiersUnitTotal: '0',
+        discountType: 'none' as const,
+        discountValue: '0',
+        taxRatePercent: '5.00',
+        taxInclusive: true
+      },
+      {
+        id: 'i2',
+        quantity: 1,
+        unitPrice: '100.00',
+        modifiersUnitTotal: '0',
+        discountType: 'none' as const,
+        discountValue: '0',
+        taxRatePercent: '5.00',
+        taxInclusive: false
+      }
+    ];
+
+    const productWise = calculateBillTotals({
+      gstPricingMode: 'product_wise',
+      lines: mixedLines,
+      billDiscountType: 'none',
+      billDiscountValue: '0',
+      taxMode: 'cgst_sgst',
+      serviceChargeEnabled: false,
+      serviceChargePercent: '0',
+      enableRoundOff: false
+    });
+    // Item 1 inclusive: 100 + 5 = 105; Item 2 exclusive: 100 + 5 = 105 => 210.00
+    expect(productWise.taxableAmount).toBe('200.00');
+    expect(productWise.taxAmount).toBe('10.00');
+    expect(productWise.grandTotal).toBe('210.00');
+
+    const forceIncluded = calculateBillTotals({
+      gstPricingMode: 'included',
+      lines: mixedLines,
+      billDiscountType: 'none',
+      billDiscountValue: '0',
+      taxMode: 'cgst_sgst',
+      serviceChargeEnabled: false,
+      serviceChargePercent: '0',
+      enableRoundOff: false
+    });
+    expect(forceIncluded.grandTotal).toBe('205.00'); // 105 + 100
+
+    const forceExcluded = calculateBillTotals({
+      gstPricingMode: 'excluded',
+      lines: mixedLines,
+      billDiscountType: 'none',
+      billDiscountValue: '0',
+      taxMode: 'cgst_sgst',
+      serviceChargeEnabled: false,
+      serviceChargePercent: '0',
+      enableRoundOff: false
+    });
+    // Item 1 becomes 105 + 5.25 = 110.25; Item 2 is 105.00 -> 215.25
+    expect(forceExcluded.taxableAmount).toBe('205.00');
+    expect(forceExcluded.taxAmount).toBe('10.25');
+    expect(forceExcluded.grandTotal).toBe('215.25');
+  });
 });

@@ -7,6 +7,9 @@ Decimal.set({
 
 export type DiscountType = 'none' | 'percent' | 'fixed';
 export type TaxMode = 'cgst_sgst' | 'igst';
+export type GstPricingMode = 'included' | 'excluded' | 'product_wise';
+export type OrderType = 'dine_in' | 'takeaway' | 'delivery';
+export type ChargeType = 'flat' | 'percent';
 
 export interface BillableLineInput {
   id: string;
@@ -37,11 +40,25 @@ export interface CalculatedLineResult {
 
 export interface BillCalculationInput {
   lines: BillableLineInput[];
+  orderType?: OrderType;
+  gstPricingMode?: GstPricingMode;
   billDiscountType: DiscountType;
   billDiscountValue: number | string;
   taxMode: TaxMode;
   serviceChargeEnabled: boolean;
   serviceChargePercent: number | string;
+  serviceChargeDineInOnly?: boolean;
+  serviceChargeOverride?: boolean | null;
+  packagingChargeEnabled?: boolean;
+  packagingChargeType?: ChargeType;
+  packagingChargeValue?: number | string;
+  packagingChargeApplyTo?: 'takeaway_delivery' | 'all';
+  packagingChargeOverride?: number | string | null;
+  deliveryChargeEnabled?: boolean;
+  deliveryChargeType?: ChargeType;
+  deliveryChargeValue?: number | string;
+  deliveryFreeAbove?: number | string | null;
+  deliveryChargeOverride?: number | string | null;
   enableRoundOff: boolean;
 }
 
@@ -57,6 +74,8 @@ export interface BillCalculationResult {
   igstAmount: string;
   taxAmount: string;
   serviceChargeAmount: string;
+  packagingChargeAmount: string;
+  deliveryChargeAmount: string;
   roundOff: string;
   grandTotal: string;
 }
@@ -161,11 +180,17 @@ export function calculateBillTotals(input: BillCalculationInput): BillCalculatio
 
     let taxable: Decimal;
     let taxAmt: Decimal;
+    const effectiveTaxInclusive =
+      input.gstPricingMode === 'included'
+        ? true
+        : input.gstPricingMode === 'excluded'
+        ? false
+        : Boolean(l.raw.taxInclusive);
 
     if (rate.lte(ZERO)) {
       taxable = netAmount;
       taxAmt = ZERO;
-    } else if (l.raw.taxInclusive) {
+    } else if (effectiveTaxInclusive) {
       const divisor = new Decimal(1).plus(rate.div(HUNDRED));
       taxable = netAmount.div(divisor).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
       taxAmt = netAmount.minus(taxable);
@@ -211,14 +236,75 @@ export function calculateBillTotals(input: BillCalculationInput): BillCalculatio
     };
   });
 
+  const effectiveOrderType: OrderType = input.orderType || 'dine_in';
   const postDiscountBase = Decimal.max(ZERO, afterItemDiscTotal.minus(billDiscountTotal));
+  const hasOrderItems = subtotal.gt(ZERO);
+
+  // 1. Service Charge
   const servicePct = new Decimal(input.serviceChargePercent || 0);
+  const serviceChargeAllowed =
+    input.serviceChargeOverride === true
+      ? true
+      : input.serviceChargeOverride === false
+      ? false
+      : Boolean(input.serviceChargeEnabled) &&
+        (!input.serviceChargeDineInOnly || effectiveOrderType === 'dine_in');
   const serviceChargeAmount =
-    input.serviceChargeEnabled && servicePct.gt(ZERO) && postDiscountBase.gt(ZERO)
+    hasOrderItems && serviceChargeAllowed && servicePct.gt(ZERO) && postDiscountBase.gt(ZERO)
       ? postDiscountBase.mul(servicePct).div(HUNDRED).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
       : ZERO;
 
-  const rawGrandTotal = totalNetBeforeService.plus(serviceChargeAmount);
+  // 2. Packaging Charge
+  let packagingChargeAmount = ZERO;
+  if (hasOrderItems) {
+    if (input.packagingChargeOverride !== undefined && input.packagingChargeOverride !== null) {
+      packagingChargeAmount = Decimal.max(ZERO, new Decimal(input.packagingChargeOverride)).toDecimalPlaces(
+        2,
+        Decimal.ROUND_HALF_UP
+      );
+    } else if (input.packagingChargeEnabled) {
+      const pkgApplies =
+        input.packagingChargeApplyTo === 'all' ||
+        effectiveOrderType === 'takeaway' ||
+        effectiveOrderType === 'delivery';
+      const pkgVal = new Decimal(input.packagingChargeValue || 0);
+      if (pkgApplies && pkgVal.gt(ZERO)) {
+        packagingChargeAmount =
+          input.packagingChargeType === 'percent'
+            ? postDiscountBase.mul(pkgVal).div(HUNDRED).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+            : pkgVal.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+      }
+    }
+  }
+
+  // 3. Delivery Charge
+  let deliveryChargeAmount = ZERO;
+  if (hasOrderItems) {
+    if (input.deliveryChargeOverride !== undefined && input.deliveryChargeOverride !== null) {
+      deliveryChargeAmount = Decimal.max(ZERO, new Decimal(input.deliveryChargeOverride)).toDecimalPlaces(
+        2,
+        Decimal.ROUND_HALF_UP
+      );
+    } else if (input.deliveryChargeEnabled && effectiveOrderType === 'delivery') {
+      const freeThreshold =
+        input.deliveryFreeAbove !== undefined && input.deliveryFreeAbove !== null && input.deliveryFreeAbove !== ''
+          ? new Decimal(input.deliveryFreeAbove)
+          : null;
+      const isFreeDelivery = freeThreshold !== null && freeThreshold.gt(ZERO) && postDiscountBase.gte(freeThreshold);
+      const delVal = new Decimal(input.deliveryChargeValue || 0);
+      if (!isFreeDelivery && delVal.gt(ZERO)) {
+        deliveryChargeAmount =
+          input.deliveryChargeType === 'percent'
+            ? postDiscountBase.mul(delVal).div(HUNDRED).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+            : delVal.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+      }
+    }
+  }
+
+  const rawGrandTotal = totalNetBeforeService
+    .plus(serviceChargeAmount)
+    .plus(packagingChargeAmount)
+    .plus(deliveryChargeAmount);
   const finalGrandTotal = input.enableRoundOff
     ? rawGrandTotal.toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
     : rawGrandTotal;
@@ -236,6 +322,8 @@ export function calculateBillTotals(input: BillCalculationInput): BillCalculatio
     igstAmount: formatMoney(totalIgst),
     taxAmount: formatMoney(totalTax),
     serviceChargeAmount: formatMoney(serviceChargeAmount),
+    packagingChargeAmount: formatMoney(packagingChargeAmount),
+    deliveryChargeAmount: formatMoney(deliveryChargeAmount),
     roundOff: formatMoney(roundOff),
     grandTotal: formatMoney(finalGrandTotal)
   };
