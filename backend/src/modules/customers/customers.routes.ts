@@ -51,7 +51,7 @@ customersRouter.get(
       const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
       const status = typeof req.query.status === 'string' ? req.query.status : 'all';
       const page = Math.max(1, Number(req.query.page || 1));
-      const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
+      const limit = Math.min(500, Math.max(1, Number(req.query.limit || 50)));
       const offset = (page - 1) * limit;
 
       const data = await withReqTenant(req, async (client) => {

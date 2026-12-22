@@ -45,15 +45,15 @@ export function CustomersPage() {
   const { showToast } = useToast();
   const canManage = hasPermission('customers:manage');
 
-  const [loading, setLoading] = useState(() => !api.peek('/customers?limit=200'));
+  const [loading, setLoading] = useState(() => !api.peek('/customers?limit=500'));
   const [customers, setCustomers] = useState<any[]>(
-    () => api.peek<{ items: any[] }>('/customers?limit=200')?.items || []
+    () => api.peek<{ items: any[] }>('/customers?limit=500')?.items || []
   );
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [summary, setSummary] = useState(
     () =>
       api.peek<{ summary?: { totalCustomers: number; activeCustomers: number; repeatCustomers: number; totalRevenue: number } }>(
-        '/customers?limit=200'
+        '/customers?limit=500'
       )?.summary || {
         totalCustomers: 0,
         activeCustomers: 0,
@@ -103,7 +103,7 @@ export function CustomersPage() {
   } | null>(null);
 
   const loadCustomers = useCallback(async () => {
-    const params = new URLSearchParams({ limit: '200' });
+    const params = new URLSearchParams({ limit: '500' });
     if (statusFilter !== 'all') params.set('status', statusFilter);
     const key = `/customers?${params.toString()}`;
     const cached = api.peek<{

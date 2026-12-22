@@ -30,7 +30,7 @@ kotRouter.get('/', requirePermission('kot:view', 'pos:view'), async (req, res, n
     const toDate = isoDateRe.test(rawTo) ? rawTo : '';
     const rawLimit = Number(req.query.limit);
     const limitVal =
-      Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(200, Math.floor(rawLimit)) : null;
+      Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(500, Math.floor(rawLimit)) : null;
 
     const rows = await withReqTenant(req, async (client) => {
       const params: unknown[] = [req.auth!.tenantId];

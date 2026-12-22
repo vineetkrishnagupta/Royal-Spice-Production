@@ -217,7 +217,7 @@ export function CommandPalette({
     }
 
     if (hasPermission('customers:view', 'customers:manage')) {
-      const custRes = api.peek<{ items: any[] }>('/customers?limit=200');
+      const custRes = api.peek<{ items: any[] }>('/customers?limit=500');
       for (const c of (custRes?.items || []).slice(0, 15)) {
         list.push({
           id: `cust-${c.id}`,

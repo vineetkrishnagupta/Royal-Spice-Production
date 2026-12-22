@@ -36,8 +36,8 @@ export function OrdersPage() {
   };
 
   // Orders & Bills state
-  const [orders, setOrders] = useState<any[]>(() => api.peek<{ items: any[] }>('/orders?limit=100')?.items || []);
-  const [loading, setLoading] = useState(() => !api.peek<{ items: any[] }>('/orders?limit=100'));
+  const [orders, setOrders] = useState<any[]>(() => api.peek<{ items: any[] }>('/orders?limit=500')?.items || []);
+  const [loading, setLoading] = useState(() => !api.peek<{ items: any[] }>('/orders?limit=500'));
   const [billingBusyId, setBillingBusyId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -46,10 +46,10 @@ export function OrdersPage() {
 
   // KOTs History state
   const [kots, setKots] = useState<any[]>(
-    () => api.peek<any[]>('/kot?activeOnly=false&limit=200') || []
+    () => api.peek<any[]>('/kot?activeOnly=false&limit=500') || []
   );
   const [kotsLoading, setKotsLoading] = useState(
-    () => !api.peek<any[]>('/kot?activeOnly=false&limit=200')
+    () => !api.peek<any[]>('/kot?activeOnly=false&limit=500')
   );
   const [kotsRefreshing, setKotsRefreshing] = useState(false);
   const [kotStatusFilter, setKotStatusFilter] = useState('');
@@ -66,7 +66,7 @@ export function OrdersPage() {
 
   const loadOrders = useCallback(
     async (forceRefresh = false) => {
-      const qs = new URLSearchParams({ limit: '100' });
+      const qs = new URLSearchParams({ limit: '500' });
       if (statusFilter) qs.set('status', statusFilter);
       if (typeFilter === 'hold') {
         qs.set('heldOnly', 'true');
@@ -103,7 +103,7 @@ export function OrdersPage() {
 
   const loadKotsHistory = useCallback(
     async (forceRefresh = false) => {
-      const qs = new URLSearchParams({ activeOnly: 'false', limit: '200' });
+      const qs = new URLSearchParams({ activeOnly: 'false', limit: '500' });
       if (kotStatusFilter) qs.set('status', kotStatusFilter);
       if (kotTypeFilter) qs.set('orderType', kotTypeFilter);
       if (kotStationFilter) qs.set('station', kotStationFilter);
