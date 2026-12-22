@@ -53,7 +53,7 @@ export function DataTable<T>({
   searchAccessor,
   toolbarRight,
   defaultPageSize = 10,
-  pageSizeOptions = [10, 25, 50, 100],
+  pageSizeOptions = [10, 25, 50, 100, 250, 500],
   initialSortKey,
   initialSortDir = 'asc',
   onRowClick
