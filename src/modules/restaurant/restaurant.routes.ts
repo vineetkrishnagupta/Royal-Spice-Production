@@ -12,7 +12,15 @@ import {
 import { validateBody } from '../../middleware/validate.js';
 import { writeAuditLog } from '../../utils/audit.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
+import {
+  optionalEmailSchema,
+  optionalFssaiSchema,
+  optionalGstinSchema,
+  optionalIndianPhoneSchema,
+  optionalPinCodeSchema
+} from '../../utils/validators.js';
 import { storeUploadedImage } from '../files/storage.service.js';
+import { normalizePosSettings, PosSettingsSchema } from './posSettings.js';
 
 export const restaurantRouter = Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -50,6 +58,7 @@ restaurantRouter.get('/profile', requirePermission('settings:view', 'pos:view', 
       return {
         tenant: tenantRes.rows[0],
         settings: settingsRes.rows[0],
+        posSettings: normalizePosSettings(settingsRes.rows[0]?.pos_settings),
         branches: branchesRes.rows,
         taxRates: taxRatesRes.rows,
         printers: printersRes.rows
@@ -68,11 +77,11 @@ const UpdateProfileSchema = z.object({
   address: z.string().trim().max(500).optional().nullable(),
   city: z.string().trim().max(100).optional().nullable(),
   state: z.string().trim().max(100).optional().nullable(),
-  pinCode: z.string().trim().max(15).optional().nullable(),
-  phone: z.string().trim().max(25).optional().nullable(),
-  email: z.string().trim().email().optional().nullable().or(z.literal('')),
-  gstin: z.string().trim().max(20).optional().nullable(),
-  fssaiNumber: z.string().trim().max(20).optional().nullable(),
+  pinCode: optionalPinCodeSchema,
+  phone: optionalIndianPhoneSchema,
+  email: optionalEmailSchema,
+  gstin: optionalGstinSchema,
+  fssaiNumber: optionalFssaiSchema,
   invoicePrefix: z.string().trim().min(1).max(20).optional(),
   kotPrefix: z.string().trim().min(1).max(20).optional(),
   orderPrefix: z.string().trim().min(1).max(20).optional(),
@@ -116,23 +125,45 @@ restaurantRouter.patch(
           );
         }
 
+        const curSettingsRes = await client.query<{
+          address: string | null;
+          city: string | null;
+          state: string | null;
+          pin_code: string | null;
+          phone: string | null;
+          email: string | null;
+          gstin: string | null;
+          fssai_number: string | null;
+          receipt_header: string | null;
+          receipt_footer: string | null;
+        }>(
+          `SELECT address, city, state, pin_code, phone, email, gstin, fssai_number, receipt_header, receipt_footer
+           FROM restaurant_settings WHERE tenant_id = $1`,
+          [req.auth!.tenantId]
+        );
+        const cur = curSettingsRes.rows[0];
+        const resolveNullable = <K extends keyof NonNullable<typeof cur>>(
+          incoming: string | null | undefined,
+          key: K
+        ) => (incoming !== undefined ? (incoming || null) : (cur?.[key] ?? null));
+
         const settingsRes = await client.query(
           `UPDATE restaurant_settings
-           SET address = COALESCE($1, address),
-               city = COALESCE($2, city),
-               state = COALESCE($3, state),
-               pin_code = COALESCE($4, pin_code),
-               phone = COALESCE($5, phone),
-               email = COALESCE($6, email),
-               gstin = COALESCE($7, gstin),
-               fssai_number = COALESCE($8, fssai_number),
+           SET address = $1,
+               city = $2,
+               state = $3,
+               pin_code = $4,
+               phone = $5,
+               email = $6,
+               gstin = $7,
+               fssai_number = $8,
                invoice_prefix = COALESCE($9, invoice_prefix),
                kot_prefix = COALESCE($10, kot_prefix),
                order_prefix = COALESCE($11, order_prefix),
                date_format = COALESCE($12, date_format),
                time_format = COALESCE($13, time_format),
-               receipt_header = COALESCE($14, receipt_header),
-               receipt_footer = COALESCE($15, receipt_footer),
+               receipt_header = $14,
+               receipt_footer = $15,
                gst_mode = COALESCE($16, gst_mode),
                tax_inclusive_default = COALESCE($17, tax_inclusive_default),
                service_charge_enabled = COALESCE($18, service_charge_enabled),
@@ -150,21 +181,21 @@ restaurantRouter.patch(
            WHERE tenant_id = $30
            RETURNING *`,
           [
-            b.address === undefined ? null : b.address,
-            b.city === undefined ? null : b.city,
-            b.state === undefined ? null : b.state,
-            b.pinCode === undefined ? null : b.pinCode,
-            b.phone === undefined ? null : b.phone,
-            b.email === '' ? null : (b.email ?? null),
-            b.gstin === undefined ? null : b.gstin,
-            b.fssaiNumber === undefined ? null : b.fssaiNumber,
+            resolveNullable(b.address, 'address'),
+            resolveNullable(b.city, 'city'),
+            resolveNullable(b.state, 'state'),
+            resolveNullable(b.pinCode, 'pin_code'),
+            resolveNullable(b.phone, 'phone'),
+            resolveNullable(b.email, 'email'),
+            resolveNullable(b.gstin, 'gstin'),
+            resolveNullable(b.fssaiNumber, 'fssai_number'),
             b.invoicePrefix ?? null,
             b.kotPrefix ?? null,
             b.orderPrefix ?? null,
             b.dateFormat ?? null,
             b.timeFormat ?? null,
-            b.receiptHeader === undefined ? null : b.receiptHeader,
-            b.receiptFooter === undefined ? null : b.receiptFooter,
+            resolveNullable(b.receiptHeader, 'receipt_header'),
+            resolveNullable(b.receiptFooter, 'receipt_footer'),
             b.gstMode ?? null,
             b.taxInclusiveDefault ?? null,
             b.serviceChargeEnabled ?? null,
@@ -427,13 +458,17 @@ restaurantRouter.patch(
 // Branches (Plan-limit enforced)
 const BranchSchema = z.object({
   name: z.string().trim().min(2).max(150),
-  code: z.string().trim().min(2).max(40).toUpperCase(),
+  code: z
+    .string()
+    .trim()
+    .regex(/^[A-Z0-9_-]{2,40}$/i, 'Branch code may use letters, numbers, hyphens, or underscores')
+    .toUpperCase(),
   address: z.string().trim().max(500).optional().nullable(),
   city: z.string().trim().max(100).optional().nullable(),
   state: z.string().trim().max(100).optional().nullable(),
-  pinCode: z.string().trim().max(15).optional().nullable(),
-  phone: z.string().trim().max(25).optional().nullable(),
-  email: z.string().trim().email().optional().nullable().or(z.literal('')),
+  pinCode: optionalPinCodeSchema,
+  phone: optionalIndianPhoneSchema,
+  email: optionalEmailSchema,
   isActive: z.boolean().optional().default(true)
 });
 
@@ -506,31 +541,48 @@ restaurantRouter.patch(
   async (req, res, next) => {
     try {
       const row = await withReqTenant(req, async (client) => {
+        const b = req.body;
+        const curRes = await client.query<{
+          address: string | null;
+          city: string | null;
+          state: string | null;
+          pin_code: string | null;
+          phone: string | null;
+          email: string | null;
+        }>(
+          `SELECT address, city, state, pin_code, phone, email
+           FROM branches WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL`,
+          [req.params.id, req.auth!.tenantId]
+        );
+        if (!curRes.rows[0]) throw new NotFoundError('Branch not found');
+        const cur = curRes.rows[0];
+        const nextVal = <K extends keyof typeof cur>(val: string | null | undefined, key: K) =>
+          val !== undefined ? (val || null) : cur[key];
+
         const r = await client.query(
           `UPDATE branches
            SET name = COALESCE($1, name),
-               address = COALESCE($2, address),
-               city = COALESCE($3, city),
-               state = COALESCE($4, state),
-               pin_code = COALESCE($5, pin_code),
-               phone = COALESCE($6, phone),
-               email = COALESCE($7, email),
+               address = $2,
+               city = $3,
+               state = $4,
+               pin_code = $5,
+               phone = $6,
+               email = $7,
                is_active = COALESCE($8, is_active)
            WHERE id = $9 AND tenant_id = $10 AND archived_at IS NULL RETURNING *`,
           [
-            req.body.name ?? null,
-            req.body.address ?? null,
-            req.body.city ?? null,
-            req.body.state ?? null,
-            req.body.pinCode ?? null,
-            req.body.phone ?? null,
-            req.body.email === '' ? null : (req.body.email ?? null),
-            req.body.isActive ?? null,
+            b.name ?? null,
+            nextVal(b.address, 'address'),
+            nextVal(b.city, 'city'),
+            nextVal(b.state, 'state'),
+            nextVal(b.pinCode, 'pin_code'),
+            nextVal(b.phone, 'phone'),
+            nextVal(b.email, 'email'),
+            b.isActive ?? null,
             req.params.id,
             req.auth!.tenantId
           ]
         );
-        if (!r.rows[0]) throw new NotFoundError('Branch not found');
         return r.rows[0];
       });
       res.json({ success: true, data: row });
@@ -688,6 +740,45 @@ restaurantRouter.patch(
           }
         }
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+restaurantRouter.patch(
+  '/pos-settings',
+  requireActiveSubscription,
+  requirePermission('settings:manage'),
+  validateBody(PosSettingsSchema),
+  async (req, res, next) => {
+    try {
+      const nextPosSettings = normalizePosSettings(req.body);
+      const updated = await withReqTenant(req, async (client) => {
+        const r = await client.query<{ pos_settings: unknown }>(
+          `UPDATE restaurant_settings
+           SET pos_settings = $1::jsonb
+           WHERE tenant_id = $2
+           RETURNING pos_settings`,
+          [JSON.stringify(nextPosSettings), req.auth!.tenantId]
+        );
+
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'RESTAURANT_POS_SETTINGS_UPDATED',
+          entityType: 'restaurant_settings',
+          summary: `Updated POS workflow and KDS display settings`,
+          metadata: nextPosSettings as unknown as Record<string, unknown>,
+          ipAddress: req.ip
+        });
+
+        return normalizePosSettings(r.rows[0]?.pos_settings ?? nextPosSettings);
+      });
+
+      res.json({ success: true, data: { posSettings: updated } });
     } catch (err) {
       next(err);
     }

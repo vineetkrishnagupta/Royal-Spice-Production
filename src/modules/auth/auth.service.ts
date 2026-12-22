@@ -7,6 +7,7 @@ import { loadUserAuthContext } from '../../middleware/auth.js';
 import { provisionTenantDefaults } from '../tenants/provisioning.service.js';
 import { writeAuditLog } from '../../utils/audit.js';
 import {
+  AppError,
   BadRequestError,
   ConflictError,
   ForbiddenError,
@@ -180,8 +181,11 @@ export async function loginUser(input: LoginInput) {
       failed_login_attempts: number;
       locked_until: string | null;
       tenant_status?: string;
+      tenant_slug?: string;
+      tenant_name?: string;
     };
     let userRow: UserLoginRow | undefined;
+    let passwordAlreadyVerified = false;
 
     if (input.loginType === 'super_admin') {
       const res = await client.query<UserLoginRow>(
@@ -194,23 +198,93 @@ export async function loginUser(input: LoginInput) {
       userRow = res.rows[0];
     } else {
       const cleanSlug = input.restaurantCode?.trim().toLowerCase();
-      if (!cleanSlug) {
-        return { errorType: 'bad_request' as const, message: 'Restaurant code is required' };
+      if (cleanSlug) {
+        const res = await client.query<UserLoginRow>(
+          `SELECT u.id, u.tenant_id, u.user_scope, u.username, u.password_hash, u.is_active,
+                  u.failed_login_attempts, u.locked_until, t.status AS tenant_status,
+                  t.slug AS tenant_slug, COALESCE(t.display_name, t.name) AS tenant_name
+           FROM app_users u
+           JOIN tenants t ON t.id = u.tenant_id
+           WHERE LOWER(t.slug) = $1
+             AND t.archived_at IS NULL
+             AND u.user_scope = 'tenant_user'
+             AND LOWER(u.username) = $2
+             AND u.archived_at IS NULL
+           LIMIT 1`,
+          [cleanSlug, cleanUsername]
+        );
+        userRow = res.rows[0];
+      } else {
+        const res = await client.query<UserLoginRow>(
+          `SELECT u.id, u.tenant_id, u.user_scope, u.username, u.password_hash, u.is_active,
+                  u.failed_login_attempts, u.locked_until, t.status AS tenant_status,
+                  t.slug AS tenant_slug, COALESCE(t.display_name, t.name) AS tenant_name
+           FROM app_users u
+           JOIN tenants t ON t.id = u.tenant_id
+           WHERE t.archived_at IS NULL
+             AND u.user_scope = 'tenant_user'
+             AND LOWER(u.username) = $1
+             AND u.archived_at IS NULL
+           ORDER BY (u.last_login_at IS NOT NULL) DESC,
+                    u.last_login_at DESC NULLS LAST,
+                    (t.status = 'active') DESC,
+                    t.created_at DESC
+           LIMIT 15`,
+          [cleanUsername]
+        );
+
+        if (res.rows.length === 1) {
+          userRow = res.rows[0];
+        } else if (res.rows.length > 1) {
+          const unlocked = res.rows.filter(
+            (r) => !(r.locked_until && new Date(r.locked_until).getTime() > Date.now())
+          );
+          const matched: UserLoginRow[] = [];
+          for (const candidate of unlocked) {
+            if (await bcrypt.compare(input.password, candidate.password_hash)) {
+              matched.push(candidate);
+            }
+          }
+
+          if (matched.length === 0) {
+            if (unlocked.length === 0) {
+              return {
+                errorType: 'unauthorized' as const,
+                message:
+                  'Account temporarily locked due to multiple failed login attempts. Try again later.'
+              };
+            }
+            return { errorType: 'unauthorized' as const, message: 'Invalid credentials' };
+          }
+
+          if (matched.length === 1) {
+            userRow = matched[0];
+            passwordAlreadyVerified = true;
+          } else {
+            const activeEligible = matched.filter(
+              (r) => r.is_active && r.tenant_status === 'active'
+            );
+            if (activeEligible.length === 1) {
+              userRow = activeEligible[0];
+              passwordAlreadyVerified = true;
+            } else if (activeEligible.length > 1) {
+              return {
+                errorType: 'ambiguous' as const,
+                message:
+                  'Multiple restaurants match these credentials. Select your restaurant to continue.',
+                restaurants: activeEligible.map((r) => ({
+                  code: r.tenant_slug || '',
+                  name: r.tenant_name || r.tenant_slug || '',
+                  status: r.tenant_status || 'active'
+                }))
+              };
+            } else {
+              userRow = matched[0];
+              passwordAlreadyVerified = true;
+            }
+          }
+        }
       }
-      const res = await client.query<UserLoginRow>(
-        `SELECT u.id, u.tenant_id, u.user_scope, u.username, u.password_hash, u.is_active,
-                u.failed_login_attempts, u.locked_until, t.status AS tenant_status
-         FROM app_users u
-         JOIN tenants t ON t.id = u.tenant_id
-         WHERE LOWER(t.slug) = $1
-           AND t.archived_at IS NULL
-           AND u.user_scope = 'tenant_user'
-           AND LOWER(u.username) = $2
-           AND u.archived_at IS NULL
-         LIMIT 1`,
-        [cleanSlug, cleanUsername]
-      );
-      userRow = res.rows[0];
     }
 
     if (!userRow) {
@@ -224,7 +298,9 @@ export async function loginUser(input: LoginInput) {
       };
     }
 
-    const passwordValid = await bcrypt.compare(input.password, userRow.password_hash);
+    const passwordValid = passwordAlreadyVerified
+      ? true
+      : await bcrypt.compare(input.password, userRow.password_hash);
     if (!passwordValid) {
       const nextAttempts = userRow.failed_login_attempts + 1;
       const shouldLock = nextAttempts >= cfg.auth.maxFailedLoginAttempts;
@@ -319,14 +395,16 @@ export async function loginUser(input: LoginInput) {
     };
   });
 
-  if (authOutcome.errorType === 'bad_request') {
-    throw new BadRequestError(authOutcome.message);
-  }
   if (authOutcome.errorType === 'unauthorized') {
     throw new UnauthorizedError(authOutcome.message);
   }
   if (authOutcome.errorType === 'forbidden') {
     throw new ForbiddenError(authOutcome.message, authOutcome.code);
+  }
+  if (authOutcome.errorType === 'ambiguous') {
+    throw new AppError(409, 'AMBIGUOUS_RESTAURANT', authOutcome.message, {
+      restaurants: authOutcome.restaurants
+    });
   }
 
   const session = await loadUserAuthContext(authOutcome.userId);
@@ -524,10 +602,21 @@ export async function requestPasswordReset(input: {
       const res = await client.query<ResetLookupRow>(
         `SELECT u.id, u.tenant_id, u.username, u.user_scope
          FROM app_users u JOIN tenants t ON t.id = u.tenant_id
-         WHERE LOWER(t.slug) = $1 AND LOWER(u.username) = $2 AND u.archived_at IS NULL`,
+         WHERE LOWER(t.slug) = $1 AND LOWER(u.username) = $2 AND u.archived_at IS NULL AND t.archived_at IS NULL`,
         [input.restaurantCode.trim().toLowerCase(), cleanUsername]
       );
       user = res.rows[0];
+    } else {
+      const res = await client.query<ResetLookupRow>(
+        `SELECT u.id, u.tenant_id, u.username, u.user_scope
+         FROM app_users u JOIN tenants t ON t.id = u.tenant_id
+         WHERE u.user_scope = 'tenant_user' AND LOWER(u.username) = $1 AND u.archived_at IS NULL AND t.archived_at IS NULL
+         LIMIT 2`,
+        [cleanUsername]
+      );
+      if (res.rows.length === 1) {
+        user = res.rows[0];
+      }
     }
 
     if (user) {

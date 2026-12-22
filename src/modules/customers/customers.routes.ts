@@ -18,6 +18,14 @@ import {
   uploadCsv
 } from '../../utils/csv.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors.js';
+import {
+  indianMobileSchema,
+  isValidEmail,
+  isValidIndianGstin,
+  isValidIndianMobile,
+  optionalEmailSchema,
+  optionalGstinSchema
+} from '../../utils/validators.js';
 
 export const customersRouter = Router();
 customersRouter.use(authenticate, requireTenantUser);
@@ -26,9 +34,9 @@ const CUSTOMER_CSV_HEADERS = ['name', 'phone', 'email', 'gstin', 'address', 'tag
 
 const CustomerBodySchema = z.object({
   name: z.string().trim().min(2).max(120),
-  phone: z.string().trim().min(6).max(25),
-  email: z.string().trim().email().max(160).optional().nullable().or(z.literal('')),
-  gstin: z.string().trim().max(20).optional().nullable(),
+  phone: indianMobileSchema,
+  email: optionalEmailSchema,
+  gstin: optionalGstinSchema,
   address: z.string().trim().max(500).optional().nullable(),
   tags: z.string().trim().max(200).optional().nullable(),
   notes: z.string().trim().max(500).optional().nullable(),
@@ -245,16 +253,16 @@ customersRouter.post(
             if (!name || name.length < 2 || name.length > 120) {
               throw new Error('Customer name is required (2-120 chars)');
             }
-            if (!phone || phone.length < 6 || phone.length > 25) {
-              throw new Error('Phone number is required (6-25 chars)');
+            if (!phone || !isValidIndianMobile(phone)) {
+              throw new Error('Phone must be a valid 10-digit Indian mobile number (starts with 6-9)');
             }
             const email = pickCsvField(raw, ['email', 'email_address']) || null;
-            if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            if (email && !isValidEmail(email)) {
               throw new Error(`Invalid email "${email}"`);
             }
             const gstinRaw = pickCsvField(raw, ['gstin', 'gst_number']).toUpperCase();
-            if (gstinRaw.length > 20) {
-              throw new Error('GSTIN cannot exceed 20 characters');
+            if (gstinRaw && !isValidIndianGstin(gstinRaw)) {
+              throw new Error(`Invalid 15-character GSTIN "${gstinRaw}"`);
             }
             const gstin = gstinRaw || null;
             const address = pickCsvField(raw, ['address', 'delivery_address']) || null;

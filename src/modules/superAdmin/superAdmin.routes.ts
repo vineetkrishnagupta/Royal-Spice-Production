@@ -10,6 +10,13 @@ import { hashToken } from '../auth/auth.tokens.js';
 import { provisionTenantDefaults } from '../tenants/provisioning.service.js';
 import { writeAuditLog } from '../../utils/audit.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors.js';
+import {
+  indianMobileSchema,
+  optionalEmailSchema,
+  optionalIndianMobileSchema,
+  optionalIndianPhoneSchema,
+  optionalPinCodeSchema
+} from '../../utils/validators.js';
 import { parsePagination } from '../../utils/pagination.js';
 import { superAdminTenantDataRouter } from './superAdminTenantData.routes.js';
 
@@ -507,8 +514,8 @@ const CreateTenantSchema = z.object({
   ownerName: z.string().trim().min(2).max(150),
   ownerUsername: z.string().trim().regex(/^[a-zA-Z0-9._-]+$/).min(3).max(60),
   ownerPassword: z.string().min(cfg.auth.minPasswordLength).max(128),
-  mobile: z.string().trim().min(8).max(20),
-  email: z.string().trim().email().optional().or(z.literal('')),
+  mobile: indianMobileSchema,
+  email: optionalEmailSchema,
   city: z.string().trim().min(2).max(100),
   state: z.string().trim().min(2).max(100),
   planCode: z.string().trim().optional()
@@ -588,12 +595,12 @@ superAdminRouter.patch(
       city: z.string().trim().max(100).optional().nullable(),
       state: z.string().trim().max(100).optional().nullable(),
       address: z.string().trim().max(300).optional().nullable(),
-      pinCode: z.string().trim().max(15).optional().nullable(),
-      phone: z.string().trim().max(25).optional().nullable(),
-      email: z.string().trim().email().optional().or(z.literal('')).nullable(),
+      pinCode: optionalPinCodeSchema,
+      phone: optionalIndianPhoneSchema,
+      email: optionalEmailSchema,
       ownerName: z.string().trim().min(2).max(150).optional(),
-      ownerMobile: z.string().trim().min(8).max(20).optional(),
-      ownerEmail: z.string().trim().email().optional().or(z.literal('')).nullable(),
+      ownerMobile: optionalIndianMobileSchema,
+      ownerEmail: optionalEmailSchema,
       unlockOwner: z.boolean().optional()
     })
   ),
@@ -640,21 +647,31 @@ superAdminRouter.patch(
 
         if (hasSettingsPatch) {
           const cleanEmail = b.email === '' ? null : b.email ?? null;
+          const cleanPin = b.pinCode === '' ? null : b.pinCode ?? null;
+          const cleanPhone = b.phone === '' ? null : b.phone ?? null;
+          const cleanAddress = b.address === '' ? null : b.address ?? null;
+          const cleanCity = b.city === '' ? null : b.city ?? null;
+          const cleanState = b.state === '' ? null : b.state ?? null;
           await client.query(
             `UPDATE restaurant_settings
-             SET city = COALESCE($1, city),
-                 state = COALESCE($2, state),
-                 address = COALESCE($3, address),
-                 pin_code = COALESCE($4, pin_code),
-                 phone = COALESCE($5, phone),
-                 email = CASE WHEN $6::boolean THEN $7 ELSE email END
-             WHERE tenant_id = $8`,
+             SET city = CASE WHEN $1::boolean THEN $2 ELSE city END,
+                 state = CASE WHEN $3::boolean THEN $4 ELSE state END,
+                 address = CASE WHEN $5::boolean THEN $6 ELSE address END,
+                 pin_code = CASE WHEN $7::boolean THEN $8 ELSE pin_code END,
+                 phone = CASE WHEN $9::boolean THEN $10 ELSE phone END,
+                 email = CASE WHEN $11::boolean THEN $12 ELSE email END
+             WHERE tenant_id = $13`,
             [
-              b.city ?? null,
-              b.state ?? null,
-              b.address ?? null,
-              b.pinCode ?? null,
-              b.phone ?? null,
+              b.city !== undefined,
+              cleanCity,
+              b.state !== undefined,
+              cleanState,
+              b.address !== undefined,
+              cleanAddress,
+              b.pinCode !== undefined,
+              cleanPin,
+              b.phone !== undefined,
+              cleanPhone,
               b.email !== undefined,
               cleanEmail,
               req.params.id
@@ -663,19 +680,24 @@ superAdminRouter.patch(
 
           await client.query(
             `UPDATE branches
-             SET city = COALESCE($1, city),
-                 state = COALESCE($2, state),
-                 address = COALESCE($3, address),
-                 pin_code = COALESCE($4, pin_code),
-                 phone = COALESCE($5, phone),
-                 email = CASE WHEN $6::boolean THEN $7 ELSE email END
-             WHERE tenant_id = $8 AND is_default = TRUE AND archived_at IS NULL`,
+             SET city = CASE WHEN $1::boolean THEN $2 ELSE city END,
+                 state = CASE WHEN $3::boolean THEN $4 ELSE state END,
+                 address = CASE WHEN $5::boolean THEN $6 ELSE address END,
+                 pin_code = CASE WHEN $7::boolean THEN $8 ELSE pin_code END,
+                 phone = CASE WHEN $9::boolean THEN $10 ELSE phone END,
+                 email = CASE WHEN $11::boolean THEN $12 ELSE email END
+             WHERE tenant_id = $13 AND is_default = TRUE AND archived_at IS NULL`,
             [
-              b.city ?? null,
-              b.state ?? null,
-              b.address ?? null,
-              b.pinCode ?? null,
-              b.phone ?? null,
+              b.city !== undefined,
+              cleanCity,
+              b.state !== undefined,
+              cleanState,
+              b.address !== undefined,
+              cleanAddress,
+              b.pinCode !== undefined,
+              cleanPin,
+              b.phone !== undefined,
+              cleanPhone,
               b.email !== undefined,
               cleanEmail,
               req.params.id

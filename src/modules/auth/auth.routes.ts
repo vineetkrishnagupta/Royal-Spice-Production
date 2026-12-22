@@ -5,6 +5,7 @@ import { authenticate, loadUserAuthContext } from '../../middleware/auth.js';
 import { authRateLimiter } from '../../middleware/rateLimit.js';
 import { validateBody } from '../../middleware/validate.js';
 import { ForbiddenError, UnauthorizedError } from '../../utils/errors.js';
+import { indianMobileSchema, optionalEmailSchema } from '../../utils/validators.js';
 import {
   changeUserPassword,
   loginUser,
@@ -51,8 +52,8 @@ const RegisterSchema = z
       .max(60),
     password: z.string().min(cfg.auth.minPasswordLength).max(128),
     confirmPassword: z.string().min(cfg.auth.minPasswordLength).max(128),
-    mobile: z.string().trim().min(8).max(20),
-    email: z.string().trim().email().optional().or(z.literal('')),
+    mobile: indianMobileSchema,
+    email: optionalEmailSchema,
     city: z.string().trim().min(2).max(100),
     state: z.string().trim().min(2).max(100),
     businessType: z.string().trim().max(50).optional(),

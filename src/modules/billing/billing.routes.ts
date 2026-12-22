@@ -300,6 +300,7 @@ billingRouter.post(
           entityType: 'invoice',
           entityId: invoiceId,
           summary: `Generated invoice ${invoiceNumber} (₹${recalcOrder.grand_total}) for order ${ord.order_number}`,
+          metadata: { orderId: ord.id, invoiceNumber },
           ipAddress: req.ip
         });
 
@@ -374,6 +375,7 @@ billingRouter.post(
               entityType: 'dining_table',
               entityId: tblRes.rows[0].id,
               summary: `Released Table ${releasedTableNumber} while placing ${inv.invoice_number} on payment hold`,
+              metadata: { orderId: inv.order_id, tableNumber: releasedTableNumber },
               ipAddress: req.ip
             });
           }
@@ -390,6 +392,7 @@ billingRouter.post(
           summary: `Placed invoice ${inv.invoice_number} (Due ₹${inv.due_amount}) on payment hold${
             releasedTableNumber ? ` & released Table ${releasedTableNumber}` : ''
           }${note ? ` — ${note}` : ''}`,
+          metadata: { orderId: inv.order_id, invoiceNumber: inv.invoice_number },
           ipAddress: req.ip
         });
 
@@ -596,7 +599,11 @@ billingRouter.post(
           entityType: 'invoice',
           entityId: inv.id,
           summary: `Recorded payment of ₹${totalBatch.toFixed(2)} on invoice ${inv.invoice_number} (${nextStatus})`,
-          metadata: { methods: req.body.payments.map((p: any) => `${p.paymentMethod}:${p.amount}`) },
+          metadata: {
+            orderId: inv.order_id,
+            invoiceNumber: inv.invoice_number,
+            methods: req.body.payments.map((p: any) => `${p.paymentMethod}:${p.amount}`)
+          },
           ipAddress: req.ip
         });
 
@@ -671,6 +678,7 @@ billingRouter.post(
               entityType: 'dining_table',
               entityId: tblRes.rows[0].id,
               summary: `Released Table ${releasedTableNumber} while placing ${inv.invoice_number} on payment hold`,
+              metadata: { orderId: inv.order_id, tableNumber: releasedTableNumber },
               ipAddress: req.ip
             });
           }
@@ -687,6 +695,7 @@ billingRouter.post(
           summary: `Placed invoice ${inv.invoice_number} (Due ₹${inv.due_amount}) on payment hold${
             releasedTableNumber ? ` & released Table ${releasedTableNumber}` : ''
           }${note ? ` — ${note}` : ''}`,
+          metadata: { orderId: inv.order_id, invoiceNumber: inv.invoice_number },
           ipAddress: req.ip
         });
 
@@ -707,8 +716,13 @@ billingRouter.post(
   async (req, res, next) => {
     try {
       const invoice = await withReqTenant(req, async (client) => {
-        const upd = await client.query<{ id: string; invoice_number: string; reprint_count: number }>(
-          `UPDATE invoices SET reprint_count = reprint_count + 1 WHERE id = $1 AND tenant_id = $2 RETURNING id, invoice_number, reprint_count`,
+        const upd = await client.query<{
+          id: string;
+          order_id: string;
+          invoice_number: string;
+          reprint_count: number;
+        }>(
+          `UPDATE invoices SET reprint_count = reprint_count + 1 WHERE id = $1 AND tenant_id = $2 RETURNING id, order_id, invoice_number, reprint_count`,
           [req.params.id, req.auth!.tenantId]
         );
         if (!upd.rows[0]) throw new NotFoundError('Invoice not found');
@@ -722,6 +736,11 @@ billingRouter.post(
           entityType: 'invoice',
           entityId: upd.rows[0].id,
           summary: `Reprinted invoice ${upd.rows[0].invoice_number} (reprint #${upd.rows[0].reprint_count})`,
+          metadata: {
+            orderId: upd.rows[0].order_id,
+            invoiceNumber: upd.rows[0].invoice_number,
+            reprintCount: upd.rows[0].reprint_count
+          },
           ipAddress: req.ip
         });
 
@@ -764,11 +783,12 @@ billingRouter.post(
 
         const invRes = await client.query<{
           id: string;
+          order_id: string;
           branch_id: string;
           invoice_number: string;
           paid_amount: string;
         }>(
-          `SELECT id, branch_id, invoice_number, paid_amount FROM invoices WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          `SELECT id, order_id, branch_id, invoice_number, paid_amount FROM invoices WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
           [req.body.invoiceId, req.auth!.tenantId]
         );
         const inv = invRes.rows[0];
@@ -820,6 +840,7 @@ billingRouter.post(
           entityType: 'invoice',
           entityId: inv.id,
           summary: `Issued ₹${reqAmt.toFixed(2)} refund on invoice ${inv.invoice_number}: ${req.body.reason}`,
+          metadata: { orderId: inv.order_id, invoiceNumber: inv.invoice_number, amount: reqAmt.toFixed(2) },
           ipAddress: req.ip
         });
 

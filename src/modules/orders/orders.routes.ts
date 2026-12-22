@@ -330,13 +330,33 @@ export async function fetchHydratedOrder(client: PoolClient, tenantId: string, o
     [orderId, tenantId]
   );
 
+  const activityLogsRes = await client.query(
+    `SELECT al.id, al.action, al.entity_type, al.entity_id, al.summary, al.metadata,
+            al.actor_username,
+            COALESCE(au.full_name, al.actor_username, 'System') AS actor_name,
+            al.created_at
+     FROM audit_logs al
+     LEFT JOIN app_users au ON au.id = al.actor_user_id
+     WHERE al.tenant_id = $1
+       AND (
+         (al.entity_type = 'order' AND al.entity_id = $2)
+         OR (al.metadata->>'orderId' = $2::text)
+         OR (al.entity_type = 'kot_ticket' AND al.entity_id IN (SELECT id FROM kot_tickets WHERE order_id = $2 AND tenant_id = $1))
+         OR (al.entity_type = 'invoice' AND al.entity_id IN (SELECT id FROM invoices WHERE order_id = $2 AND tenant_id = $1))
+         OR (al.entity_type = 'order_item' AND al.entity_id IN (SELECT id FROM order_items WHERE order_id = $2 AND tenant_id = $1))
+       )
+     ORDER BY al.created_at DESC`,
+    [tenantId, orderId]
+  );
+
   return {
     ...order,
     items: itemsRes.rows,
     kotTickets: kotsRes.rows,
     invoices: invRes.rows,
     payments: payRes.rows,
-    refunds: refundsRes.rows
+    refunds: refundsRes.rows,
+    activityLogs: activityLogsRes.rows
   };
 }
 
@@ -347,6 +367,11 @@ ordersRouter.get('/', requirePermission('pos:view', 'billing:view', 'reports:vie
     const orderType = typeof req.query.orderType === 'string' ? req.query.orderType : undefined;
     const activeOnly = req.query.activeOnly === 'true';
     const heldOnly = req.query.heldOnly === 'true';
+    const rawFrom = typeof req.query.from === 'string' ? req.query.from.trim() : '';
+    const rawTo = typeof req.query.to === 'string' ? req.query.to.trim() : '';
+    const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
+    const fromDate = isoDateRe.test(rawFrom) ? rawFrom : '';
+    const toDate = isoDateRe.test(rawTo) ? rawTo : '';
 
     const allowedOrderTypes = new Set(['dine_in', 'takeaway', 'delivery']);
     const parsedOrderTypes = orderType
@@ -378,6 +403,14 @@ ordersRouter.get('/', requirePermission('pos:view', 'billing:view', 'reports:vie
           params.push(orderType);
           where += ` AND o.order_type = $${params.length}`;
         }
+      }
+      if (fromDate) {
+        params.push(fromDate);
+        where += ` AND (o.created_at AT TIME ZONE 'Asia/Kolkata')::date >= $${params.length}::date`;
+      }
+      if (toDate) {
+        params.push(toDate);
+        where += ` AND (o.created_at AT TIME ZONE 'Asia/Kolkata')::date <= $${params.length}::date`;
       }
       if (search) {
         params.push(`%${search}%`);
@@ -635,8 +668,8 @@ ordersRouter.post(
   async (req, res, next) => {
     try {
       const hydrated = await withReqTenant(req, async (client) => {
-        const ordRes = await client.query<{ id: string; status: string }>(
-          `SELECT id, status FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+        const ordRes = await client.query<{ id: string; order_number: string; status: string }>(
+          `SELECT id, order_number, status FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
           [req.params.id, req.auth!.tenantId]
         );
         const ord = ordRes.rows[0];
@@ -663,6 +696,18 @@ ordersRouter.post(
 
         await client.query(`UPDATE orders SET updated_by_user_id = $1 WHERE id = $2`, [req.auth!.userId, ord.id]);
         await recalculateAndSaveOrder(client, req.auth!.tenantId!, ord.id);
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'ORDER_ITEMS_ADDED',
+          entityType: 'order',
+          entityId: ord.id,
+          summary: `Added ${req.body.items.length} line item(s) to order ${ord.order_number}`,
+          metadata: { orderId: ord.id, addedCount: req.body.items.length },
+          ipAddress: req.ip
+        });
         return fetchHydratedOrder(client, req.auth!.tenantId!, ord.id);
       });
 
@@ -704,12 +749,13 @@ ordersRouter.patch(
 
         const itemRes = await client.query<{
           id: string;
+          item_name_snapshot: string;
           quantity: number;
           kot_sent_qty: number;
           unit_price: string;
           modifiers_unit_total: string;
         }>(
-          `SELECT id, quantity, kot_sent_qty, unit_price, modifiers_unit_total
+          `SELECT id, item_name_snapshot, quantity, kot_sent_qty, unit_price, modifiers_unit_total
            FROM order_items WHERE id = $1 AND order_id = $2 AND tenant_id = $3 FOR UPDATE`,
           [req.params.itemId, ord.id, req.auth!.tenantId]
         );
@@ -753,6 +799,26 @@ ordersRouter.patch(
         );
 
         await recalculateAndSaveOrder(client, req.auth!.tenantId!, ord.id);
+        const changeParts: string[] = [];
+        if (b.quantity !== undefined && b.quantity !== item.quantity) {
+          changeParts.push(`qty ${item.quantity} → ${b.quantity}`);
+        }
+        if (b.itemNotes !== undefined) changeParts.push('notes updated');
+        if (b.discountType && b.discountType !== 'none') changeParts.push(`discount ${b.discountType} (${b.discountValue ?? 0})`);
+        if (changeParts.length > 0) {
+          await writeAuditLog(client, {
+            tenantId: req.auth!.tenantId!,
+            actorUserId: req.auth!.userId,
+            actorUsername: req.auth!.username,
+            actorScope: 'tenant_user',
+            action: 'ORDER_ITEM_UPDATED',
+            entityType: 'order_item',
+            entityId: item.id,
+            summary: `Updated "${item.item_name_snapshot}" (${changeParts.join(', ')})`,
+            metadata: { orderId: ord.id, orderItemId: item.id },
+            ipAddress: req.ip
+          });
+        }
         return fetchHydratedOrder(client, req.auth!.tenantId!, ord.id);
       });
       res.json({ success: true, data: hydrated });
@@ -835,6 +901,18 @@ ordersRouter.delete(
           });
         } else {
           await client.query(`DELETE FROM order_items WHERE id = $1 AND tenant_id = $2`, [item.id, req.auth!.tenantId]);
+          await writeAuditLog(client, {
+            tenantId: req.auth!.tenantId!,
+            actorUserId: req.auth!.userId,
+            actorUsername: req.auth!.username,
+            actorScope: 'tenant_user',
+            action: 'ORDER_ITEM_REMOVED',
+            entityType: 'order',
+            entityId: ord.id,
+            summary: `Removed unsent item "${item.item_name_snapshot}" from order`,
+            metadata: { orderId: ord.id, itemName: item.item_name_snapshot },
+            ipAddress: req.ip
+          });
         }
 
         await recalculateAndSaveOrder(client, req.auth!.tenantId!, ord.id);
@@ -1092,6 +1170,18 @@ ordersRouter.patch(
         );
 
         await recalculateAndSaveOrder(client, req.auth!.tenantId!, String(req.params.id));
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'ORDER_DETAILS_UPDATED',
+          entityType: 'order',
+          entityId: existingOrd.id,
+          summary: `Updated customer details, notes, or tax mode (${Object.keys(b).join(', ')})`,
+          metadata: { orderId: existingOrd.id, changedFields: Object.keys(b) },
+          ipAddress: req.ip
+        });
         return fetchHydratedOrder(client, req.auth!.tenantId!, String(req.params.id));
       });
       res.json({ success: true, data: hydrated });
