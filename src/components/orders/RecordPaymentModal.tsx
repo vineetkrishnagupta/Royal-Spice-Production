@@ -71,6 +71,7 @@ interface RecordPaymentModalProps {
   invoice: any;
   enableSplitPayments?: boolean;
   hasActiveTable?: boolean;
+  defaultPaymentMethod?: 'cash' | 'upi' | 'card' | 'other';
   onClose: () => void;
   onPreviewBill?: (invoice: any) => void;
   onSuccess: (settledInvoice: any, shouldPrint?: boolean, meta?: { releasedTable?: boolean }) => void | Promise<void>;
@@ -81,6 +82,7 @@ export function RecordPaymentModal({
   invoice,
   enableSplitPayments = true,
   hasActiveTable,
+  defaultPaymentMethod = 'upi',
   onClose,
   onPreviewBill,
   onSuccess,
@@ -92,7 +94,9 @@ export function RecordPaymentModal({
 
   // Single fast touch payment vs Split vs Hold Pay Later
   const [payMode, setPayMode] = useState<'single' | 'split' | 'hold'>('single');
-  const [singleMethod, setSingleMethod] = useState<'cash' | 'upi' | 'card' | 'other'>('upi');
+  const [singleMethod, setSingleMethod] = useState<'cash' | 'upi' | 'card' | 'other'>(
+    defaultPaymentMethod
+  );
   const [singleAmount, setSingleAmount] = useState('');
   const [singleRef, setSingleRef] = useState('');
 
@@ -117,16 +121,16 @@ export function RecordPaymentModal({
     const due = Number(invoice.due_amount ?? invoice.grand_total ?? 0);
     setIdempKey(generateIdempotencyKey());
     setPayMode('single');
-    setSingleMethod('upi');
+    setSingleMethod(defaultPaymentMethod);
     setSingleAmount(due > 0 ? due.toFixed(2) : '');
     setSingleRef('');
     setSplitLines([
-      { paymentMethod: 'upi', amount: due > 0 ? due.toFixed(2) : '', referenceNumber: '' },
-      { paymentMethod: 'cash', amount: '', referenceNumber: '' }
+      { paymentMethod: defaultPaymentMethod, amount: due > 0 ? due.toFixed(2) : '', referenceNumber: '' },
+      { paymentMethod: defaultPaymentMethod === 'cash' ? 'upi' : 'cash', amount: '', referenceNumber: '' }
     ]);
     setHoldNote(invoice.payment_hold_note || '');
     setReleaseTableOnHold(false);
-  }, [invoice]);
+  }, [invoice, defaultPaymentMethod]);
 
   const cashMetrics = useMemo(() => {
     const tendered = Number(singleAmount);

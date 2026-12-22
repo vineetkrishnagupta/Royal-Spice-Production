@@ -30,6 +30,12 @@ import { useAuth } from '../../app/AuthContext';
 import { api, ApiError } from '../../services/api';
 import { formatDateTimeIst, formatInr } from '../../utils/format';
 import { parseCsvPreview } from '../../utils/csvPreview';
+import {
+  sanitizePhoneInput,
+  validateEmail,
+  validateGstin,
+  validateIndianMobile
+} from '../../utils/validators';
 
 const QUICK_TAGS = ['VIP', 'Regular', 'Corporate', 'Family', 'Less Spicy'];
 
@@ -59,6 +65,7 @@ export function CustomersPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [formErrors, setFormErrors] = useState<Record<string, string | undefined>>({});
   const [form, setForm] = useState({
     name: '',
     phone: '',
@@ -131,6 +138,7 @@ export function CustomersPage() {
 
   const openNewModal = () => {
     setEditingCustomer(null);
+    setFormErrors({});
     setForm({
       name: '',
       phone: '',
@@ -146,6 +154,7 @@ export function CustomersPage() {
 
   const openEditModal = (c: any) => {
     setEditingCustomer(c);
+    setFormErrors({});
     setForm({
       name: c.name || '',
       phone: c.phone || '',
@@ -174,6 +183,20 @@ export function CustomersPage() {
   const handleSaveCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    const errs: Record<string, string | undefined> = {};
+    if (form.name.trim().length < 2) errs.name = 'Customer name must be at least 2 characters';
+    const phoneErr = validateIndianMobile(form.phone, true);
+    if (phoneErr) errs.phone = phoneErr;
+    const emailErr = validateEmail(form.email);
+    if (emailErr) errs.email = emailErr;
+    const gstinErr = validateGstin(form.gstin);
+    if (gstinErr) errs.gstin = gstinErr;
+    setFormErrors(errs);
+    if (Object.values(errs).some(Boolean)) {
+      showToast('Please fix the highlighted customer fields', 'error');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const payload = {
@@ -590,22 +613,36 @@ export function CustomersPage() {
                 maxLength={120}
                 placeholder="e.g. Ananya Sharma"
                 value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                onChange={(e) => {
+                  setForm({ ...form, name: e.target.value });
+                  setFormErrors((prev) => ({ ...prev, name: undefined }));
+                }}
+                className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                  formErrors.name ? 'border-red-400' : 'border-slate-300'
+                }`}
               />
+              {formErrors.name && <p className="mt-1 text-xs text-red-600">{formErrors.name}</p>}
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Phone / Mobile *</label>
               <input
                 type="tel"
+                inputMode="tel"
                 required
-                minLength={6}
-                maxLength={25}
                 placeholder="e.g. 9876543210"
                 value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                onChange={(e) => {
+                  setForm({ ...form, phone: sanitizePhoneInput(e.target.value) });
+                  setFormErrors((prev) => ({ ...prev, phone: undefined }));
+                }}
+                onBlur={() =>
+                  setFormErrors((prev) => ({ ...prev, phone: validateIndianMobile(form.phone, true) }))
+                }
+                className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                  formErrors.phone ? 'border-red-400' : 'border-slate-300'
+                }`}
               />
+              {formErrors.phone && <p className="mt-1 text-xs text-red-600">{formErrors.phone}</p>}
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Email (optional)</label>
@@ -614,20 +651,38 @@ export function CustomersPage() {
                 maxLength={160}
                 placeholder="customer@example.com"
                 value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                onChange={(e) => {
+                  setForm({ ...form, email: e.target.value });
+                  setFormErrors((prev) => ({ ...prev, email: undefined }));
+                }}
+                onBlur={() =>
+                  setFormErrors((prev) => ({ ...prev, email: validateEmail(form.email) }))
+                }
+                className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                  formErrors.email ? 'border-red-400' : 'border-slate-300'
+                }`}
               />
+              {formErrors.email && <p className="mt-1 text-xs text-red-600">{formErrors.email}</p>}
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Customer GSTIN</label>
               <input
                 type="text"
-                maxLength={20}
-                placeholder="Optional 15-digit GSTIN"
+                maxLength={15}
+                placeholder="Optional 15-char GSTIN"
                 value={form.gstin}
-                onChange={(e) => setForm({ ...form, gstin: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono uppercase"
+                onChange={(e) => {
+                  setForm({ ...form, gstin: e.target.value.toUpperCase() });
+                  setFormErrors((prev) => ({ ...prev, gstin: undefined }));
+                }}
+                onBlur={() =>
+                  setFormErrors((prev) => ({ ...prev, gstin: validateGstin(form.gstin) }))
+                }
+                className={`w-full rounded-xl border px-3 py-2 text-sm font-mono uppercase ${
+                  formErrors.gstin ? 'border-red-400' : 'border-slate-300'
+                }`}
               />
+              {formErrors.gstin && <p className="mt-1 text-xs text-red-600">{formErrors.gstin}</p>}
             </div>
           </div>
 

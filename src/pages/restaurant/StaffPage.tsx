@@ -21,6 +21,12 @@ import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError } from '../../services/api';
 import { parseCsvPreview } from '../../utils/csvPreview';
+import {
+  sanitizePhoneInput,
+  USERNAME_RE,
+  validateEmail,
+  validateIndianMobile
+} from '../../utils/validators';
 
 export function StaffPage() {
   const { hasPermission } = useAuth();
@@ -36,6 +42,7 @@ export function StaffPage() {
   const [loading, setLoading] = useState(() => !(api.peek('/staff/users') && api.peek('/staff/roles')));
 
   const [userModalOpen, setUserModalOpen] = useState(false);
+  const [userErrors, setUserErrors] = useState<Record<string, string | undefined>>({});
   const [userForm, setUserForm] = useState({
     username: '',
     fullName: '',
@@ -93,13 +100,30 @@ export function StaffPage() {
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errs: Record<string, string | undefined> = {};
+    if (userForm.fullName.trim().length < 2) errs.fullName = 'Full name must be at least 2 characters';
+    if (!USERNAME_RE.test(userForm.username.trim())) {
+      errs.username = 'Username: 3–60 chars (letters, numbers, ., _, -)';
+    }
+    const mobErr = validateIndianMobile(userForm.mobile);
+    if (mobErr) errs.mobile = mobErr;
+    const emailErr = validateEmail(userForm.email);
+    if (emailErr) errs.email = emailErr;
+    if (userForm.password.length < 8) errs.password = 'Password must be at least 8 characters';
+    setUserErrors(errs);
+    if (Object.values(errs).some(Boolean)) {
+      showToast('Please fix the highlighted staff fields', 'error');
+      return;
+    }
+
     try {
       await api.post('/staff/users', {
         ...userForm,
-        mobile: userForm.mobile || null,
-        email: userForm.email || null
+        mobile: userForm.mobile.trim() || null,
+        email: userForm.email.trim() || null
       });
       setUserModalOpen(false);
+      setUserErrors({});
       setUserForm((f) => ({ ...f, username: '', fullName: '', mobile: '', email: '', password: '' }));
       showToast('Staff user created', 'success');
       loadData();
@@ -434,9 +458,15 @@ export function StaffPage() {
                 type="text"
                 required
                 value={userForm.fullName}
-                onChange={(e) => setUserForm({ ...userForm, fullName: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                onChange={(e) => {
+                  setUserForm({ ...userForm, fullName: e.target.value });
+                  setUserErrors((prev) => ({ ...prev, fullName: undefined }));
+                }}
+                className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                  userErrors.fullName ? 'border-red-400' : 'border-slate-300'
+                }`}
               />
+              {userErrors.fullName && <p className="mt-1 text-xs text-red-600">{userErrors.fullName}</p>}
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Username *</label>
@@ -445,18 +475,54 @@ export function StaffPage() {
                 required
                 minLength={3}
                 value={userForm.username}
-                onChange={(e) => setUserForm({ ...userForm, username: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                onChange={(e) => {
+                  setUserForm({ ...userForm, username: e.target.value });
+                  setUserErrors((prev) => ({ ...prev, username: undefined }));
+                }}
+                className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                  userErrors.username ? 'border-red-400' : 'border-slate-300'
+                }`}
               />
+              {userErrors.username && <p className="mt-1 text-xs text-red-600">{userErrors.username}</p>}
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Mobile</label>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Mobile (Optional)</label>
               <input
                 type="tel"
+                inputMode="tel"
+                placeholder="e.g. 9876543210"
                 value={userForm.mobile}
-                onChange={(e) => setUserForm({ ...userForm, mobile: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                onChange={(e) => {
+                  setUserForm({ ...userForm, mobile: sanitizePhoneInput(e.target.value) });
+                  setUserErrors((prev) => ({ ...prev, mobile: undefined }));
+                }}
+                onBlur={() =>
+                  setUserErrors((prev) => ({ ...prev, mobile: validateIndianMobile(userForm.mobile) }))
+                }
+                className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                  userErrors.mobile ? 'border-red-400' : 'border-slate-300'
+                }`}
               />
+              {userErrors.mobile && <p className="mt-1 text-xs text-red-600">{userErrors.mobile}</p>}
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Email (Optional)</label>
+              <input
+                type="email"
+                placeholder="staff@restaurant.in"
+                value={userForm.email}
+                onChange={(e) => {
+                  setUserForm({ ...userForm, email: e.target.value });
+                  setUserErrors((prev) => ({ ...prev, email: undefined }));
+                }}
+                onBlur={() =>
+                  setUserErrors((prev) => ({ ...prev, email: validateEmail(userForm.email) }))
+                }
+                className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                  userErrors.email ? 'border-red-400' : 'border-slate-300'
+                }`}
+              />
+              {userErrors.email && <p className="mt-1 text-xs text-red-600">{userErrors.email}</p>}
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Role *</label>
@@ -472,16 +538,22 @@ export function StaffPage() {
                 ))}
               </select>
             </div>
-            <div className="sm:col-span-2">
+            <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Password *</label>
               <input
                 type="password"
                 required
                 minLength={8}
                 value={userForm.password}
-                onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                onChange={(e) => {
+                  setUserForm({ ...userForm, password: e.target.value });
+                  setUserErrors((prev) => ({ ...prev, password: undefined }));
+                }}
+                className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                  userErrors.password ? 'border-red-400' : 'border-slate-300'
+                }`}
               />
+              {userErrors.password && <p className="mt-1 text-xs text-red-600">{userErrors.password}</p>}
             </div>
           </div>
           <div className="flex justify-end gap-3">

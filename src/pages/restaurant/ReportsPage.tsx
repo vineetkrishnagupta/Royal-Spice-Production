@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { DataTable } from '../../components/ui/DataTable';
+import { DateRangePicker } from '../../components/ui/DateRangePicker';
 import { Tabs } from '../../components/ui/Tabs';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
@@ -109,20 +110,18 @@ export function ReportsPage() {
         <div className="bg-white rounded-2xl border border-slate-200 px-3.5 sm:px-4 py-3 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {tab !== 'audit' && (
-              <>
-                <input
-                  type="date"
-                  value={from}
-                  onChange={(e) => setFrom(e.target.value)}
-                  className="flex-1 sm:flex-initial min-w-[130px] rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs"
-                />
-                <input
-                  type="date"
-                  value={to}
-                  onChange={(e) => setTo(e.target.value)}
-                  className="flex-1 sm:flex-initial min-w-[130px] rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs"
-                />
-              </>
+              <DateRangePicker
+                value={{ from, to }}
+                onChange={({ from: f, to: t }) => {
+                  if (f && t) {
+                    setFrom(f);
+                    setTo(t);
+                  }
+                }}
+                align="left"
+                size="sm"
+                ariaLabel="Select report date range"
+              />
             )}
             {tab === 'sales' && (
               <select

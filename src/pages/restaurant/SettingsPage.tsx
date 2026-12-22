@@ -21,17 +21,35 @@ import {
   Eye,
   EyeOff,
   Wand2,
-  Copy
+  Copy,
+  SlidersHorizontal
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { DataTable } from '../../components/ui/DataTable';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
+import { SearchableSelect } from '../../components/ui/SearchableSelect';
 import { Tabs } from '../../components/ui/Tabs';
 import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
 import { FormSkeleton } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
+import type { PosSettingsConfig } from '../../types/api';
+import {
+  getCitiesForState,
+  INDIAN_STATE_NAMES,
+  resolveIndianStateName
+} from '../../data/indiaLocations';
+import {
+  BRANCH_CODE_RE,
+  sanitizeDigitsInput,
+  sanitizePhoneInput,
+  validateEmail,
+  validateFssai,
+  validateGstin,
+  validateIndianPhone,
+  validatePinCode
+} from '../../utils/validators';
 import {
   ACCENT_PRESETS,
   DEFAULT_UI_THEME,
@@ -42,7 +60,26 @@ import {
   type UiThemeConfig
 } from '../../theme/themes';
 
-type SettingsTab = 'profile' | 'gst' | 'taxes' | 'branches' | 'printers' | 'theme' | 'password';
+type SettingsTab = 'profile' | 'gst' | 'pos' | 'taxes' | 'branches' | 'printers' | 'theme' | 'password';
+
+const DEFAULT_POS_FORM: PosSettingsConfig = {
+  defaultOrderType: 'dine_in',
+  defaultLandingView: 'tables',
+  itemClickBehavior: 'modal',
+  defaultPaymentMethod: 'upi',
+  menuGridDensity: 'compact',
+  showItemImagesOnPos: false,
+  showSkuOnTiles: false,
+  showKeyboardHints: true,
+  showQuickNotesBar: true,
+  showTableElapsedTimer: true,
+  confirmBeforeCancelOrder: true,
+  autoPrintKot: true,
+  autoPrintBill: true,
+  defaultKdsView: 'grid',
+  kdsAutoRefreshSeconds: 10,
+  kdsLateWarningMinutes: 15
+};
 
 export function SettingsPage() {
   const { hasPermission, logout, publicConfig, theme, setThemePreview, refreshMe } = useAuth();
@@ -53,7 +90,7 @@ export function SettingsPage() {
   const canEdit = hasPermission('settings:manage');
 
   const allowedTabs: SettingsTab[] = canViewSettings
-    ? ['profile', 'gst', 'taxes', 'branches', 'printers', 'theme', 'password']
+    ? ['profile', 'gst', 'pos', 'taxes', 'branches', 'printers', 'theme', 'password']
     : ['password'];
   const requestedTab = searchParams.get('tab') as SettingsTab | null;
   const initialTab: SettingsTab =
@@ -78,6 +115,12 @@ export function SettingsPage() {
   );
   const [savingTheme, setSavingTheme] = useState(false);
 
+  const [posForm, setPosForm] = useState<PosSettingsConfig>(() => ({
+    ...DEFAULT_POS_FORM,
+    ...(initialProfile?.posSettings || {})
+  }));
+  const [savingPosSettings, setSavingPosSettings] = useState(false);
+
   const [pwForm, setPwForm] = useState({
     currentPassword: '',
     newPassword: '',
@@ -98,7 +141,17 @@ export function SettingsPage() {
   const [printers, setPrinters] = useState<any[]>(() => initialProfile?.printers || []);
 
   const [newTax, setNewTax] = useState({ name: '', ratePercent: '5', isDefault: false });
-  const [newBranch, setNewBranch] = useState({ name: '', code: '', city: '', state: '', phone: '' });
+  const [newBranch, setNewBranch] = useState({
+    name: '',
+    code: '',
+    state: '',
+    city: '',
+    pinCode: '',
+    phone: '',
+    email: ''
+  });
+  const [profileErrors, setProfileErrors] = useState<Record<string, string | undefined>>({});
+  const [branchErrors, setBranchErrors] = useState<Record<string, string | undefined>>({});
   const [newPrinter, setNewPrinter] = useState({
     name: '',
     printerType: 'receipt' as 'receipt' | 'kot' | 'token',
@@ -118,10 +171,18 @@ export function SettingsPage() {
     try {
       const data = await api.get<any>('/restaurant/profile');
       setTenant(data.tenant);
-      setSettings(data.settings || {});
+      const loadedSettings = data.settings || {};
+      if (loadedSettings.state) {
+        loadedSettings.state = resolveIndianStateName(loadedSettings.state) || loadedSettings.state;
+      }
+      setSettings(loadedSettings);
+      setProfileErrors({});
       setTaxRates(data.taxRates || []);
       setBranches(data.branches || []);
       setPrinters(data.printers || []);
+      if (data.posSettings) {
+        setPosForm({ ...DEFAULT_POS_FORM, ...data.posSettings });
+      }
       if (data.settings) {
         setThemeForm(
           normalizeTheme({
@@ -201,6 +262,26 @@ export function SettingsPage() {
     setThemePreview(DEFAULT_UI_THEME);
   };
 
+  const handleSavePosSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPosSettings(true);
+    try {
+      const res = await api.patch<{ posSettings: PosSettingsConfig }>(
+        '/restaurant/pos-settings',
+        posForm
+      );
+      if (res?.posSettings) {
+        setPosForm(res.posSettings);
+      }
+      await refreshMe();
+      showToast('POS customization settings saved and applied', 'success');
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Failed to save POS settings', 'error');
+    } finally {
+      setSavingPosSettings(false);
+    }
+  };
+
   const generateStrongPassword = () => {
     const minLen = publicConfig?.auth.minPasswordLength ?? 8;
     const length = Math.max(12, minLen);
@@ -268,22 +349,55 @@ export function SettingsPage() {
     }
   };
 
+  const validateProfileFields = () => {
+    const next: Record<string, string | undefined> = {};
+    if ((tenant?.name || '').trim().length < 2) {
+      next.name = 'Legal Business Name must be at least 2 characters';
+    }
+    if ((tenant?.display_name || '').trim().length < 2) {
+      next.display_name = 'Display Name must be at least 2 characters';
+    }
+    const pinErr = validatePinCode(settings.pin_code || '');
+    if (pinErr) next.pin_code = pinErr;
+    const phoneErr = validateIndianPhone(settings.phone || '');
+    if (phoneErr) next.phone = phoneErr;
+    const emailErr = validateEmail(settings.email || '');
+    if (emailErr) next.email = emailErr;
+    const fssaiErr = validateFssai(settings.fssai_number || '');
+    if (fssaiErr) next.fssai_number = fssaiErr;
+    const gstinErr = validateGstin(settings.gstin || '');
+    if (gstinErr) next.gstin = gstinErr;
+    setProfileErrors(next);
+    return next;
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errs = validateProfileFields();
+    if (Object.values(errs).some(Boolean)) {
+      if (errs.gstin && tab === 'profile' && !errs.name && !errs.display_name && !errs.pin_code && !errs.phone && !errs.email && !errs.fssai_number) {
+        handleTabChange('gst');
+      } else if (!errs.gstin && tab === 'gst') {
+        handleTabChange('profile');
+      }
+      showToast('Please fix the highlighted validation errors before saving', 'error');
+      return;
+    }
+
     setSaving(true);
     try {
       await api.patch('/restaurant/profile', {
         name: tenant.name,
         displayName: tenant.display_name,
         businessType: tenant.business_type,
-        address: settings.address,
-        city: settings.city,
-        state: settings.state,
-        pinCode: settings.pin_code,
-        phone: settings.phone,
-        email: settings.email || '',
-        gstin: settings.gstin,
-        fssaiNumber: settings.fssai_number,
+        address: settings.address || null,
+        city: settings.city || null,
+        state: resolveIndianStateName(settings.state) || settings.state || null,
+        pinCode: settings.pin_code || null,
+        phone: settings.phone || null,
+        email: settings.email || null,
+        gstin: settings.gstin || null,
+        fssaiNumber: settings.fssai_number || null,
         invoicePrefix: settings.invoice_prefix,
         kotPrefix: settings.kot_prefix,
         orderPrefix: settings.order_prefix,
@@ -352,9 +466,35 @@ export function SettingsPage() {
 
   const handleAddBranch = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errs: Record<string, string | undefined> = {};
+    if (newBranch.name.trim().length < 2) errs.name = 'Branch name must be at least 2 characters';
+    if (!BRANCH_CODE_RE.test(newBranch.code.trim())) {
+      errs.code = 'Code: 2–40 letters, numbers, hyphens, or underscores';
+    }
+    const pinErr = validatePinCode(newBranch.pinCode);
+    if (pinErr) errs.pinCode = pinErr;
+    const phoneErr = validateIndianPhone(newBranch.phone);
+    if (phoneErr) errs.phone = phoneErr;
+    const emailErr = validateEmail(newBranch.email);
+    if (emailErr) errs.email = emailErr;
+    setBranchErrors(errs);
+    if (Object.values(errs).some(Boolean)) {
+      showToast('Please fix the branch validation errors', 'error');
+      return;
+    }
+
     try {
-      await api.post('/restaurant/branches', newBranch);
-      setNewBranch({ name: '', code: '', city: '', state: '', phone: '' });
+      await api.post('/restaurant/branches', {
+        name: newBranch.name.trim(),
+        code: newBranch.code.trim().toUpperCase(),
+        state: newBranch.state || null,
+        city: newBranch.city || null,
+        pinCode: newBranch.pinCode || null,
+        phone: newBranch.phone || null,
+        email: newBranch.email.trim() || null
+      });
+      setNewBranch({ name: '', code: '', state: '', city: '', pinCode: '', phone: '', email: '' });
+      setBranchErrors({});
       showToast('Branch created', 'success');
       loadAll();
     } catch (err) {
@@ -401,6 +541,7 @@ export function SettingsPage() {
               ? [
                   { id: 'profile' as SettingsTab, label: 'Profile & Logo', icon: <Store className="w-4 h-4" /> },
                   { id: 'gst' as SettingsTab, label: 'GST & Billing Rules', icon: <Receipt className="w-4 h-4" /> },
+                  { id: 'pos' as SettingsTab, label: 'POS Settings', icon: <SlidersHorizontal className="w-4 h-4" /> },
                   { id: 'taxes' as SettingsTab, label: 'GST Slabs', icon: <Percent className="w-4 h-4" /> },
                   { id: 'branches' as SettingsTab, label: 'Branches', icon: <Building2 className="w-4 h-4" /> },
                   { id: 'printers' as SettingsTab, label: 'Printers & Setup Guide', icon: <Printer className="w-4 h-4" /> },
@@ -438,24 +579,40 @@ export function SettingsPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Legal Business Name</label>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">Legal Business Name *</label>
                     <input
                       type="text"
                       disabled={!canEdit}
                       value={tenant?.name || ''}
-                      onChange={(e) => setTenant({ ...tenant, name: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      onChange={(e) => {
+                        setTenant({ ...tenant, name: e.target.value });
+                        setProfileErrors((prev) => ({ ...prev, name: undefined }));
+                      }}
+                      className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${
+                        profileErrors.name ? 'border-red-400' : 'border-slate-300'
+                      }`}
                     />
+                    {profileErrors.name && (
+                      <p className="mt-1 text-xs text-red-600">{profileErrors.name}</p>
+                    )}
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Display Name (Receipts)</label>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">Display Name (Receipts) *</label>
                     <input
                       type="text"
                       disabled={!canEdit}
                       value={tenant?.display_name || ''}
-                      onChange={(e) => setTenant({ ...tenant, display_name: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      onChange={(e) => {
+                        setTenant({ ...tenant, display_name: e.target.value });
+                        setProfileErrors((prev) => ({ ...prev, display_name: undefined }));
+                      }}
+                      className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${
+                        profileErrors.display_name ? 'border-red-400' : 'border-slate-300'
+                      }`}
                     />
+                    {profileErrors.display_name && (
+                      <p className="mt-1 text-xs text-red-600">{profileErrors.display_name}</p>
+                    )}
                   </div>
                   <div className="sm:col-span-2">
                     <label className="block text-sm font-medium text-slate-700 mb-1">Address</label>
@@ -468,64 +625,150 @@ export function SettingsPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">City</label>
-                    <input
-                      type="text"
+                    <label className="block text-sm font-medium text-slate-700 mb-1">State</label>
+                    <SearchableSelect
+                      value={resolveIndianStateName(settings.state) || settings.state || ''}
+                      options={INDIAN_STATE_NAMES}
                       disabled={!canEdit}
-                      value={settings.city || ''}
-                      onChange={(e) => setSettings({ ...settings, city: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      clearable
+                      onChange={(nextState) => {
+                        const validCities = getCitiesForState(nextState);
+                        const keepCity = nextState && validCities.includes(settings.city || '') ? settings.city : '';
+                        setSettings({ ...settings, state: nextState, city: keepCity });
+                      }}
+                      placeholder="Select state / UT"
+                      searchPlaceholder="Search state or UT..."
+                      ariaLabel="Restaurant State"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">State</label>
-                    <input
-                      type="text"
-                      disabled={!canEdit}
-                      value={settings.state || ''}
-                      onChange={(e) => setSettings({ ...settings, state: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                    <label className="block text-sm font-medium text-slate-700 mb-1">City</label>
+                    <SearchableSelect
+                      value={settings.city || ''}
+                      options={getCitiesForState(settings.state)}
+                      disabled={!canEdit || !settings.state}
+                      allowCustom
+                      clearable
+                      onChange={(nextCity) => setSettings({ ...settings, city: nextCity })}
+                      placeholder={settings.state ? 'Search & select city' : 'Select state first'}
+                      searchPlaceholder={`Search city in ${resolveIndianStateName(settings.state) || 'state'}...`}
+                      emptyText="Type your town name to add it"
+                      ariaLabel="Restaurant City"
                     />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">PIN Code</label>
                     <input
                       type="text"
+                      inputMode="numeric"
+                      maxLength={6}
                       disabled={!canEdit}
+                      placeholder="e.g. 560001"
                       value={settings.pin_code || ''}
-                      onChange={(e) => setSettings({ ...settings, pin_code: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      onChange={(e) => {
+                        const clean = sanitizeDigitsInput(e.target.value, 6);
+                        setSettings({ ...settings, pin_code: clean });
+                        setProfileErrors((prev) => ({
+                          ...prev,
+                          pin_code: clean ? validatePinCode(clean) : undefined
+                        }));
+                      }}
+                      onBlur={() =>
+                        setProfileErrors((prev) => ({
+                          ...prev,
+                          pin_code: validatePinCode(settings.pin_code || '')
+                        }))
+                      }
+                      className={`w-full rounded-xl border px-3.5 py-2.5 text-sm font-mono ${
+                        profileErrors.pin_code ? 'border-red-400' : 'border-slate-300'
+                      }`}
                     />
+                    {profileErrors.pin_code && (
+                      <p className="mt-1 text-xs text-red-600">{profileErrors.pin_code}</p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">Phone</label>
                     <input
-                      type="text"
+                      type="tel"
+                      inputMode="tel"
                       disabled={!canEdit}
+                      placeholder="9876543210 or 080-41234567"
                       value={settings.phone || ''}
-                      onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      onChange={(e) => {
+                        const clean = sanitizePhoneInput(e.target.value);
+                        setSettings({ ...settings, phone: clean });
+                        setProfileErrors((prev) => ({
+                          ...prev,
+                          phone: undefined
+                        }));
+                      }}
+                      onBlur={() =>
+                        setProfileErrors((prev) => ({
+                          ...prev,
+                          phone: validateIndianPhone(settings.phone || '')
+                        }))
+                      }
+                      className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${
+                        profileErrors.phone ? 'border-red-400' : 'border-slate-300'
+                      }`}
                     />
+                    {profileErrors.phone && (
+                      <p className="mt-1 text-xs text-red-600">{profileErrors.phone}</p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">Email</label>
                     <input
                       type="email"
                       disabled={!canEdit}
+                      placeholder="contact@restaurant.in"
                       value={settings.email || ''}
-                      onChange={(e) => setSettings({ ...settings, email: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      onChange={(e) => {
+                        setSettings({ ...settings, email: e.target.value });
+                        setProfileErrors((prev) => ({ ...prev, email: undefined }));
+                      }}
+                      onBlur={() =>
+                        setProfileErrors((prev) => ({
+                          ...prev,
+                          email: validateEmail(settings.email || '')
+                        }))
+                      }
+                      className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${
+                        profileErrors.email ? 'border-red-400' : 'border-slate-300'
+                      }`}
                     />
+                    {profileErrors.email && (
+                      <p className="mt-1 text-xs text-red-600">{profileErrors.email}</p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">FSSAI License No.</label>
                     <input
                       type="text"
+                      inputMode="numeric"
+                      maxLength={14}
                       disabled={!canEdit}
+                      placeholder="14-digit FSSAI number"
                       value={settings.fssai_number || ''}
-                      onChange={(e) => setSettings({ ...settings, fssai_number: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
+                      onChange={(e) => {
+                        const clean = sanitizeDigitsInput(e.target.value, 14);
+                        setSettings({ ...settings, fssai_number: clean });
+                        setProfileErrors((prev) => ({ ...prev, fssai_number: undefined }));
+                      }}
+                      onBlur={() =>
+                        setProfileErrors((prev) => ({
+                          ...prev,
+                          fssai_number: validateFssai(settings.fssai_number || '')
+                        }))
+                      }
+                      className={`w-full rounded-xl border px-3.5 py-2.5 text-sm font-mono ${
+                        profileErrors.fssai_number ? 'border-red-400' : 'border-slate-300'
+                      }`}
                     />
+                    {profileErrors.fssai_number && (
+                      <p className="mt-1 text-xs text-red-600">{profileErrors.fssai_number}</p>
+                    )}
                   </div>
                 </div>
               </>
@@ -542,11 +785,27 @@ export function SettingsPage() {
                     <label className="block text-sm font-medium text-slate-700 mb-1">GSTIN</label>
                     <input
                       type="text"
+                      maxLength={15}
                       disabled={!canEdit}
+                      placeholder="15-character GSTIN (e.g. 27ABCDE1234F1Z5)"
                       value={settings.gstin || ''}
-                      onChange={(e) => setSettings({ ...settings, gstin: e.target.value.toUpperCase() })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
+                      onChange={(e) => {
+                        setSettings({ ...settings, gstin: e.target.value.toUpperCase() });
+                        setProfileErrors((prev) => ({ ...prev, gstin: undefined }));
+                      }}
+                      onBlur={() =>
+                        setProfileErrors((prev) => ({
+                          ...prev,
+                          gstin: validateGstin(settings.gstin || '')
+                        }))
+                      }
+                      className={`w-full rounded-xl border px-3.5 py-2.5 text-sm font-mono uppercase ${
+                        profileErrors.gstin ? 'border-red-400' : 'border-slate-300'
+                      }`}
                     />
+                    {profileErrors.gstin && (
+                      <p className="mt-1 text-xs text-red-600">{profileErrors.gstin}</p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">Default GST Mode</label>
@@ -675,6 +934,292 @@ export function SettingsPage() {
           </form>
         )}
 
+        {tab === 'pos' && canViewSettings && (
+          <form onSubmit={handleSavePosSettings} className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-6">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">POS Terminal & Kitchen Display Settings</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Customize billing speed, menu tile layout, touch tap behavior, auto-printing, and KOT display thresholds across your restaurant terminals.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      Default Order Type (Quick Menu)
+                    </label>
+                    <select
+                      disabled={!canEdit}
+                      value={posForm.defaultOrderType}
+                      onChange={(e) =>
+                        setPosForm({ ...posForm, defaultOrderType: e.target.value as any })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
+                    >
+                      <option value="dine_in">Dine-In (Tables First)</option>
+                      <option value="takeaway">Takeaway Counter</option>
+                      <option value="delivery">Delivery Dispatch</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      POS Landing View
+                    </label>
+                    <select
+                      disabled={!canEdit}
+                      value={posForm.defaultLandingView}
+                      onChange={(e) =>
+                        setPosForm({ ...posForm, defaultLandingView: e.target.value as any })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
+                    >
+                      <option value="tables">Dining Floor & Active Orders</option>
+                      <option value="menu">Direct Menu (Fast Counter)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      Dish Card Tap Behavior
+                    </label>
+                    <select
+                      disabled={!canEdit}
+                      value={posForm.itemClickBehavior}
+                      onChange={(e) =>
+                        setPosForm({ ...posForm, itemClickBehavior: e.target.value as any })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
+                    >
+                      <option value="modal">Open Customization / Qty Modal</option>
+                      <option value="quick_add">One-Tap Quick Add (Simple Dishes)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      Default Payment Mode
+                    </label>
+                    <select
+                      disabled={!canEdit}
+                      value={posForm.defaultPaymentMethod}
+                      onChange={(e) =>
+                        setPosForm({ ...posForm, defaultPaymentMethod: e.target.value as any })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
+                    >
+                      <option value="upi">UPI / QR</option>
+                      <option value="cash">Cash</option>
+                      <option value="card">Card</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      Menu Tile Density
+                    </label>
+                    <select
+                      disabled={!canEdit}
+                      value={posForm.menuGridDensity}
+                      onChange={(e) =>
+                        setPosForm({ ...posForm, menuGridDensity: e.target.value as any })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
+                    >
+                      <option value="compact">Compact (More Dishes on Screen)</option>
+                      <option value="comfortable">Comfortable (Balanced)</option>
+                      <option value="large">Large Touch Tiles</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      Default KOT Screen View
+                    </label>
+                    <select
+                      disabled={!canEdit}
+                      value={posForm.defaultKdsView}
+                      onChange={(e) =>
+                        setPosForm({ ...posForm, defaultKdsView: e.target.value as any })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
+                    >
+                      <option value="grid">Responsive Grid Cards</option>
+                      <option value="board">Kanban Stage Columns Board</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      KOT Screen Auto-Refresh Interval
+                    </label>
+                    <select
+                      disabled={!canEdit}
+                      value={posForm.kdsAutoRefreshSeconds}
+                      onChange={(e) =>
+                        setPosForm({
+                          ...posForm,
+                          kdsAutoRefreshSeconds: Number(e.target.value) as 5 | 10 | 15 | 30
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
+                    >
+                      <option value={5}>Every 5 seconds</option>
+                      <option value={10}>Every 10 seconds</option>
+                      <option value={15}>Every 15 seconds</option>
+                      <option value={30}>Every 30 seconds</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      Late KOT Alert Threshold (Minutes)
+                    </label>
+                    <input
+                      type="number"
+                      min={5}
+                      max={120}
+                      disabled={!canEdit}
+                      value={posForm.kdsLateWarningMinutes}
+                      onChange={(e) =>
+                        setPosForm({
+                          ...posForm,
+                          kdsLateWarningMinutes: Math.max(5, Math.min(120, Number(e.target.value || 15)))
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="border-t border-slate-100 pt-4 space-y-3">
+                  <div className="text-sm font-semibold text-slate-800">
+                    POS Touch & Print Preferences
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {[
+                      {
+                        key: 'showItemImagesOnPos' as const,
+                        label: 'Show Dish Thumbnails on POS Tiles'
+                      },
+                      {
+                        key: 'showSkuOnTiles' as const,
+                        label: 'Show Dish SKU Code on POS Tiles'
+                      },
+                      {
+                        key: 'showKeyboardHints' as const,
+                        label: 'Show Keyboard Shortcut Hints (F2 / F9 / F10)'
+                      },
+                      {
+                        key: 'showQuickNotesBar' as const,
+                        label: 'Show Quick Kitchen Note Chips in Dish Modal'
+                      },
+                      {
+                        key: 'showTableElapsedTimer' as const,
+                        label: 'Show Table Elapsed Occupation Timer on Floor'
+                      },
+                      {
+                        key: 'autoPrintKot' as const,
+                        label: 'Auto-open KOT Print Preview after Sending KOT'
+                      },
+                      {
+                        key: 'autoPrintBill' as const,
+                        label: 'Auto-open Bill Print Preview after Settlement'
+                      },
+                      {
+                        key: 'confirmBeforeCancelOrder' as const,
+                        label: 'Ask Confirmation Reason Before Cancelling Order'
+                      }
+                    ].map((opt) => (
+                      <label
+                        key={opt.key}
+                        className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          disabled={!canEdit}
+                          checked={Boolean(posForm[opt.key])}
+                          onChange={(e) =>
+                            setPosForm({ ...posForm, [opt.key]: e.target.checked })
+                          }
+                          className="rounded border-slate-300 text-orange-600"
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                  {canEdit ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setPosForm({ ...DEFAULT_POS_FORM })}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <RotateCcw className="w-4 h-4" /> Reset Defaults
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingPosSettings}
+                        className="px-5 py-2.5 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm"
+                      >
+                        {savingPosSettings ? 'Saving...' : 'Save POS Settings'}
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-xs text-slate-500">
+                      Only owners or managers with Settings permission can modify POS settings.
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3 shadow-sm">
+                <h4 className="font-bold text-sm text-slate-900">Active POS Configuration</h4>
+                <div className="space-y-2 text-xs text-slate-600">
+                  <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                    <span className="text-slate-400">Opening View</span>
+                    <span className="font-semibold text-slate-900 capitalize">
+                      {posForm.defaultLandingView === 'menu' ? 'Quick Menu' : 'Tables & Floor'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                    <span className="text-slate-400">Dish Tap Action</span>
+                    <span className="font-semibold text-slate-900">
+                      {posForm.itemClickBehavior === 'quick_add' ? 'One-Tap Quick Add' : 'Customization Modal'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                    <span className="text-slate-400">Default Payment</span>
+                    <span className="font-semibold text-slate-900 uppercase">{posForm.defaultPaymentMethod}</span>
+                  </div>
+                  <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                    <span className="text-slate-400">Menu Tiles</span>
+                    <span className="font-semibold text-slate-900 capitalize">
+                      {posForm.menuGridDensity}
+                      {posForm.showItemImagesOnPos ? ' · Photos On' : ''}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 py-1.5">
+                    <span className="text-slate-400">KDS Refresh / Alert</span>
+                    <span className="font-semibold text-slate-900">
+                      {posForm.kdsAutoRefreshSeconds}s · &gt;{posForm.kdsLateWarningMinutes}m
+                    </span>
+                  </div>
+                </div>
+                <p className="text-xs text-slate-500 leading-relaxed pt-1">
+                  Changes take effect across POS counters and Kitchen Display terminals as soon as saved.
+                </p>
+              </div>
+            </div>
+          </form>
+        )}
+
         {tab === 'taxes' && (
           <div className="space-y-4">
             <DataTable
@@ -770,40 +1315,133 @@ export function SettingsPage() {
               ]}
             />
             {canEdit && (
-              <form onSubmit={handleAddBranch} className="bg-white rounded-2xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-5 gap-3 shadow-sm">
-                <input
-                  type="text"
-                  required
-                  placeholder="Branch Name"
-                  value={newBranch.name}
-                  onChange={(e) => setNewBranch({ ...newBranch, name: e.target.value })}
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
-                <input
-                  type="text"
-                  required
-                  placeholder="Code (e.g. BR2)"
-                  value={newBranch.code}
-                  onChange={(e) => setNewBranch({ ...newBranch, code: e.target.value })}
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
-                <input
-                  type="text"
-                  placeholder="City"
-                  value={newBranch.city}
-                  onChange={(e) => setNewBranch({ ...newBranch, city: e.target.value })}
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
-                <input
-                  type="text"
-                  placeholder="Phone"
-                  value={newBranch.phone}
-                  onChange={(e) => setNewBranch({ ...newBranch, phone: e.target.value })}
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
-                <button type="submit" className="rounded-xl bg-slate-900 text-white text-sm font-semibold py-2">
-                  + Add Branch
-                </button>
+              <form onSubmit={handleAddBranch} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-sm">
+                <div className="text-sm font-bold text-slate-900">Add New Branch</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
+                  <div>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Branch Name *"
+                      value={newBranch.name}
+                      onChange={(e) => {
+                        setNewBranch({ ...newBranch, name: e.target.value });
+                        setBranchErrors((prev) => ({ ...prev, name: undefined }));
+                      }}
+                      className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                        branchErrors.name ? 'border-red-400' : 'border-slate-300'
+                      }`}
+                    />
+                    {branchErrors.name && <p className="mt-1 text-xs text-red-600">{branchErrors.name}</p>}
+                  </div>
+                  <div>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Code * (e.g. BR2)"
+                      value={newBranch.code}
+                      onChange={(e) => {
+                        setNewBranch({ ...newBranch, code: e.target.value.toUpperCase() });
+                        setBranchErrors((prev) => ({ ...prev, code: undefined }));
+                      }}
+                      className={`w-full rounded-xl border px-3 py-2 text-sm font-mono uppercase ${
+                        branchErrors.code ? 'border-red-400' : 'border-slate-300'
+                      }`}
+                    />
+                    {branchErrors.code && <p className="mt-1 text-xs text-red-600">{branchErrors.code}</p>}
+                  </div>
+                  <div>
+                    <SearchableSelect
+                      size="sm"
+                      value={newBranch.state}
+                      options={INDIAN_STATE_NAMES}
+                      clearable
+                      onChange={(nextState) => {
+                        const validCities = getCitiesForState(nextState);
+                        const keepCity = nextState && validCities.includes(newBranch.city) ? newBranch.city : '';
+                        setNewBranch({ ...newBranch, state: nextState, city: keepCity });
+                      }}
+                      placeholder="State"
+                      searchPlaceholder="Search state..."
+                      ariaLabel="Branch State"
+                    />
+                  </div>
+                  <div>
+                    <SearchableSelect
+                      size="sm"
+                      value={newBranch.city}
+                      options={getCitiesForState(newBranch.state)}
+                      disabled={!newBranch.state}
+                      allowCustom
+                      clearable
+                      onChange={(nextCity) => setNewBranch({ ...newBranch, city: nextCity })}
+                      placeholder={newBranch.state ? 'City' : 'Select state first'}
+                      searchPlaceholder="Search city..."
+                      emptyText="Type your town to add"
+                      ariaLabel="Branch City"
+                    />
+                  </div>
+                  <div>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="PIN Code (6 digits)"
+                      value={newBranch.pinCode}
+                      onChange={(e) => {
+                        const clean = sanitizeDigitsInput(e.target.value, 6);
+                        setNewBranch({ ...newBranch, pinCode: clean });
+                        setBranchErrors((prev) => ({ ...prev, pinCode: validatePinCode(clean) }));
+                      }}
+                      className={`w-full rounded-xl border px-3 py-2 text-sm font-mono ${
+                        branchErrors.pinCode ? 'border-red-400' : 'border-slate-300'
+                      }`}
+                    />
+                    {branchErrors.pinCode && <p className="mt-1 text-xs text-red-600">{branchErrors.pinCode}</p>}
+                  </div>
+                  <div>
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      placeholder="Phone"
+                      value={newBranch.phone}
+                      onChange={(e) => {
+                        setNewBranch({ ...newBranch, phone: sanitizePhoneInput(e.target.value) });
+                        setBranchErrors((prev) => ({ ...prev, phone: undefined }));
+                      }}
+                      onBlur={() =>
+                        setBranchErrors((prev) => ({ ...prev, phone: validateIndianPhone(newBranch.phone) }))
+                      }
+                      className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                        branchErrors.phone ? 'border-red-400' : 'border-slate-300'
+                      }`}
+                    />
+                    {branchErrors.phone && <p className="mt-1 text-xs text-red-600">{branchErrors.phone}</p>}
+                  </div>
+                  <div>
+                    <input
+                      type="email"
+                      placeholder="Branch Email"
+                      value={newBranch.email}
+                      onChange={(e) => {
+                        setNewBranch({ ...newBranch, email: e.target.value });
+                        setBranchErrors((prev) => ({ ...prev, email: undefined }));
+                      }}
+                      onBlur={() =>
+                        setBranchErrors((prev) => ({ ...prev, email: validateEmail(newBranch.email) }))
+                      }
+                      className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                        branchErrors.email ? 'border-red-400' : 'border-slate-300'
+                      }`}
+                    />
+                    {branchErrors.email && <p className="mt-1 text-xs text-red-600">{branchErrors.email}</p>}
+                  </div>
+                  <div>
+                    <button type="submit" className="w-full rounded-xl bg-slate-900 text-white text-sm font-semibold py-2 hover:bg-slate-800">
+                      + Add Branch
+                    </button>
+                  </div>
+                </div>
               </form>
             )}
           </div>

@@ -1,16 +1,19 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError } from '../../services/api';
 import type { SessionData } from '../../types/api';
 import { useToast } from '../../components/ui/ToastContext';
-
-const INDIAN_STATES = [
-  'Andhra Pradesh', 'Assam', 'Bihar', 'Chandigarh', 'Chhattisgarh', 'Delhi', 'Goa',
-  'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka', 'Kerala',
-  'Madhya Pradesh', 'Maharashtra', 'Odisha', 'Punjab', 'Rajasthan', 'Tamil Nadu',
-  'Telangana', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal'
-];
+import { SearchableSelect } from '../../components/ui/SearchableSelect';
+import { getCitiesForState, INDIAN_STATE_NAMES } from '../../data/indiaLocations';
+import {
+  sanitizePhoneInput,
+  SLUG_CODE_RE,
+  USERNAME_RE,
+  validateEmail,
+  validateIndianMobile
+} from '../../utils/validators';
 
 export function RegisterPage() {
   const { publicConfig, setAuthSession } = useAuth();
@@ -39,13 +42,53 @@ export function RegisterPage() {
     acceptTerms: false
   });
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string | undefined>>({});
+
+  const cityOptions = useMemo(() => getCitiesForState(form.state), [form.state]);
+
+  const setField = (key: keyof typeof form, value: string | boolean) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    setFieldErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
+  };
+
+  const validateForm = () => {
+    const next: Record<string, string | undefined> = {};
+    if (form.restaurantName.trim().length < 2) {
+      next.restaurantName = 'Restaurant name must be at least 2 characters';
+    }
+    const cleanCode = form.restaurantCode.trim();
+    if (cleanCode && (!SLUG_CODE_RE.test(cleanCode) || cleanCode.length < 3 || cleanCode.length > 40)) {
+      next.restaurantCode = 'Use 3–40 letters, numbers, or hyphens';
+    }
+    if (form.ownerName.trim().length < 2) {
+      next.ownerName = 'Owner full name must be at least 2 characters';
+    }
+    if (!USERNAME_RE.test(form.username.trim())) {
+      next.username = 'Username must be 3–60 characters (letters, numbers, ., _, -)';
+    }
+    const mobErr = validateIndianMobile(form.mobile, true);
+    if (mobErr) next.mobile = mobErr;
+    const emailErr = validateEmail(form.email, requireEmail);
+    if (emailErr) next.email = emailErr;
+    if (!form.state.trim()) next.state = 'Select a state';
+    if (form.city.trim().length < 2) next.city = 'Select or enter a valid city';
+    if (form.password.length < minPwLen) {
+      next.password = `Password must be at least ${minPwLen} characters`;
+    }
+    if (form.password !== form.confirmPassword) {
+      next.confirmPassword = 'Passwords do not match';
+    }
+    setFieldErrors(next);
+    return Object.values(next).every((v) => !v);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (form.password !== form.confirmPassword) {
-      setError('Passwords do not match');
+    if (!validateForm()) {
+      setError('Please fix the highlighted fields below');
       return;
     }
     if (!form.acceptTerms) {
@@ -111,10 +154,17 @@ export function RegisterPage() {
                 type="text"
                 required
                 value={form.restaurantName}
-                onChange={(e) => setForm({ ...form, restaurantName: e.target.value })}
+                onChange={(e) => setField('restaurantName', e.target.value)}
                 placeholder="e.g. Spice Garden Kitchen"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
+                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none ${
+                  fieldErrors.restaurantName
+                    ? 'border-red-400 focus:border-red-500'
+                    : 'border-slate-300 focus:border-orange-500'
+                }`}
               />
+              {fieldErrors.restaurantName && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.restaurantName}</p>
+              )}
             </div>
 
             <div>
@@ -124,18 +174,26 @@ export function RegisterPage() {
               <input
                 type="text"
                 value={form.restaurantCode}
-                onChange={(e) => setForm({ ...form, restaurantCode: e.target.value })}
+                onChange={(e) => setField('restaurantCode', e.target.value)}
                 placeholder="Auto-generated if blank"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
+                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none ${
+                  fieldErrors.restaurantCode
+                    ? 'border-red-400 focus:border-red-500'
+                    : 'border-slate-300 focus:border-orange-500'
+                }`}
               />
-              <span className="text-xs text-slate-400">Used by your staff during login</span>
+              {fieldErrors.restaurantCode ? (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.restaurantCode}</p>
+              ) : (
+                <span className="text-xs text-slate-400">Optional unique workspace URL slug</span>
+              )}
             </div>
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Business Type</label>
               <select
                 value={form.businessType}
-                onChange={(e) => setForm({ ...form, businessType: e.target.value })}
+                onChange={(e) => setField('businessType', e.target.value)}
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white focus:border-orange-500 focus:outline-none"
               >
                 <option value="restaurant">Restaurant</option>
@@ -152,10 +210,17 @@ export function RegisterPage() {
                 type="text"
                 required
                 value={form.ownerName}
-                onChange={(e) => setForm({ ...form, ownerName: e.target.value })}
+                onChange={(e) => setField('ownerName', e.target.value)}
                 placeholder="Rajesh Sharma"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
+                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none ${
+                  fieldErrors.ownerName
+                    ? 'border-red-400 focus:border-red-500'
+                    : 'border-slate-300 focus:border-orange-500'
+                }`}
               />
+              {fieldErrors.ownerName && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.ownerName}</p>
+              )}
             </div>
 
             <div>
@@ -165,23 +230,43 @@ export function RegisterPage() {
                 required
                 minLength={3}
                 value={form.username}
-                onChange={(e) => setForm({ ...form, username: e.target.value })}
-                placeholder="owner"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
+                onChange={(e) => setField('username', e.target.value)}
+                placeholder="rajesh.spice"
+                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none ${
+                  fieldErrors.username
+                    ? 'border-red-400 focus:border-red-500'
+                    : 'border-slate-300 focus:border-orange-500'
+                }`}
               />
+              {fieldErrors.username && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.username}</p>
+              )}
             </div>
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Mobile Number *</label>
               <input
                 type="tel"
+                inputMode="tel"
                 required
-                minLength={8}
                 value={form.mobile}
-                onChange={(e) => setForm({ ...form, mobile: e.target.value })}
+                onChange={(e) => setField('mobile', sanitizePhoneInput(e.target.value))}
+                onBlur={() =>
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    mobile: validateIndianMobile(form.mobile, true)
+                  }))
+                }
                 placeholder="9876543210"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
+                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none ${
+                  fieldErrors.mobile
+                    ? 'border-red-400 focus:border-red-500'
+                    : 'border-slate-300 focus:border-orange-500'
+                }`}
               />
+              {fieldErrors.mobile && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.mobile}</p>
+              )}
             </div>
 
             <div>
@@ -192,63 +277,113 @@ export function RegisterPage() {
                 type="email"
                 required={requireEmail}
                 value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                onChange={(e) => setField('email', e.target.value)}
+                onBlur={() =>
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    email: validateEmail(form.email, requireEmail)
+                  }))
+                }
                 placeholder="owner@restaurant.in"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
+                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none ${
+                  fieldErrors.email
+                    ? 'border-red-400 focus:border-red-500'
+                    : 'border-slate-300 focus:border-orange-500'
+                }`}
               />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">City *</label>
-              <input
-                type="text"
-                required
-                value={form.city}
-                onChange={(e) => setForm({ ...form, city: e.target.value })}
-                placeholder="Bengaluru"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
-              />
+              {fieldErrors.email && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.email}</p>
+              )}
             </div>
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">State *</label>
-              <select
+              <SearchableSelect
                 value={form.state}
-                onChange={(e) => setForm({ ...form, state: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white focus:border-orange-500 focus:outline-none"
-              >
-                {INDIAN_STATES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
+                options={INDIAN_STATE_NAMES}
+                onChange={(nextState) => {
+                  const nextCities = getCitiesForState(nextState);
+                  const keepCity = nextCities.includes(form.city) ? form.city : '';
+                  setForm((prev) => ({ ...prev, state: nextState, city: keepCity }));
+                  setFieldErrors((prev) => ({ ...prev, state: undefined, city: undefined }));
+                }}
+                placeholder="Select state / UT"
+                searchPlaceholder="Search state or UT..."
+                error={fieldErrors.state}
+                ariaLabel="State"
+              />
+              {fieldErrors.state && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.state}</p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">City *</label>
+              <SearchableSelect
+                value={form.city}
+                options={cityOptions}
+                onChange={(nextCity) => setField('city', nextCity)}
+                allowCustom
+                disabled={!form.state}
+                placeholder={form.state ? 'Search & select city' : 'Select state first'}
+                searchPlaceholder={`Search city in ${form.state || 'state'}...`}
+                emptyText="Type your town name to add it"
+                error={fieldErrors.city}
+                ariaLabel="City"
+              />
+              {fieldErrors.city && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.city}</p>
+              )}
             </div>
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Password *</label>
-              <input
-                type="password"
-                required
-                minLength={minPwLen}
-                value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-                placeholder={`Min ${minPwLen} characters`}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={minPwLen}
+                  value={form.password}
+                  onChange={(e) => setField('password', e.target.value)}
+                  placeholder={`Min ${minPwLen} characters`}
+                  className={`w-full rounded-xl border pl-3.5 pr-10 py-2.5 text-sm focus:outline-none ${
+                    fieldErrors.password
+                      ? 'border-red-400 focus:border-red-500'
+                      : 'border-slate-300 focus:border-orange-500'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 rounded"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              {fieldErrors.password && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.password}</p>
+              )}
             </div>
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Confirm Password *</label>
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
                 minLength={minPwLen}
                 value={form.confirmPassword}
-                onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
+                onChange={(e) => setField('confirmPassword', e.target.value)}
                 placeholder="Re-enter password"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none"
+                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none ${
+                  fieldErrors.confirmPassword
+                    ? 'border-red-400 focus:border-red-500'
+                    : 'border-slate-300 focus:border-orange-500'
+                }`}
               />
+              {fieldErrors.confirmPassword && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.confirmPassword}</p>
+              )}
             </div>
           </div>
 

@@ -27,7 +27,8 @@ import {
   Unlock,
   PauseCircle,
   Clock,
-  Banknote
+  Banknote,
+  SlidersHorizontal
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { Modal } from '../../components/ui/Modal';
@@ -39,7 +40,7 @@ import {
 } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
-import { api, ApiError } from '../../services/api';
+import { api, ApiError, resolveAssetUrl } from '../../services/api';
 import { formatDateTimeIst, formatInr } from '../../utils/format';
 import { PrintPreviewModal, type PrintDocType } from '../../components/print/PrintTemplates';
 import { RecordPaymentModal } from '../../components/orders/RecordPaymentModal';
@@ -108,6 +109,7 @@ export function PosPage() {
   const navigate = useNavigate();
   const { session, publicConfig, hasPermission } = useAuth();
   const { showToast } = useToast();
+  const posSettings = session?.tenant?.posSettings;
   const searchInputRef = useRef<HTMLInputElement>(null);
   const floorSplitRef = useRef<HTMLDivElement>(null);
   const floorResize = useResizablePanel({
@@ -158,9 +160,16 @@ export function PosPage() {
   const [committedOrder, setCommittedOrderState] = useState<any>(null);
   const [pendingOps, setPendingOps] = useState<PosPendingOp[]>([]);
   const [syncingCount, setSyncingCount] = useState(0);
-  const [posView, setPosView] = useState<'tables' | 'menu'>('tables');
+  const [orderType, setOrderType] = useState<'dine_in' | 'takeaway' | 'delivery'>(
+    () => posSettings?.defaultOrderType || 'dine_in'
+  );
+  const [posView, setPosView] = useState<'tables' | 'menu'>(() =>
+    posSettings?.defaultLandingView === 'menu' &&
+    (posSettings?.defaultOrderType || 'dine_in') !== 'dine_in'
+      ? 'menu'
+      : 'tables'
+  );
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
-  const [orderType, setOrderType] = useState<'dine_in' | 'takeaway' | 'delivery'>('dine_in');
   const [selectedTableId, setSelectedTableId] = useState<string>('');
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -542,6 +551,28 @@ export function PosPage() {
       showToast('Bill already generated. Click "Reopen to Edit" on the ticket to add items.', 'info');
       return;
     }
+    const hasOptions = item.variants?.length > 0 || item.modifiers?.length > 0;
+    if (posSettings?.itemClickBehavior === 'quick_add' && !hasOptions) {
+      handleModalAddItem(
+        {
+          menuItemId: item.id,
+          variantId: null,
+          modifierOptionIds: [],
+          quantity: 1
+        },
+        {
+          itemName: item.name,
+          variantName: null,
+          unitPrice: Number(item.base_price || 0),
+          modifiersUnitTotal: 0,
+          selectedModifiers: [],
+          taxRatePercent: Number(item.tax_rate_percent || 0),
+          taxInclusive: Boolean(item.tax_inclusive),
+          kitchenStation: item.kitchen_station || 'Main Kitchen'
+        }
+      );
+      return;
+    }
     setCustomizingItem(item);
   };
 
@@ -910,7 +941,7 @@ export function PosPage() {
       const tickets = await api.post<any[]>('/kot/send', { orderId: committedOrder.id });
       showToast(`Sent ${tickets.length} KOT ticket(s) to kitchen`, 'success');
       await loadWorkspace(committedOrder.id);
-      if (tickets[0]) {
+      if (tickets[0] && posSettings?.autoPrintKot !== false) {
         setPrintState({ open: true, type: 'kot', data: tickets[0] });
       }
     } catch (err) {
@@ -948,7 +979,7 @@ export function PosPage() {
   ) => {
     setPayModalOpen(false);
     setActiveInvoice(null);
-    if (shouldPrint) {
+    if (shouldPrint && posSettings?.autoPrintBill !== false) {
       setPrintState({ open: true, type: 'invoice', data: settledInv });
     }
     const detachedFromTicket = settledInv.status === 'paid' || Boolean(meta?.releasedTable);
@@ -1033,11 +1064,10 @@ export function PosPage() {
     }
   };
 
-  const handleCancelOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCancelReason = async (reasonText: string) => {
     if (!committedOrder || isOrderSyncing) return;
     try {
-      await api.post(`/orders/${committedOrder.id}/cancel`, { reason: cancelReason });
+      await api.post(`/orders/${committedOrder.id}/cancel`, { reason: reasonText });
       setCancelModalOpen(false);
       setCancelReason('');
       resetOrderSession(null);
@@ -1049,6 +1079,11 @@ export function PosPage() {
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Could not cancel order', 'error');
     }
+  };
+
+  const handleCancelOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCancelReason(cancelReason);
   };
 
   const filteredMenu = useMemo(() => {
@@ -1207,7 +1242,13 @@ export function PosPage() {
                 {hasPermission('pos:cancel_order') && !['paid', 'cancelled'].includes(committedOrder.status) && (
                   <button
                     type="button"
-                    onClick={() => setCancelModalOpen(true)}
+                    onClick={() => {
+                      if (posSettings?.confirmBeforeCancelOrder === false) {
+                        void submitCancelReason('Cancelled from POS');
+                      } else {
+                        setCancelModalOpen(true);
+                      }
+                    }}
                     title="Cancel Order"
                     className="p-2 rounded-lg text-red-500 hover:bg-red-50 border border-transparent hover:border-red-200 transition-colors"
                   >
@@ -1684,17 +1725,29 @@ export function PosPage() {
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleManualRefresh}
-                    disabled={refreshing}
-                    title="Refresh POS tables and orders"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 shrink-0 shadow-2xs"
-                    aria-label="Refresh POS"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                    <span>Refresh</span>
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {hasPermission('settings:manage') && (
+                      <Link
+                        to="/app/settings?tab=pos"
+                        title="Customize POS Settings"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">POS Settings</span>
+                      </Link>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleManualRefresh}
+                      disabled={refreshing}
+                      title="Refresh POS tables and orders"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 shrink-0 shadow-2xs"
+                      aria-label="Refresh POS"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                      <span>Refresh</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Row 2: Floor Section Filter Tabs + Semantic Status Legend */}
@@ -1835,17 +1888,31 @@ export function PosPage() {
                                     </span>
                                   </div>
 
-                                  {/* Row 2: Full-width Seats (never wraps) + secondary Partial tag if both Partial & Hold */}
+                                  {/* Row 2: Seats & Elapsed Table Timer */}
                                   <div className="flex items-center justify-between gap-1.5">
                                     <span className="text-xs font-medium text-slate-500 inline-flex items-center gap-1 whitespace-nowrap">
                                       <Users className="w-3.5 h-3.5 shrink-0" />
                                       <span>{t.capacity} Seats</span>
                                     </span>
-                                    {isOccupied && isPartial && isHeld && (
-                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-orange-100 text-orange-800 whitespace-nowrap shrink-0">
-                                        Partial
-                                      </span>
-                                    )}
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      {isOccupied &&
+                                        posSettings?.showTableElapsedTimer !== false &&
+                                        linkedOrder?.created_at && (
+                                          <span className="px-1.5 py-0.5 rounded bg-black/5 text-[10px] font-bold text-slate-600 tabular-nums whitespace-nowrap">
+                                            {Math.max(
+                                              1,
+                                              Math.floor(
+                                                (Date.now() - new Date(linkedOrder.created_at).getTime()) / 60000
+                                              )
+                                            )}m
+                                          </span>
+                                        )}
+                                      {isOccupied && isPartial && isHeld && (
+                                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-orange-100 text-orange-800 whitespace-nowrap">
+                                          Partial
+                                        </span>
+                                      )}
+                                    </div>
                                   </div>
                                 </div>
 
@@ -2356,9 +2423,11 @@ export function PosPage() {
                       {filteredMenu.length} {filteredMenu.length === 1 ? 'dish' : 'dishes'}
                     </span>
                   </div>
-                  <div className="hidden xl:block text-[11px] text-slate-400">
-                    F2 Search · F9 KOT · F10 Pay
-                  </div>
+                  {posSettings?.showKeyboardHints !== false && (
+                    <div className="hidden xl:block text-[11px] text-slate-400">
+                      F2 Search · F9 KOT · F10 Pay
+                    </div>
+                  )}
                 </div>
 
                 {filteredMenu.length === 0 ? (
@@ -2380,7 +2449,15 @@ export function PosPage() {
                     )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-3">
+                  <div
+                    className={`grid ${
+                      posSettings?.menuGridDensity === 'large'
+                        ? 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4'
+                        : posSettings?.menuGridDensity === 'comfortable'
+                        ? 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4'
+                        : 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-3'
+                    }`}
+                  >
                     {filteredMenu.map((item) => {
                       const hasOptions = item.variants?.length > 0 || item.modifiers?.length > 0;
                       const cartMatches = visibleItems.filter((oi: any) => oi.menu_item_id === item.id);
@@ -2411,15 +2488,30 @@ export function PosPage() {
                               handleAddItemClick(item);
                             }
                           }}
-                          className={`group cursor-pointer select-none min-w-0 overflow-hidden text-left bg-white rounded-2xl border-2 p-3 hover:border-orange-500 hover:shadow-md active:scale-[0.98] transition-all flex flex-col justify-between min-h-[118px] ${
+                          className={`group cursor-pointer select-none min-w-0 overflow-hidden text-left bg-white rounded-2xl border-2 p-3 hover:border-orange-500 hover:shadow-md active:scale-[0.98] transition-all flex flex-col justify-between ${
+                            posSettings?.menuGridDensity === 'large'
+                              ? 'min-h-[144px]'
+                              : posSettings?.menuGridDensity === 'comfortable'
+                              ? 'min-h-[130px]'
+                              : 'min-h-[118px]'
+                          } ${
                             inCartQty > 0 ? 'border-orange-500 bg-orange-50/20' : 'border-slate-200'
                           }`}
                         >
                           <div className="space-y-1.5 min-w-0">
                             <div className="flex items-start justify-between gap-2">
-                              <span className="font-bold text-xs sm:text-sm text-slate-900 leading-snug line-clamp-2 min-w-0">
-                                {item.name}
-                              </span>
+                              <div className="flex items-start gap-2 min-w-0">
+                                {posSettings?.showItemImagesOnPos && item.image_url && (
+                                  <img
+                                    src={resolveAssetUrl(item.image_url)}
+                                    alt={item.name}
+                                    className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0"
+                                  />
+                                )}
+                                <span className="font-bold text-xs sm:text-sm text-slate-900 leading-snug line-clamp-2 min-w-0">
+                                  {item.name}
+                                </span>
+                              </div>
                               <span
                                 className={`w-3.5 h-3.5 mt-0.5 border-2 rounded-sm shrink-0 flex items-center justify-center ${
                                   item.food_type === 'veg'
@@ -2433,7 +2525,10 @@ export function PosPage() {
                               </span>
                             </div>
                             <div className="flex items-center justify-between gap-1 min-w-0">
-                              <span className="text-[11px] text-slate-400 truncate">{item.category_name}</span>
+                              <span className="text-[11px] text-slate-400 truncate">
+                                {item.category_name}
+                                {posSettings?.showSkuOnTiles && item.sku ? ` · ${item.sku}` : ''}
+                              </span>
                               {hasOptions && (
                                 <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
                                   Options
@@ -2549,6 +2644,7 @@ export function PosPage() {
       <PosItemModal
         item={customizingItem}
         canChangePrice={canChangePrice}
+        showQuickNotesBar={posSettings?.showQuickNotesBar !== false}
         onClose={() => setCustomizingItem(null)}
         onAdd={handleModalAddItem}
       />
@@ -2733,6 +2829,7 @@ export function PosPage() {
         invoice={payModalOpen ? activeInvoice : null}
         enableSplitPayments={publicConfig?.features.enableSplitPayments !== false}
         hasActiveTable={Boolean(activeInvoice?.table_id || committedOrder?.table_id)}
+        defaultPaymentMethod={posSettings?.defaultPaymentMethod || 'upi'}
         onClose={() => setPayModalOpen(false)}
         onPreviewBill={(inv) => setPrintState({ open: true, type: 'invoice', data: inv })}
         onSuccess={handlePaymentSettled}

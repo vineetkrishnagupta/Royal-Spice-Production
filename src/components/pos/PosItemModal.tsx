@@ -16,6 +16,7 @@ export interface PosAddItemPayload {
 interface PosItemModalProps {
   item: any;
   canChangePrice: boolean;
+  showQuickNotesBar?: boolean;
   onClose: () => void;
   onAdd: (payload: PosAddItemPayload, previewMeta: {
     itemName: string;
@@ -44,7 +45,13 @@ function cleanRateInput(val: number | string | null | undefined): string {
   return Number.isInteger(num) ? String(num) : num.toFixed(2);
 }
 
-export function PosItemModal({ item, canChangePrice, onClose, onAdd }: PosItemModalProps) {
+export function PosItemModal({
+  item,
+  canChangePrice,
+  showQuickNotesBar = true,
+  onClose,
+  onAdd
+}: PosItemModalProps) {
   const [chosenVariantId, setChosenVariantId] = useState<string>('');
   const [chosenModifierOptionIds, setChosenModifierOptionIds] = useState<string[]>([]);
   const [qtyStr, setQtyStr] = useState<string>('1');
@@ -391,29 +398,31 @@ export function PosItemModal({ item, canChangePrice, onClose, onAdd }: PosItemMo
           {/* Kitchen Note */}
           <div className="space-y-2">
             <label className="block text-xs font-bold text-slate-700">Special Kitchen Note</label>
-            <div className="flex flex-wrap gap-1.5">
-              {QUICK_KITCHEN_NOTES.map((chip) => {
-                const active = notes
-                  .toLowerCase()
-                  .split(',')
-                  .some((p) => p.trim() === chip.toLowerCase());
-                return (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => toggleNoteChip(chip)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
-                      active
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {active ? '✓ ' : '+ '}
-                    {chip}
-                  </button>
-                );
-              })}
-            </div>
+            {showQuickNotesBar && (
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_KITCHEN_NOTES.map((chip) => {
+                  const active = notes
+                    .toLowerCase()
+                    .split(',')
+                    .some((p) => p.trim() === chip.toLowerCase());
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => toggleNoteChip(chip)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                        active
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {active ? '✓ ' : '+ '}
+                      {chip}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div className="relative">
               <StickyNote className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
