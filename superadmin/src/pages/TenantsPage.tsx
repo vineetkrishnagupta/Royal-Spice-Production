@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Archive, CreditCard, Edit2, Eye, KeyRound, Plus, RotateCcw } from 'lucide-react';
+import { Archive, CreditCard, Edit2, Eye, EyeOff, KeyRound, Plus, RotateCcw } from 'lucide-react';
 import { SuperAdminLayout } from '../components/ui/SuperAdminLayout';
 import { DataTable } from '../components/ui/DataTable';
 import { RowActionsMenu } from '../components/ui/RowActionsMenu';
 import { Modal } from '../components/ui/Modal';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { useToast } from '../components/ui/ToastContext';
 import { api, ApiError } from '../services/api';
 import { formatDateIst } from '../utils/format';
+import { getCitiesForState, INDIAN_STATE_NAMES } from '../data/indiaLocations';
+import { sanitizePhoneInput, validateEmail, validateIndianMobile } from '../utils/validators';
 
 const BUSINESS_TYPES = [
   { value: 'restaurant', label: 'Restaurant' },
@@ -31,6 +34,8 @@ export function TenantsPage() {
 
   // Create modal state
   const [createOpen, setCreateOpen] = useState(false);
+  const [showCreatePw, setShowCreatePw] = useState(false);
+  const [createErrors, setCreateErrors] = useState<Record<string, string | undefined>>({});
   const [createForm, setCreateForm] = useState({
     restaurantName: '',
     restaurantCode: '',
@@ -108,12 +113,42 @@ export function TenantsPage() {
 
   const handleCreateTenant = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errs: Record<string, string | undefined> = {};
+    if (createForm.restaurantName.trim().length < 2) {
+      errs.restaurantName = 'Restaurant name must be at least 2 characters';
+    }
+    if (!/^[a-z0-9-]{3,40}$/i.test(createForm.restaurantCode.trim())) {
+      errs.restaurantCode = 'Code: 3–40 letters, numbers, or hyphens';
+    }
+    if (createForm.ownerName.trim().length < 2) {
+      errs.ownerName = 'Owner full name must be at least 2 characters';
+    }
+    if (!/^[a-zA-Z0-9._-]{3,60}$/.test(createForm.ownerUsername.trim())) {
+      errs.ownerUsername = 'Username: 3–60 chars (letters, numbers, ., _, -)';
+    }
+    if (createForm.ownerPassword.length < 8) {
+      errs.ownerPassword = 'Password must be at least 8 characters';
+    }
+    const mobErr = validateIndianMobile(createForm.mobile, true);
+    if (mobErr) errs.mobile = mobErr;
+    const emailErr = validateEmail(createForm.email);
+    if (emailErr) errs.email = emailErr;
+    if (!createForm.state.trim()) errs.state = 'Select a state';
+    if (createForm.city.trim().length < 2) errs.city = 'Select or enter a city';
+
+    setCreateErrors(errs);
+    if (Object.values(errs).some(Boolean)) {
+      showToast('Please fix the highlighted fields', 'error');
+      return;
+    }
+
     try {
       await api.post('/super-admin/tenants', {
         ...createForm,
-        email: createForm.email || undefined
+        email: createForm.email.trim() || undefined
       });
       setCreateOpen(false);
+      setCreateErrors({});
       setCreateForm({
         restaurantName: '',
         restaurantCode: '',
@@ -431,26 +466,198 @@ export function TenantsPage() {
       {/* Create Restaurant Modal */}
       <Modal isOpen={createOpen} onClose={() => setCreateOpen(false)} title="Create Restaurant Tenant" size="lg">
         <form onSubmit={handleCreateTenant} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input type="text" required placeholder="Restaurant Name *" value={createForm.restaurantName} onChange={(e) => setCreateForm({ ...createForm, restaurantName: e.target.value })} className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-            <input type="text" required placeholder="Restaurant Code (slug) *" value={createForm.restaurantCode} onChange={(e) => setCreateForm({ ...createForm, restaurantCode: e.target.value })} className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-            <select value={createForm.businessType} onChange={(e) => setCreateForm({ ...createForm, businessType: e.target.value })} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
-              {BUSINESS_TYPES.map((bt) => (
-                <option key={bt.value} value={bt.value}>{bt.label}</option>
-              ))}
-            </select>
-            <select value={createForm.planCode} onChange={(e) => setCreateForm({ ...createForm, planCode: e.target.value })} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
-              {plans.map((p) => (
-                <option key={p.id} value={p.code}>{p.name} (₹{p.price_inr} / {p.billing_cycle})</option>
-              ))}
-            </select>
-            <input type="text" required placeholder="Owner Full Name *" value={createForm.ownerName} onChange={(e) => setCreateForm({ ...createForm, ownerName: e.target.value })} className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-            <input type="text" required placeholder="Owner Username *" value={createForm.ownerUsername} onChange={(e) => setCreateForm({ ...createForm, ownerUsername: e.target.value })} className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-            <input type="password" required minLength={8} placeholder="Initial Password (min 8 chars) *" value={createForm.ownerPassword} onChange={(e) => setCreateForm({ ...createForm, ownerPassword: e.target.value })} className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-            <input type="tel" required placeholder="Mobile Number *" value={createForm.mobile} onChange={(e) => setCreateForm({ ...createForm, mobile: e.target.value })} className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-            <input type="email" placeholder="Owner / Restaurant Email (optional)" value={createForm.email} onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-            <input type="text" required placeholder="City *" value={createForm.city} onChange={(e) => setCreateForm({ ...createForm, city: e.target.value })} className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-            <input type="text" required placeholder="State *" value={createForm.state} onChange={(e) => setCreateForm({ ...createForm, state: e.target.value })} className="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Restaurant Name *</label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Royal Spice"
+                value={createForm.restaurantName}
+                onChange={(e) => {
+                  setCreateForm({ ...createForm, restaurantName: e.target.value });
+                  setCreateErrors((p) => ({ ...p, restaurantName: undefined }));
+                }}
+                className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                  createErrors.restaurantName ? 'border-red-400' : 'border-slate-300'
+                }`}
+              />
+              {createErrors.restaurantName && <p className="mt-1 text-xs text-red-600">{createErrors.restaurantName}</p>}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Restaurant Code (slug) *</label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. royal-spice"
+                value={createForm.restaurantCode}
+                onChange={(e) => {
+                  setCreateForm({ ...createForm, restaurantCode: e.target.value.toLowerCase() });
+                  setCreateErrors((p) => ({ ...p, restaurantCode: undefined }));
+                }}
+                className={`w-full rounded-xl border px-3 py-2 text-sm font-mono ${
+                  createErrors.restaurantCode ? 'border-red-400' : 'border-slate-300'
+                }`}
+              />
+              {createErrors.restaurantCode && <p className="mt-1 text-xs text-red-600">{createErrors.restaurantCode}</p>}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Business Type</label>
+              <select value={createForm.businessType} onChange={(e) => setCreateForm({ ...createForm, businessType: e.target.value })} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                {BUSINESS_TYPES.map((bt) => (
+                  <option key={bt.value} value={bt.value}>{bt.label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">SaaS Plan</label>
+              <select value={createForm.planCode} onChange={(e) => setCreateForm({ ...createForm, planCode: e.target.value })} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                {plans.map((p) => (
+                  <option key={p.id} value={p.code}>{p.name} (₹{p.price_inr} / {p.billing_cycle})</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Owner Full Name *</label>
+              <input
+                type="text"
+                required
+                placeholder="Rajesh Sharma"
+                value={createForm.ownerName}
+                onChange={(e) => {
+                  setCreateForm({ ...createForm, ownerName: e.target.value });
+                  setCreateErrors((p) => ({ ...p, ownerName: undefined }));
+                }}
+                className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                  createErrors.ownerName ? 'border-red-400' : 'border-slate-300'
+                }`}
+              />
+              {createErrors.ownerName && <p className="mt-1 text-xs text-red-600">{createErrors.ownerName}</p>}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Owner Username *</label>
+              <input
+                type="text"
+                required
+                placeholder="owner"
+                value={createForm.ownerUsername}
+                onChange={(e) => {
+                  setCreateForm({ ...createForm, ownerUsername: e.target.value });
+                  setCreateErrors((p) => ({ ...p, ownerUsername: undefined }));
+                }}
+                className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                  createErrors.ownerUsername ? 'border-red-400' : 'border-slate-300'
+                }`}
+              />
+              {createErrors.ownerUsername && <p className="mt-1 text-xs text-red-600">{createErrors.ownerUsername}</p>}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Initial Password *</label>
+              <div className="relative">
+                <input
+                  type={showCreatePw ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  placeholder="Min 8 characters"
+                  value={createForm.ownerPassword}
+                  onChange={(e) => {
+                    setCreateForm({ ...createForm, ownerPassword: e.target.value });
+                    setCreateErrors((p) => ({ ...p, ownerPassword: undefined }));
+                  }}
+                  className={`w-full rounded-xl border pl-3 pr-9 py-2 text-sm ${
+                    createErrors.ownerPassword ? 'border-red-400' : 'border-slate-300'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCreatePw((v) => !v)}
+                  aria-label={showCreatePw ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  {showCreatePw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              {createErrors.ownerPassword && <p className="mt-1 text-xs text-red-600">{createErrors.ownerPassword}</p>}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile Number *</label>
+              <input
+                type="tel"
+                inputMode="tel"
+                required
+                placeholder="9876543210"
+                value={createForm.mobile}
+                onChange={(e) => {
+                  setCreateForm({ ...createForm, mobile: sanitizePhoneInput(e.target.value) });
+                  setCreateErrors((p) => ({ ...p, mobile: undefined }));
+                }}
+                onBlur={() =>
+                  setCreateErrors((p) => ({ ...p, mobile: validateIndianMobile(createForm.mobile, true) }))
+                }
+                className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                  createErrors.mobile ? 'border-red-400' : 'border-slate-300'
+                }`}
+              />
+              {createErrors.mobile && <p className="mt-1 text-xs text-red-600">{createErrors.mobile}</p>}
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Owner / Restaurant Email (optional)</label>
+              <input
+                type="email"
+                placeholder="owner@restaurant.in"
+                value={createForm.email}
+                onChange={(e) => {
+                  setCreateForm({ ...createForm, email: e.target.value });
+                  setCreateErrors((p) => ({ ...p, email: undefined }));
+                }}
+                onBlur={() =>
+                  setCreateErrors((p) => ({ ...p, email: validateEmail(createForm.email) }))
+                }
+                className={`w-full rounded-xl border px-3 py-2 text-sm ${
+                  createErrors.email ? 'border-red-400' : 'border-slate-300'
+                }`}
+              />
+              {createErrors.email && <p className="mt-1 text-xs text-red-600">{createErrors.email}</p>}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">State *</label>
+              <SearchableSelect
+                size="sm"
+                value={createForm.state}
+                options={INDIAN_STATE_NAMES}
+                onChange={(nextState) => {
+                  const validCities = getCitiesForState(nextState);
+                  const keepCity = validCities.includes(createForm.city) ? createForm.city : '';
+                  setCreateForm({ ...createForm, state: nextState, city: keepCity });
+                  setCreateErrors((p) => ({ ...p, state: undefined, city: undefined }));
+                }}
+                placeholder="Select state / UT"
+                searchPlaceholder="Search state or UT..."
+                error={createErrors.state}
+                ariaLabel="State"
+              />
+              {createErrors.state && <p className="mt-1 text-xs text-red-600">{createErrors.state}</p>}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">City *</label>
+              <SearchableSelect
+                size="sm"
+                value={createForm.city}
+                options={getCitiesForState(createForm.state)}
+                disabled={!createForm.state}
+                allowCustom
+                onChange={(nextCity) => {
+                  setCreateForm({ ...createForm, city: nextCity });
+                  setCreateErrors((p) => ({ ...p, city: undefined }));
+                }}
+                placeholder={createForm.state ? 'Search & select city' : 'Select state first'}
+                searchPlaceholder="Search city..."
+                emptyText="Type town name to add it"
+                error={createErrors.city}
+                ariaLabel="City"
+              />
+              {createErrors.city && <p className="mt-1 text-xs text-red-600">{createErrors.city}</p>}
+            </div>
           </div>
           <div className="flex justify-end gap-3">
             <button type="button" onClick={() => setCreateOpen(false)} className="px-4 py-2 rounded-xl border text-sm">Cancel</button>

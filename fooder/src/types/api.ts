@@ -65,6 +65,25 @@ export interface PublicConfig {
   };
 }
 
+export interface PosSettingsConfig {
+  defaultOrderType: 'dine_in' | 'takeaway' | 'delivery';
+  defaultLandingView: 'tables' | 'menu';
+  itemClickBehavior: 'modal' | 'quick_add';
+  defaultPaymentMethod: 'upi' | 'cash' | 'card' | 'other';
+  menuGridDensity: 'compact' | 'comfortable' | 'large';
+  showItemImagesOnPos: boolean;
+  showSkuOnTiles: boolean;
+  showKeyboardHints: boolean;
+  showQuickNotesBar: boolean;
+  showTableElapsedTimer: boolean;
+  confirmBeforeCancelOrder: boolean;
+  autoPrintKot: boolean;
+  autoPrintBill: boolean;
+  defaultKdsView: 'grid' | 'board';
+  kdsAutoRefreshSeconds: 5 | 10 | 15 | 30;
+  kdsLateWarningMinutes: number;
+}
+
 export interface SessionData {
   userId: string;
   username: string;
@@ -87,6 +106,7 @@ export interface SessionData {
       accent: string;
       sidebar: 'dark' | 'light' | 'brand';
     };
+    posSettings?: PosSettingsConfig;
   } | null;
   subscription: {
     status: string;

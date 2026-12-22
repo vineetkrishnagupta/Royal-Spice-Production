@@ -20,6 +20,7 @@ import {
   uploadCsv
 } from '../../utils/csv.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
+import { optionalEmailSchema, optionalIndianMobileSchema } from '../../utils/validators.js';
 import { parsePagination } from '../../utils/pagination.js';
 
 export const staffRouter = Router();
@@ -382,8 +383,8 @@ const CreateStaffSchema = z.object({
     .min(3)
     .max(60),
   fullName: z.string().trim().min(2).max(150),
-  mobile: z.string().trim().min(8).max(20).optional().nullable(),
-  email: z.string().trim().email().optional().nullable().or(z.literal('')),
+  mobile: optionalIndianMobileSchema,
+  email: optionalEmailSchema,
   password: z.string().min(cfg.auth.minPasswordLength).max(128),
   roleId: z.string().uuid(),
   branchId: z.string().uuid().optional().nullable(),
@@ -486,8 +487,8 @@ staffRouter.post(
 
 const UpdateStaffSchema = z.object({
   fullName: z.string().trim().min(2).max(150).optional(),
-  mobile: z.string().trim().min(8).max(20).optional().nullable(),
-  email: z.string().trim().email().optional().nullable().or(z.literal('')),
+  mobile: optionalIndianMobileSchema,
+  email: optionalEmailSchema,
   branchId: z.string().uuid().optional().nullable(),
   roleId: z.string().uuid().optional(),
   isActive: z.boolean().optional()

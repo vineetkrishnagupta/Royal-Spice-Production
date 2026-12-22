@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { withAuthBypassContext, withTenantContext } from '../db/pool.js';
 import { verifyAccessToken } from '../modules/auth/auth.tokens.js';
 import { ForbiddenError, UnauthorizedError } from '../utils/errors.js';
+import { normalizePosSettings, type PosSettingsConfig } from '../modules/restaurant/posSettings.js';
 import type { PoolClient } from 'pg';
 
 export interface AuthContext {
@@ -26,6 +27,7 @@ export interface AuthContext {
       accent: string;
       sidebar: 'dark' | 'light' | 'brand';
     };
+    posSettings?: PosSettingsConfig;
   } | null;
   subscription: {
     status: string;
@@ -184,9 +186,12 @@ export async function loadUserAuthContext(userId: string): Promise<AuthContext |
       ui_theme_mode: string | null;
       ui_theme_accent: string | null;
       ui_theme_sidebar: string | null;
+      pos_settings: unknown;
     }>(
-      `SELECT address, city, state, pin_code, ui_theme_mode, ui_theme_accent, ui_theme_sidebar
-       FROM restaurant_settings WHERE tenant_id = $1`,
+      `SELECT rs.address, rs.city, rs.state, rs.pin_code,
+              rs.ui_theme_mode, rs.ui_theme_accent, rs.ui_theme_sidebar,
+              (to_jsonb(rs)->'pos_settings') AS pos_settings
+       FROM restaurant_settings rs WHERE rs.tenant_id = $1`,
       [tenant.id]
     );
     const themeRow = themeRes.rows[0];
@@ -245,7 +250,8 @@ export async function loadUserAuthContext(userId: string): Promise<AuthContext |
             themeRow?.ui_theme_sidebar === 'light' || themeRow?.ui_theme_sidebar === 'brand'
               ? themeRow.ui_theme_sidebar
               : 'dark'
-        }
+        },
+        posSettings: normalizePosSettings(themeRow?.pos_settings)
       },
       subscription,
       roles: rolesRes.rows.map((r) => ({ id: r.id, slug: r.slug, name: r.name })),

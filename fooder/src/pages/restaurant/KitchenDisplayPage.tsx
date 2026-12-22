@@ -14,6 +14,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
+import { DateRangePicker, type DateRangeValue } from '../../components/ui/DateRangePicker';
 import { CardGridSkeleton, EmptyState } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
@@ -41,21 +42,40 @@ function formatElapsedAge(iso: string | Date | null | undefined, nowMs: number):
 }
 
 export function KitchenDisplayPage() {
-  const { hasPermission } = useAuth();
+  const { session, hasPermission } = useAuth();
   const { showToast } = useToast();
   const canUpdate = hasPermission('kot:update_status');
+  const posSettings = session?.tenant?.posSettings;
+  const refreshMs = (posSettings?.kdsAutoRefreshSeconds || 10) * 1000;
+  const lateThresholdMins = posSettings?.kdsLateWarningMinutes || 15;
 
-  const [tickets, setTickets] = useState<any[]>(() => api.peek<any[]>('/kot?activeOnly=true') || []);
+  const [dateRange, setDateRange] = useState<DateRangeValue>({ from: '', to: '' });
+  const buildKotQuery = (base: string) => {
+    const qs = new URLSearchParams(base);
+    qs.set('posVisibleOnly', 'true');
+    if (dateRange.from) qs.set('from', dateRange.from);
+    if (dateRange.to) qs.set('to', dateRange.to);
+    return `/kot?${qs.toString()}`;
+  };
+
+  const initialActiveKey = '/kot?activeOnly=true&posVisibleOnly=true';
+  const [tickets, setTickets] = useState<any[]>(() => api.peek<any[]>(initialActiveKey) || []);
   const [completedTickets, setCompletedTickets] = useState<any[]>(
-    () => api.peek<any[]>('/kot?status=completed&limit=30') || []
+    () => api.peek<any[]>('/kot?status=completed&limit=50&posVisibleOnly=true') || []
   );
-  const [loading, setLoading] = useState(() => !api.peek<any[]>('/kot?activeOnly=true'));
+  const [loading, setLoading] = useState(() => !api.peek<any[]>(initialActiveKey));
   const [refreshing, setRefreshing] = useState(false);
   const [printTicket, setPrintTicket] = useState<any>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const viewMode: KdsViewMode = searchParams.get('view') === 'board' ? 'board' : 'grid';
+  const explicitView = searchParams.get('view');
+  const viewMode: KdsViewMode =
+    explicitView === 'board' || explicitView === 'grid'
+      ? explicitView
+      : posSettings?.defaultKdsView === 'board'
+      ? 'board'
+      : 'grid';
 
   const [orderTypeFilter, setOrderTypeFilter] = useState<KdsOrderTypeFilter>('all');
   const [statusFilter, setStatusFilter] = useState<KdsStatusFilter>('active');
@@ -64,8 +84,7 @@ export function KitchenDisplayPage() {
 
   const handleSetViewMode = (mode: KdsViewMode) => {
     const next = new URLSearchParams(searchParams);
-    if (mode === 'grid') next.delete('view');
-    else next.set('view', mode);
+    next.set('view', mode);
     setSearchParams(next, { replace: true });
   };
 
@@ -74,8 +93,8 @@ export function KitchenDisplayPage() {
     try {
       const opts = forceRefresh ? { forceRefresh: true } : { staleTimeMs: 4_000 };
       const [activeData, completedData] = await Promise.all([
-        api.get<any[]>('/kot?activeOnly=true', opts),
-        api.get<any[]>('/kot?status=completed&limit=30', opts).catch(() => [])
+        api.get<any[]>(buildKotQuery('activeOnly=true'), opts),
+        api.get<any[]>(buildKotQuery('status=completed&limit=50'), opts).catch(() => [])
       ]);
       setTickets(activeData || []);
       setCompletedTickets(completedData || []);
@@ -90,13 +109,13 @@ export function KitchenDisplayPage() {
 
   useEffect(() => {
     loadKots(false, false);
-    const timer = setInterval(() => loadKots(false, true), 10000);
+    const timer = setInterval(() => loadKots(false, true), refreshMs);
     const clockTimer = setInterval(() => setNowMs(Date.now()), 30000);
     return () => {
       clearInterval(timer);
       clearInterval(clockTimer);
     };
-  }, []);
+  }, [dateRange.from, dateRange.to, refreshMs]);
 
   const updateStatus = async (ticketId: string, status: 'preparing' | 'ready' | 'completed') => {
     try {
@@ -185,27 +204,24 @@ export function KitchenDisplayPage() {
   }, [tickets, completedTickets]);
 
   const hasFiltersActive =
-    orderTypeFilter !== 'all' || statusFilter !== 'active' || Boolean(stationFilter) || Boolean(search.trim());
+    orderTypeFilter !== 'all' ||
+    statusFilter !== 'active' ||
+    Boolean(stationFilter) ||
+    Boolean(search.trim()) ||
+    Boolean(dateRange.from || dateRange.to);
 
   const resetFilters = () => {
     setOrderTypeFilter('all');
     setStatusFilter('active');
     setStationFilter('');
     setSearch('');
+    setDateRange({ from: '', to: '' });
   };
 
   const kdsHeaderCenter = (
     <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 w-full">
-      {/* Live Count + Station + Search */}
+      {/* Station + Search */}
       <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 flex-1 min-w-0 w-full lg:w-auto">
-        <span
-          title="Kitchen Display · Auto-refreshes every 10s"
-          className="min-h-[40px] px-3 rounded-xl text-xs font-bold bg-emerald-50 border border-emerald-200 text-emerald-800 shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap"
-        >
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-          <span>{tickets.length} Active</span>
-        </span>
-
         {stations.length > 0 && (
           <select
             value={stationFilter}
@@ -244,8 +260,17 @@ export function KitchenDisplayPage() {
         </div>
       </div>
 
-      {/* View Switcher (Grid / Board) + Refresh */}
+      {/* Date Range + View Switcher (Grid / Board) + Refresh Icon */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 w-full sm:w-auto justify-between sm:justify-end">
+        <DateRangePicker
+          value={dateRange}
+          onChange={setDateRange}
+          allowAllTime
+          align="right"
+          size="sm"
+          ariaLabel="Filter KOT tickets by date range"
+        />
+
         <div
           className="min-h-[40px] inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200"
           role="group"
@@ -282,10 +307,10 @@ export function KitchenDisplayPage() {
           onClick={() => loadKots(true)}
           disabled={refreshing}
           title="Refresh KOT queue"
-          className="min-h-[40px] inline-flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold hover:bg-slate-50 disabled:opacity-60 shrink-0"
+          aria-label="Refresh KOT queue"
+          className="w-10 h-10 inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-60 shrink-0"
         >
           <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-          <span className="sm:inline lg:hidden xl:inline">Refresh</span>
         </button>
       </div>
     </div>
@@ -490,7 +515,7 @@ export function KitchenDisplayPage() {
                                 <div className="flex items-center gap-1.5 shrink-0">
                                   <span
                                     className={`inline-flex items-center gap-1 text-xs font-bold tabular-nums ${
-                                      ageMins >= 15 && t.status !== 'completed'
+                                      ageMins >= lateThresholdMins && t.status !== 'completed'
                                         ? 'text-red-600'
                                         : 'text-slate-500'
                                     }`}

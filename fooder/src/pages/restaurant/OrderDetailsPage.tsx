@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -7,6 +7,7 @@ import {
   CreditCard,
   Edit2,
   FileText,
+  History,
   MapPin,
   Printer,
   RefreshCw,
@@ -36,12 +37,21 @@ const FOOD_TYPE_STYLE: Record<string, string> = {
 export function OrderDetailsPage() {
   const { orderId } = useParams<{ orderId: string }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { publicConfig, hasPermission } = useAuth();
   const { showToast } = useToast();
 
   const [order, setOrder] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [detailTab, setDetailTab] = useState<'kot' | 'billing' | 'customer'>('kot');
+  const reqTab = searchParams.get('tab');
+  const detailTab: 'kot' | 'billing' | 'customer' | 'activity' =
+    reqTab === 'billing' || reqTab === 'customer' || reqTab === 'activity' ? reqTab : 'kot';
+  const setDetailTab = (next: 'kot' | 'billing' | 'customer' | 'activity') => {
+    const p = new URLSearchParams(searchParams);
+    if (next === 'kot') p.delete('tab');
+    else p.set('tab', next);
+    setSearchParams(p, { replace: true });
+  };
   const [billingBusy, setBillingBusy] = useState(false);
   const [kotBusy, setKotBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -209,6 +219,7 @@ export function OrderDetailsPage() {
     try {
       const ticket = await api.post<any>(`/kot/${ticketId}/reprint`);
       setPrintState({ open: true, docType: 'kot', data: { ...ticket, isReprint: true } });
+      loadOrder();
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to reprint KOT', 'error');
     }
@@ -242,6 +253,7 @@ export function OrderDetailsPage() {
   const invoices = order?.invoices || [];
   const payments = order?.payments || [];
   const refunds = order?.refunds || [];
+  const activityLogs = order?.activityLogs || [];
 
   return (
     <AppLayout title={order ? `Order ${order.order_number}` : 'Order Details'}>
@@ -665,6 +677,12 @@ export function OrderDetailsPage() {
                   id: 'customer',
                   label: 'Customer & Notes',
                   icon: <User className="w-4 h-4" />
+                },
+                {
+                  id: 'activity',
+                  label: 'Activity Log',
+                  count: activityLogs.length,
+                  icon: <History className="w-4 h-4" />
                 }
               ]}
               rightSlot={
@@ -704,7 +722,7 @@ export function OrderDetailsPage() {
                       </button>
                     )}
                   </div>
-                ) : !isOrderClosed && canUpdateOrder ? (
+                ) : detailTab === 'customer' && !isOrderClosed && canUpdateOrder ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -963,6 +981,80 @@ export function OrderDetailsPage() {
                         </>
                       )}
                     </div>
+                  </div>
+                )
+              ) : detailTab === 'activity' ? (
+                activityLogs.length === 0 ? (
+                  <div className="p-8 text-center space-y-2">
+                    <div className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+                      <History className="w-5 h-5" />
+                    </div>
+                    <div className="font-bold text-slate-900 text-sm">No Activity Recorded Yet</div>
+                    <p className="text-xs text-slate-500">
+                      Order edits, KOT kitchen updates, reprints, payments, and refunds appear here automatically.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="p-4 sm:p-5 space-y-3 text-xs">
+                    {activityLogs.map((log: any, idx: number) => {
+                      const actionStr = String(log.action || '');
+                      const badgeColor = actionStr.includes('CANCEL') || actionStr.includes('VOID') || actionStr.includes('REFUND')
+                        ? 'bg-red-100 text-red-800'
+                        : actionStr.includes('KOT')
+                        ? 'bg-amber-100 text-amber-800'
+                        : actionStr.includes('PAYMENT') || actionStr.includes('INVOICE')
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-slate-100 text-slate-700';
+                      const meta = log.metadata && typeof log.metadata === 'object' ? log.metadata : {};
+                      return (
+                        <div
+                          key={log.id}
+                          className="relative pl-6 pb-3 border-l-2 border-slate-200 last:border-l-transparent last:pb-0"
+                        >
+                          <span className="w-2.5 h-2.5 rounded-full bg-orange-600 ring-4 ring-white absolute -left-[6px] top-1" />
+                          <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3 flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${badgeColor}`}>
+                                  {actionStr.replace(/_/g, ' ')}
+                                </span>
+                                {meta.kotNumber && (
+                                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-mono text-[10px] font-bold text-slate-700">
+                                    {meta.kotNumber}
+                                  </span>
+                                )}
+                                {meta.invoiceNumber && (
+                                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-mono text-[10px] font-bold text-slate-700">
+                                    {meta.invoiceNumber}
+                                  </span>
+                                )}
+                                <span className="text-[11px] font-semibold text-slate-600">
+                                  By {log.actor_name || log.actor_username || 'System'}
+                                </span>
+                              </div>
+                              <div className="text-sm font-medium text-slate-900 break-words">
+                                {log.summary}
+                              </div>
+                              {Array.isArray(meta.items) && meta.items.length > 0 && (
+                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                  {meta.items.map((itemText: string, iIdx: number) => (
+                                    <span
+                                      key={`${log.id}-item-${iIdx}`}
+                                      className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[11px] text-slate-600"
+                                    >
+                                      {itemText}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-400 whitespace-nowrap shrink-0">
+                              #{activityLogs.length - idx} · {formatDateTimeIst(log.created_at)}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )
               ) : editingCustomer ? (

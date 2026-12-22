@@ -3,10 +3,25 @@ import { useNavigate } from 'react-router-dom';
 import { Check, Upload } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
+import { SearchableSelect } from '../../components/ui/SearchableSelect';
 import { FormSkeleton } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
+import {
+  getCitiesForState,
+  INDIAN_STATE_NAMES,
+  resolveIndianStateName
+} from '../../data/indiaLocations';
+import {
+  sanitizeDigitsInput,
+  sanitizePhoneInput,
+  validateEmail,
+  validateFssai,
+  validateGstin,
+  validateIndianPhone,
+  validatePinCode
+} from '../../utils/validators';
 
 export function OnboardingWizardPage() {
   const { refreshMe } = useAuth();
@@ -17,6 +32,7 @@ export function OnboardingWizardPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [logoCropFile, setLogoCropFile] = useState<File | null>(null);
+  const [wizardErrors, setWizardErrors] = useState<Record<string, string | undefined>>({});
 
   const [profile, setProfile] = useState({
     displayName: '',
@@ -67,7 +83,7 @@ export function OnboardingWizardPage() {
           displayName: prof.tenant?.display_name || '',
           address: prof.settings?.address || '',
           city: prof.settings?.city || '',
-          state: prof.settings?.state || '',
+          state: resolveIndianStateName(prof.settings?.state) || prof.settings?.state || '',
           pinCode: prof.settings?.pin_code || '',
           phone: prof.settings?.phone || '',
           email: prof.settings?.email || '',
@@ -106,13 +122,36 @@ export function OnboardingWizardPage() {
   };
 
   const saveProfileStep = async (nextStep: number) => {
+    const errs: Record<string, string | undefined> = {};
+    if (nextStep === 2) {
+      if (profile.displayName.trim().length < 2) {
+        errs.displayName = 'Display Name must be at least 2 characters';
+      }
+      const pinErr = validatePinCode(profile.pinCode);
+      if (pinErr) errs.pinCode = pinErr;
+      const phoneErr = validateIndianPhone(profile.phone);
+      if (phoneErr) errs.phone = phoneErr;
+      const emailErr = validateEmail(profile.email);
+      if (emailErr) errs.email = emailErr;
+    } else if (nextStep === 3) {
+      const gstinErr = validateGstin(profile.gstin);
+      if (gstinErr) errs.gstin = gstinErr;
+      const fssaiErr = validateFssai(profile.fssaiNumber);
+      if (fssaiErr) errs.fssaiNumber = fssaiErr;
+    }
+    setWizardErrors(errs);
+    if (Object.values(errs).some(Boolean)) {
+      showToast('Please fix the highlighted validation errors', 'error');
+      return;
+    }
+
     setSaving(true);
     try {
       await api.patch('/restaurant/profile', {
         displayName: profile.displayName,
         address: profile.address,
         city: profile.city,
-        state: profile.state,
+        state: resolveIndianStateName(profile.state) || profile.state,
         pinCode: profile.pinCode,
         phone: profile.phone,
         email: profile.email || null,
@@ -276,13 +315,21 @@ export function OnboardingWizardPage() {
               <h2 className="text-lg font-bold">1. Restaurant Profile & Address</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="sm:col-span-2">
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Display Name</label>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Display Name *</label>
                   <input
                     type="text"
                     value={profile.displayName}
-                    onChange={(e) => setProfile({ ...profile, displayName: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                    onChange={(e) => {
+                      setProfile({ ...profile, displayName: e.target.value });
+                      setWizardErrors((prev) => ({ ...prev, displayName: undefined }));
+                    }}
+                    className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${
+                      wizardErrors.displayName ? 'border-red-400' : 'border-slate-300'
+                    }`}
                   />
+                  {wizardErrors.displayName && (
+                    <p className="mt-1 text-xs text-red-600">{wizardErrors.displayName}</p>
+                  )}
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-sm font-medium text-slate-700 mb-1">Street Address</label>
@@ -295,40 +342,105 @@ export function OnboardingWizardPage() {
                   />
                 </div>
                 <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">State</label>
+                  <SearchableSelect
+                    value={resolveIndianStateName(profile.state) || profile.state}
+                    options={INDIAN_STATE_NAMES}
+                    clearable
+                    onChange={(nextState) => {
+                      const validCities = getCitiesForState(nextState);
+                      const keepCity = nextState && validCities.includes(profile.city) ? profile.city : '';
+                      setProfile({ ...profile, state: nextState, city: keepCity });
+                    }}
+                    placeholder="Select state / UT"
+                    searchPlaceholder="Search state or UT..."
+                    ariaLabel="State"
+                  />
+                </div>
+                <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">City</label>
-                  <input
-                    type="text"
+                  <SearchableSelect
                     value={profile.city}
-                    onChange={(e) => setProfile({ ...profile, city: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                    options={getCitiesForState(profile.state)}
+                    disabled={!profile.state}
+                    allowCustom
+                    clearable
+                    onChange={(nextCity) => setProfile({ ...profile, city: nextCity })}
+                    placeholder={profile.state ? 'Search & select city' : 'Select state first'}
+                    searchPlaceholder="Search city..."
+                    emptyText="Type your town name to add it"
+                    ariaLabel="City"
                   />
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">PIN Code</label>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="e.g. 560001"
                     value={profile.pinCode}
-                    onChange={(e) => setProfile({ ...profile, pinCode: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                    onChange={(e) => {
+                      const clean = sanitizeDigitsInput(e.target.value, 6);
+                      setProfile({ ...profile, pinCode: clean });
+                      setWizardErrors((prev) => ({
+                        ...prev,
+                        pinCode: clean ? validatePinCode(clean) : undefined
+                      }));
+                    }}
+                    onBlur={() =>
+                      setWizardErrors((prev) => ({ ...prev, pinCode: validatePinCode(profile.pinCode) }))
+                    }
+                    className={`w-full rounded-xl border px-3.5 py-2.5 text-sm font-mono ${
+                      wizardErrors.pinCode ? 'border-red-400' : 'border-slate-300'
+                    }`}
                   />
+                  {wizardErrors.pinCode && (
+                    <p className="mt-1 text-xs text-red-600">{wizardErrors.pinCode}</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">Phone</label>
                   <input
-                    type="text"
+                    type="tel"
+                    inputMode="tel"
+                    placeholder="9876543210 or 080-41234567"
                     value={profile.phone}
-                    onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                    onChange={(e) => {
+                      setProfile({ ...profile, phone: sanitizePhoneInput(e.target.value) });
+                      setWizardErrors((prev) => ({ ...prev, phone: undefined }));
+                    }}
+                    onBlur={() =>
+                      setWizardErrors((prev) => ({ ...prev, phone: validateIndianPhone(profile.phone) }))
+                    }
+                    className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${
+                      wizardErrors.phone ? 'border-red-400' : 'border-slate-300'
+                    }`}
                   />
+                  {wizardErrors.phone && (
+                    <p className="mt-1 text-xs text-red-600">{wizardErrors.phone}</p>
+                  )}
                 </div>
-                <div>
+                <div className="sm:col-span-2">
                   <label className="block text-sm font-medium text-slate-700 mb-1">Billing Email</label>
                   <input
                     type="email"
+                    placeholder="billing@restaurant.in"
                     value={profile.email}
-                    onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                    onChange={(e) => {
+                      setProfile({ ...profile, email: e.target.value });
+                      setWizardErrors((prev) => ({ ...prev, email: undefined }));
+                    }}
+                    onBlur={() =>
+                      setWizardErrors((prev) => ({ ...prev, email: validateEmail(profile.email) }))
+                    }
+                    className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${
+                      wizardErrors.email ? 'border-red-400' : 'border-slate-300'
+                    }`}
                   />
+                  {wizardErrors.email && (
+                    <p className="mt-1 text-xs text-red-600">{wizardErrors.email}</p>
+                  )}
                 </div>
               </div>
               <div className="flex justify-end">
@@ -352,21 +464,49 @@ export function OnboardingWizardPage() {
                   <label className="block text-sm font-medium text-slate-700 mb-1">GSTIN (Optional)</label>
                   <input
                     type="text"
+                    maxLength={15}
                     value={profile.gstin}
-                    onChange={(e) => setProfile({ ...profile, gstin: e.target.value.toUpperCase() })}
+                    onChange={(e) => {
+                      setProfile({ ...profile, gstin: e.target.value.toUpperCase() });
+                      setWizardErrors((prev) => ({ ...prev, gstin: undefined }));
+                    }}
+                    onBlur={() =>
+                      setWizardErrors((prev) => ({ ...prev, gstin: validateGstin(profile.gstin) }))
+                    }
                     placeholder="29ABCDE1234F1Z5"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
+                    className={`w-full rounded-xl border px-3.5 py-2.5 text-sm font-mono uppercase ${
+                      wizardErrors.gstin ? 'border-red-400' : 'border-slate-300'
+                    }`}
                   />
+                  {wizardErrors.gstin && (
+                    <p className="mt-1 text-xs text-red-600">{wizardErrors.gstin}</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">FSSAI Number (Optional)</label>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    maxLength={14}
                     value={profile.fssaiNumber}
-                    onChange={(e) => setProfile({ ...profile, fssaiNumber: e.target.value })}
+                    onChange={(e) => {
+                      setProfile({ ...profile, fssaiNumber: sanitizeDigitsInput(e.target.value, 14) });
+                      setWizardErrors((prev) => ({ ...prev, fssaiNumber: undefined }));
+                    }}
+                    onBlur={() =>
+                      setWizardErrors((prev) => ({
+                        ...prev,
+                        fssaiNumber: validateFssai(profile.fssaiNumber)
+                      }))
+                    }
                     placeholder="11223344556677"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
+                    className={`w-full rounded-xl border px-3.5 py-2.5 text-sm font-mono ${
+                      wizardErrors.fssaiNumber ? 'border-red-400' : 'border-slate-300'
+                    }`}
                   />
+                  {wizardErrors.fssaiNumber && (
+                    <p className="mt-1 text-xs text-red-600">{wizardErrors.fssaiNumber}</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">Invoice Prefix</label>

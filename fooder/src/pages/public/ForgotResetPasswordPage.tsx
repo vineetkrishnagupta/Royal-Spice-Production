@@ -19,10 +19,11 @@ export function ForgotResetPasswordPage({ mode }: { mode: 'forgot' | 'reset' }) 
     setStatusMsg(null);
     setSubmitting(true);
     try {
+      const cleanCode = restaurantCode.trim();
       const res = await api.post<{ message: string }>('/auth/forgot-password', {
         loginType: 'restaurant',
-        restaurantCode,
-        username
+        ...(cleanCode ? { restaurantCode: cleanCode } : {}),
+        username: username.trim()
       });
       setStatusMsg(res.message);
     } catch (err) {
@@ -81,22 +82,25 @@ export function ForgotResetPasswordPage({ mode }: { mode: 'forgot' | 'reset' }) 
         {mode === 'forgot' ? (
           <form onSubmit={handleForgot} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Restaurant Code</label>
-              <input
-                type="text"
-                required
-                value={restaurantCode}
-                onChange={(e) => setRestaurantCode(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Username</label>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Username *</label>
               <input
                 type="text"
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
+                placeholder="Enter your username"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Restaurant Code <span className="text-xs font-normal text-slate-400">(Optional)</span>
+              </label>
+              <input
+                type="text"
+                value={restaurantCode}
+                onChange={(e) => setRestaurantCode(e.target.value)}
+                placeholder="Only needed if shared across restaurants"
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
               />
             </div>

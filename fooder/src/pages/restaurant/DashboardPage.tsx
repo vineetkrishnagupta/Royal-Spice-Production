@@ -17,6 +17,7 @@ import {
   Wallet
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
+import { DateRangePicker } from '../../components/ui/DateRangePicker';
 import {
   DonutBreakdownChart,
   RankedBarListCard,
@@ -153,27 +154,25 @@ export function DashboardPage() {
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-            <span className="text-xs font-semibold text-slate-500 hidden sm:inline">IST Range:</span>
-            <input
-              type="date"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-              className="flex-1 sm:flex-initial min-w-0 rounded-xl border border-slate-300 px-3 py-1.5 text-xs sm:text-sm"
-            />
-            <span className="text-slate-400 text-xs">to</span>
-            <input
-              type="date"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-              className="flex-1 sm:flex-initial min-w-0 rounded-xl border border-slate-300 px-3 py-1.5 text-xs sm:text-sm"
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-end">
+            <DateRangePicker
+              value={{ from, to }}
+              onChange={({ from: f, to: t }) => {
+                if (f && t) {
+                  setFrom(f);
+                  setTo(t);
+                }
+              }}
+              align="right"
+              size="sm"
+              ariaLabel="Select dashboard date range"
             />
             <button
               type="button"
               disabled={refreshing}
               onClick={() => loadDashboard(true)}
               title="Refresh dashboard metrics"
-              className="p-2 rounded-xl border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              className="w-9 h-9 inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50"
               aria-label="Refresh dashboard"
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
