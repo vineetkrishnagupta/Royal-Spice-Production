@@ -23,6 +23,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { NetworkStatusBanner } from './NetworkStatusBanner';
 import { ResizeHandle, useMemoryToggle, useResizablePanel } from './Resizable';
 import { api } from '../../services/api';
+import { usePlatformCapabilities } from '../../utils/platform';
 
 function prefetchSuperAdminRoute(target: string) {
   const path = target.split('?')[0];
@@ -56,6 +57,7 @@ export function SuperAdminLayout({ title, children }: { title: string; children:
   const [accountOpen, setAccountOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [sidebarCollapsed, toggleSidebarCollapsed] = useMemoryToggle('sa-sidebar-collapsed', false);
+  const platformCaps = usePlatformCapabilities();
   const sidebarResize = useResizablePanel({
     storageKey: 'sa-sidebar-width',
     defaultSize: 256,
@@ -225,15 +227,21 @@ export function SuperAdminLayout({ title, children }: { title: string; children:
             <button
               type="button"
               onClick={() => setCommandOpen(true)}
-              aria-label="Open quick command palette (Ctrl+K or Cmd+K)"
-              title="Quick Jump & Search (⌘K)"
+              aria-label="Open quick command palette"
+              title={
+                platformCaps.showShortcuts
+                  ? `Quick Jump & Search (${platformCaps.quickJumpLabel})`
+                  : 'Quick Jump & Search'
+              }
               className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100 hover:text-slate-900 text-xs font-medium transition active:scale-[0.98]"
             >
               <Search className="w-3.5 h-3.5 text-slate-400" />
               <span className="hidden md:inline">Quick Jump</span>
-              <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono text-slate-500">
-                ⌘K
-              </kbd>
+              {platformCaps.showShortcuts && (
+                <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono text-slate-500">
+                  {platformCaps.quickJumpLabel}
+                </kbd>
+              )}
             </button>
 
             <button
