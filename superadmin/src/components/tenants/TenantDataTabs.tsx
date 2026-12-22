@@ -246,7 +246,7 @@ export function TenantOrdersTab({ tenantId }: { tenantId: string }) {
                       </div>
                     </td>
                     <td className="px-4 py-2.5 text-slate-700">
-                      <div className="font-medium">{o.customer_name || 'Walk-in Guest'}</div>
+                      <div className="font-medium">{o.customer_name || 'Walk-in Customer'}</div>
                       {o.customer_phone && <div className="text-[11px] text-slate-400">{o.customer_phone}</div>}
                     </td>
                     <td className="px-4 py-2.5 text-right tabular-nums">
@@ -351,7 +351,7 @@ export function TenantOrdersTab({ tenantId }: { tenantId: string }) {
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                 <div className="text-[10px] font-bold uppercase text-slate-400">Customer</div>
                 <div className="font-bold text-slate-900 mt-0.5 truncate">
-                  {orderDetail.customer_name || 'Walk-in Guest'}
+                  {orderDetail.customer_name || 'Walk-in Customer'}
                 </div>
                 <div className="text-[11px] text-slate-500">{orderDetail.customer_phone || '—'}</div>
               </div>
@@ -392,7 +392,7 @@ export function TenantOrdersTab({ tenantId }: { tenantId: string }) {
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-50/70 text-slate-500 border-b border-slate-200">
                     <tr>
-                      <th className="px-3 py-2 font-semibold">Dish</th>
+                      <th className="px-3 py-2 font-semibold">Menu Item</th>
                       <th className="px-3 py-2 font-semibold text-right">Qty</th>
                       <th className="px-3 py-2 font-semibold text-right">Rate</th>
                       <th className="px-3 py-2 font-semibold">Prep / KOT</th>
@@ -1266,7 +1266,7 @@ export function TenantMenuTab({ tenantId }: { tenantId: string }) {
             <div className="text-xl font-extrabold text-slate-900 mt-1">{summary.categories}</div>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="text-[11px] font-bold uppercase text-slate-400">Total Dishes</div>
+            <div className="text-[11px] font-bold uppercase text-slate-400">Total Items</div>
             <div className="text-xl font-extrabold text-slate-900 mt-1">{summary.items}</div>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -1289,7 +1289,7 @@ export function TenantMenuTab({ tenantId }: { tenantId: string }) {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search dish, SKU, category, or station..."
+                placeholder="Search item, SKU, category, or station..."
                 className="w-full rounded-xl border border-slate-300 pl-9 pr-3 py-2 text-xs sm:text-sm"
               />
             </div>
@@ -1336,13 +1336,13 @@ export function TenantMenuTab({ tenantId }: { tenantId: string }) {
         {loading ? (
           <TableSkeleton columns={5} rows={6} />
         ) : filteredItems.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-400">No menu dishes found.</div>
+          <div className="p-8 text-center text-xs text-slate-400">No menu items found.</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
                 <tr>
-                  <th className="px-4 py-2.5 font-semibold">Dish</th>
+                  <th className="px-4 py-2.5 font-semibold">Menu Item</th>
                   <th className="px-4 py-2.5 font-semibold">Category & Station</th>
                   <th className="px-4 py-2.5 font-semibold text-right">Price & Tax</th>
                   <th className="px-4 py-2.5 font-semibold">Variants</th>

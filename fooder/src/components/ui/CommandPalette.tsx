@@ -91,7 +91,7 @@ export function CommandPalette({
       },
       {
         id: 'nav-dashboard',
-        label: 'Restaurant Dashboard',
+        label: 'Dashboard',
         subtitle: 'Live floor stats, revenue charts & GST summary',
         to: '/app/dashboard',
         icon: <LayoutDashboard className="w-4 h-4 text-slate-600" />,
@@ -99,62 +99,62 @@ export function CommandPalette({
       },
       {
         id: 'nav-orders',
-        label: 'Orders & Invoices',
+        label: 'Orders & Bills',
         subtitle: 'Search orders, view bills, reprint or refund',
         to: '/app/orders',
         icon: <ClipboardList className="w-4 h-4 text-slate-600" />,
         perms: ['pos:view', 'billing:view']
       },
       {
-        id: 'nav-customers',
-        label: 'Customers CRM',
-        subtitle: 'Guest directory, GSTIN & visit history',
-        to: '/app/customers',
-        icon: <Contact className="w-4 h-4 text-slate-600" />,
-        perms: ['customers:view', 'customers:manage']
-      },
-      {
-        id: 'nav-menu',
-        label: 'Menu Management',
-        subtitle: 'Items, categories, variants & add-ons',
-        to: '/app/menu',
-        icon: <UtensilsCrossed className="w-4 h-4 text-slate-600" />,
-        perms: ['menu:view', 'menu:manage']
-      },
-      {
         id: 'nav-tables',
-        label: 'Tables & Floor Plan',
+        label: 'Tables',
         subtitle: 'Dining sections, capacities & table status',
         to: '/app/tables',
         icon: <Grid2x2 className="w-4 h-4 text-slate-600" />,
         perms: ['tables:view', 'tables:manage']
       },
       {
+        id: 'nav-customers',
+        label: 'Customers',
+        subtitle: 'Customer directory, GSTIN & visit history',
+        to: '/app/customers',
+        icon: <Contact className="w-4 h-4 text-slate-600" />,
+        perms: ['customers:view', 'customers:manage']
+      },
+      {
+        id: 'nav-menu',
+        label: 'Menu',
+        subtitle: 'Menu items, categories, variants & add-ons',
+        to: '/app/menu',
+        icon: <UtensilsCrossed className="w-4 h-4 text-slate-600" />,
+        perms: ['menu:view', 'menu:manage']
+      },
+      {
         id: 'nav-staff',
-        label: 'Staff & Roles',
-        subtitle: 'Manage team members & permissions',
+        label: 'Staff',
+        subtitle: 'Manage team members & role permissions',
         to: '/app/staff',
         icon: <Users className="w-4 h-4 text-slate-600" />,
         perms: ['staff:view', 'staff:manage']
       },
       {
         id: 'nav-reports',
-        label: 'Sales & Tax Reports',
-        subtitle: 'Item, payment, GST, discount & audit CSV exports',
+        label: 'Reports',
+        subtitle: 'Sales, item, payment, GST, discount & audit reports',
         to: '/app/reports',
         icon: <BarChart3 className="w-4 h-4 text-slate-600" />,
         perms: ['reports:view']
       },
       {
         id: 'nav-settings',
-        label: 'Settings & Printers',
-        subtitle: 'GST rates, thermal printers, branding & password',
+        label: 'Settings',
+        subtitle: 'Store profile, GST rates, POS, printers & password',
         to: '/app/settings',
         icon: <Settings className="w-4 h-4 text-slate-600" />
       },
       {
         id: 'nav-theme',
-        label: 'Theme & Appearance Settings',
+        label: 'Theme & Appearance',
         subtitle: 'Customize Light/Dark mode, accent & sidebar',
         to: '/app/settings?tab=theme',
         icon: <Palette className="w-4 h-4 text-slate-600" />,
@@ -169,7 +169,7 @@ export function CommandPalette({
       },
       {
         id: 'nav-sub',
-        label: 'Subscription & Plan Usage',
+        label: 'Subscription',
         subtitle: 'Plan limits, renewals & usage metrics',
         to: '/app/subscription',
         icon: <CreditCard className="w-4 h-4 text-slate-600" />,
@@ -193,8 +193,8 @@ export function CommandPalette({
       list.push({
         id: 'act-add-item',
         section: 'Quick Actions',
-        label: 'Create New Menu Dish',
-        subtitle: 'Open Add Item form',
+        label: 'Add Menu Item',
+        subtitle: 'Create a new menu item',
         icon: <Plus className="w-4 h-4 text-orange-600" />,
         run: () => navigate('/app/menu/new')
       });

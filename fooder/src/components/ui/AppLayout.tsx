@@ -83,8 +83,7 @@ function prefetchFooderRoute(target: string) {
     api.prefetch('/staff/users');
     api.prefetch('/staff/roles');
   } else if (path === '/app/reports') {
-    const today = todayDateInputIst();
-    api.prefetch(`/reports/sales?from=${today}&to=${today}&limit=500&groupBy=day`);
+    api.prefetch('/reports/filter-options');
   } else if (path === '/app/settings') {
     api.prefetch('/restaurant/profile');
   } else if (path === '/app/subscription') {
@@ -106,6 +105,7 @@ interface NavItem {
   to: string;
   icon: React.ReactNode;
   permission?: string[];
+  group?: 'Operations' | 'Menu & Team' | 'Reports & System';
 }
 
 interface ShellSlotsSnapshot {
@@ -360,17 +360,17 @@ function AppLayoutShellView({
   const isKotScreen = location.pathname === '/app/kitchen';
   const isPosOrKotScreen = isPosScreen || isKotScreen;
 
-  // Sidebar items (POS and KOT removed from sidebar and placed in the top header)
+  // Sidebar items arranged in daily operational flow with unified user-friendly labels
   const restaurantNav: NavItem[] = [
-    { label: 'Dashboard', to: '/app/dashboard', icon: <LayoutDashboard className="w-5 h-5" />, permission: ['dashboard:view'] },
-    { label: 'Orders & Bills', to: '/app/orders', icon: <ClipboardList className="w-5 h-5" />, permission: ['pos:view', 'billing:view'] },
-    { label: 'Customers', to: '/app/customers', icon: <Contact className="w-5 h-5" />, permission: ['customers:view', 'customers:manage'] },
-    { label: 'Menu Management', to: '/app/menu', icon: <UtensilsCrossed className="w-5 h-5" />, permission: ['menu:view', 'menu:manage'] },
-    { label: 'Tables & Floor', to: '/app/tables', icon: <Grid2x2 className="w-5 h-5" />, permission: ['tables:view', 'tables:manage'] },
-    { label: 'Staff & Roles', to: '/app/staff', icon: <Users className="w-5 h-5" />, permission: ['staff:view', 'staff:manage'] },
-    { label: 'Reports', to: '/app/reports', icon: <BarChart3 className="w-5 h-5" />, permission: ['reports:view'] },
-    { label: hasPermission('settings:view', 'settings:manage') ? 'Settings & Printers' : 'Settings', to: '/app/settings', icon: <Settings className="w-5 h-5" /> },
-    { label: 'Subscription', to: '/app/subscription', icon: <CreditCard className="w-5 h-5" />, permission: ['subscription:view'] }
+    { group: 'Operations', label: 'Dashboard', to: '/app/dashboard', icon: <LayoutDashboard className="w-5 h-5" />, permission: ['dashboard:view'] },
+    { group: 'Operations', label: 'Orders & Bills', to: '/app/orders', icon: <ClipboardList className="w-5 h-5" />, permission: ['pos:view', 'billing:view'] },
+    { group: 'Operations', label: 'Tables', to: '/app/tables', icon: <Grid2x2 className="w-5 h-5" />, permission: ['tables:view', 'tables:manage'] },
+    { group: 'Operations', label: 'Customers', to: '/app/customers', icon: <Contact className="w-5 h-5" />, permission: ['customers:view', 'customers:manage'] },
+    { group: 'Menu & Team', label: 'Menu', to: '/app/menu', icon: <UtensilsCrossed className="w-5 h-5" />, permission: ['menu:view', 'menu:manage'] },
+    { group: 'Menu & Team', label: 'Staff', to: '/app/staff', icon: <Users className="w-5 h-5" />, permission: ['staff:view', 'staff:manage'] },
+    { group: 'Reports & System', label: 'Reports', to: '/app/reports', icon: <BarChart3 className="w-5 h-5" />, permission: ['reports:view'] },
+    { group: 'Reports & System', label: 'Settings', to: '/app/settings', icon: <Settings className="w-5 h-5" /> },
+    { group: 'Reports & System', label: 'Subscription', to: '/app/subscription', icon: <CreditCard className="w-5 h-5" />, permission: ['subscription:view'] }
   ];
 
   const navItems = restaurantNav.filter(
@@ -415,32 +415,32 @@ function AppLayoutShellView({
         ? [{ label: 'Orders & Bills', to: '/app/orders', icon: <ClipboardList className="w-4 h-4 text-slate-500" /> }]
         : []),
       ...(hasPermission('tables:view', 'tables:manage')
-        ? [{ label: 'Tables & Floor', to: '/app/tables', icon: <Grid2x2 className="w-4 h-4 text-slate-500" /> }]
+        ? [{ label: 'Tables', to: '/app/tables', icon: <Grid2x2 className="w-4 h-4 text-slate-500" /> }]
         : []),
       ...(hasPermission('customers:view', 'customers:manage')
         ? [{ label: 'Customers', to: '/app/customers', icon: <Contact className="w-4 h-4 text-slate-500" /> }]
         : []),
       ...(hasPermission('menu:view', 'menu:manage')
-        ? [{ label: 'Menu Management', to: '/app/menu', icon: <UtensilsCrossed className="w-4 h-4 text-slate-500" /> }]
+        ? [{ label: 'Menu', to: '/app/menu', icon: <UtensilsCrossed className="w-4 h-4 text-slate-500" /> }]
         : []),
       ...(hasPermission('settings:view', 'settings:manage')
         ? [{ label: 'Printers & Receipt Setup', to: '/app/settings?tab=printers', icon: <Printer className="w-4 h-4 text-slate-500" /> }]
         : []),
       ...(hasPermission('dashboard:view')
-        ? [{ label: 'Backoffice Dashboard', to: '/app/dashboard', icon: <LayoutDashboard className="w-4 h-4 text-slate-500" /> }]
+        ? [{ label: 'Dashboard', to: '/app/dashboard', icon: <LayoutDashboard className="w-4 h-4 text-slate-500" /> }]
         : [])
     ];
 
     const backofficeMenuLinks: Array<{ label: string; to: string; icon: React.ReactNode }> = [
       ...(hasPermission('settings:view', 'settings:manage')
-        ? [{ label: 'Restaurant Settings', to: '/app/settings', icon: <Settings className="w-4 h-4 text-slate-500" /> }]
+        ? [{ label: 'Settings', to: '/app/settings', icon: <Settings className="w-4 h-4 text-slate-500" /> }]
         : []),
       ...(hasPermission('settings:manage')
         ? [{ label: 'Theme & Appearance', to: '/app/settings?tab=theme', icon: <Palette className="w-4 h-4 text-slate-500" /> }]
         : []),
       { label: 'Change Password', to: '/app/settings?tab=password', icon: <KeyRound className="w-4 h-4 text-slate-500" /> },
       ...(hasPermission('subscription:view')
-        ? [{ label: 'Subscription & Plan', to: '/app/subscription', icon: <CreditCard className="w-4 h-4 text-slate-500" /> }]
+        ? [{ label: 'Subscription', to: '/app/subscription', icon: <CreditCard className="w-4 h-4 text-slate-500" /> }]
         : [])
     ];
 
@@ -702,29 +702,52 @@ function AppLayoutShellView({
               </div>
             )}
 
-            <nav className={`flex-1 min-h-0 ${sidebarCollapsed ? 'lg:px-2 px-3' : 'px-3'} py-4 space-y-1 overflow-y-auto`}>
-              {navItems.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  title={item.label}
-                  onClick={() => setSidebarOpen(false)}
-                  onMouseEnter={() => prefetchFooderRoute(item.to)}
-                  onFocus={() => prefetchFooderRoute(item.to)}
-                  className={({ isActive }) =>
-                    `flex items-center ${
-                      sidebarCollapsed ? 'lg:justify-center lg:px-0 px-3.5' : 'gap-3 px-3.5'
-                    } py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                      isActive
-                        ? sidebarTheme.navActive
-                        : sidebarTheme.navInactive
-                    }`
-                  }
-                >
-                  <span className="shrink-0">{item.icon}</span>
-                  <span className={`truncate ${sidebarCollapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
-                </NavLink>
-              ))}
+            <nav className={`flex-1 min-h-0 ${sidebarCollapsed ? 'lg:px-2 px-3' : 'px-3'} py-3 space-y-1 overflow-y-auto`}>
+              {navItems.map((item, idx) => {
+                const prevGroup = idx > 0 ? navItems[idx - 1].group : undefined;
+                const isNewGroup = Boolean(item.group && item.group !== prevGroup);
+                return (
+                  <React.Fragment key={item.to}>
+                    {isNewGroup && (
+                      <>
+                        {idx > 0 && (
+                          <div
+                            className={`my-2 border-t ${sidebarTheme.header} ${
+                              sidebarCollapsed ? 'mx-1' : 'mx-2'
+                            }`}
+                          />
+                        )}
+                        <div
+                          className={`px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider opacity-75 ${
+                            sidebarTheme.codeLabel
+                          } ${sidebarCollapsed ? 'lg:hidden' : ''}`}
+                        >
+                          {item.group}
+                        </div>
+                      </>
+                    )}
+                    <NavLink
+                      to={item.to}
+                      title={item.label}
+                      onClick={() => setSidebarOpen(false)}
+                      onMouseEnter={() => prefetchFooderRoute(item.to)}
+                      onFocus={() => prefetchFooderRoute(item.to)}
+                      className={({ isActive }) =>
+                        `flex items-center ${
+                          sidebarCollapsed ? 'lg:justify-center lg:px-0 px-3.5' : 'gap-3 px-3.5'
+                        } py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                          isActive
+                            ? sidebarTheme.navActive
+                            : sidebarTheme.navInactive
+                        }`
+                      }
+                    >
+                      <span className="shrink-0">{item.icon}</span>
+                      <span className={`truncate ${sidebarCollapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
+                    </NavLink>
+                  </React.Fragment>
+                );
+              })}
             </nav>
 
             <div className={`shrink-0 p-3 border-t space-y-2 ${sidebarTheme.footerBorder}`}>

@@ -179,7 +179,7 @@ export function MenuManagementPage() {
     try {
       if (deleteEntity.kind === 'item') {
         await api.delete(`/menu/items/${deleteEntity.id}`);
-        showToast(`Dish "${deleteEntity.name}" archived`, 'success');
+        showToast(`Menu item "${deleteEntity.name}" archived`, 'success');
       } else {
         await api.delete(`/menu/modifiers/${deleteEntity.id}`);
         showToast(`Modifier group "${deleteEntity.name}" archived`, 'success');
@@ -423,14 +423,14 @@ export function MenuManagementPage() {
   });
 
   return (
-    <AppLayout title="Menu Management">
+    <AppLayout title="Menu">
       <div className="space-y-6">
         <Tabs
           size="sm"
           value={tab}
           onChange={setTab}
           tabs={[
-            { id: 'items', label: 'Menu Items', count: items.length, icon: <UtensilsCrossed className="w-4 h-4" /> },
+            { id: 'items', label: 'Items', count: items.length, icon: <UtensilsCrossed className="w-4 h-4" /> },
             { id: 'categories', label: 'Categories', count: categories.length, icon: <FolderOpen className="w-4 h-4" /> },
             { id: 'modifiers', label: 'Modifiers', count: modifiers.length, icon: <SlidersHorizontal className="w-4 h-4" /> }
           ]}
@@ -495,7 +495,7 @@ export function MenuManagementPage() {
           </div>
         ) : tab === 'items' ? (
           <DataTable
-            title="Menu Catalog"
+            title="Menu Items"
             subtitle={`Store GST Pricing Rule: ${
               storeGstMode === 'included'
                 ? 'All Excluded overridden -> GST Included globally'
@@ -611,7 +611,7 @@ export function MenuManagementPage() {
                       type="button"
                       disabled={!canManage}
                       onClick={() => toggleTaxInclusive(it)}
-                      title={canManage ? 'Click to toggle GST Included / Excluded for this dish' : undefined}
+                      title={canManage ? 'Click to toggle GST Included / Excluded for this item' : undefined}
                       className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border transition ${
                         it.tax_inclusive
                           ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
@@ -1294,8 +1294,8 @@ export function MenuManagementPage() {
 
       <ImageCropResizeModal
         file={cropTarget?.file || null}
-        title="Crop & Resize Dish Photo (1:1)"
-        subtitle="Frame your dish cleanly in a 1:1 square and pick the output resolution."
+        title="Crop & Resize Item Photo (1:1)"
+        subtitle="Frame your menu item cleanly in a 1:1 square and pick the output resolution."
         confirmLabel="Crop & Upload"
         defaultFitMode="cover"
         defaultBgColor="transparent"
@@ -1316,7 +1316,7 @@ export function MenuManagementPage() {
         onConfirm={handleConfirmDeleteEntity}
         loading={deletingEntity}
         title={deleteEntity?.kind === 'modifier' ? 'Delete Modifier Group' : 'Delete / Archive Menu Item'}
-        confirmLabel={deleteEntity?.kind === 'modifier' ? 'Yes, Delete Group' : 'Yes, Archive Dish'}
+        confirmLabel={deleteEntity?.kind === 'modifier' ? 'Yes, Delete Group' : 'Yes, Archive Item'}
         description={
           deleteEntity ? (
             <>

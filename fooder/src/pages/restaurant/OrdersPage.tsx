@@ -192,7 +192,7 @@ export function OrdersPage() {
   };
 
   return (
-    <AppLayout title="Orders, Bills & KOTs">
+    <AppLayout title="Orders & Bills">
       <div className="space-y-4">
         <Tabs
           size="sm"
@@ -425,7 +425,7 @@ export function OrdersPage() {
             rows={kots}
             rowKey={(kt) => kt.id}
             searchable
-            searchPlaceholder="Search KOT #, order #, table, station, or dish..."
+            searchPlaceholder="Search KOT #, order #, table, station, or item..."
             searchAccessor={(kt) =>
               `${kt.kot_number} ${kt.order_number || ''} ${kt.table_number || ''} ${kt.station_name || ''} ${(kt.items || [])
                 .map((i: any) => i.item_name)
@@ -546,7 +546,7 @@ export function OrdersPage() {
               },
               {
                 key: 'items',
-                header: 'Dishes',
+                header: 'Items',
                 render: (kt) => (
                   <div className="flex flex-wrap gap-1 max-w-sm">
                     {(kt.items || []).map((it: any) => (

@@ -561,7 +561,7 @@ export function SettingsPage() {
 
   if (loading) {
     return (
-      <AppLayout title="Settings & Printers">
+      <AppLayout title="Settings">
         <FormSkeleton
           fields={8}
           hasTabs={canViewSettings ? 8 : 0}
@@ -572,7 +572,7 @@ export function SettingsPage() {
   }
 
   return (
-    <AppLayout title="Settings & Printers">
+    <AppLayout title="Settings">
       <div className="space-y-6">
         <Tabs
           size="sm"
@@ -903,12 +903,12 @@ export function SettingsPage() {
                         {
                           value: 'excluded',
                           title: 'GST Excluded',
-                          desc: 'Add GST slab % on top of all dish prices'
+                          desc: 'Add GST slab % on top of all item prices'
                         },
                         {
                           value: 'included',
                           title: 'GST Included',
-                          desc: 'All dish prices already include GST tax'
+                          desc: 'All item prices already include GST tax'
                         },
                         {
                           value: 'product_wise',
@@ -1239,7 +1239,7 @@ export function SettingsPage() {
 
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">
-                      Dish Card Tap Behavior
+                      Item Card Tap Behavior
                     </label>
                     <select
                       disabled={!canEdit}
@@ -1250,7 +1250,7 @@ export function SettingsPage() {
                       className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
                     >
                       <option value="modal">Open Customization / Qty Modal</option>
-                      <option value="quick_add">One-Tap Quick Add (Simple Dishes)</option>
+                      <option value="quick_add">One-Tap Quick Add (Simple Items)</option>
                     </select>
                   </div>
 
@@ -1285,7 +1285,7 @@ export function SettingsPage() {
                       }
                       className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
                     >
-                      <option value="compact">Compact (More Dishes on Screen)</option>
+                      <option value="compact">Compact (More Items on Screen)</option>
                       <option value="comfortable">Comfortable (Balanced)</option>
                       <option value="large">Large Touch Tiles</option>
                     </select>
@@ -1359,11 +1359,11 @@ export function SettingsPage() {
                     {[
                       {
                         key: 'showItemImagesOnPos' as const,
-                        label: 'Show Dish Thumbnails on POS Tiles'
+                        label: 'Show Item Thumbnails on POS Tiles'
                       },
                       {
                         key: 'showSkuOnTiles' as const,
-                        label: 'Show Dish SKU Code on POS Tiles'
+                        label: 'Show Item SKU Code on POS Tiles'
                       },
                       {
                         key: 'showKeyboardHints' as const,
@@ -1371,7 +1371,7 @@ export function SettingsPage() {
                       },
                       {
                         key: 'showQuickNotesBar' as const,
-                        label: 'Show Quick Kitchen Note Chips in Dish Modal'
+                        label: 'Show Quick Kitchen Note Chips in Item Modal'
                       },
                       {
                         key: 'showTableElapsedTimer' as const,
@@ -1445,7 +1445,7 @@ export function SettingsPage() {
                     </span>
                   </div>
                   <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
-                    <span className="text-slate-400">Dish Tap Action</span>
+                    <span className="text-slate-400">Item Tap Action</span>
                     <span className="font-semibold text-slate-900">
                       {posForm.itemClickBehavior === 'quick_add' ? 'One-Tap Quick Add' : 'Customization Modal'}
                     </span>

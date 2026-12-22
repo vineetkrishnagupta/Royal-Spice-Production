@@ -244,7 +244,7 @@ export function KitchenDisplayPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search KOT #, table, dish..."
+            placeholder="Search KOT #, table, item..."
             className="w-full min-h-[40px] pl-8 pr-8 py-1.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
           />
           {search && (

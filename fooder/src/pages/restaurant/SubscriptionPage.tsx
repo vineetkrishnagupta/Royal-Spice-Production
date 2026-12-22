@@ -20,7 +20,7 @@ export function SubscriptionPage() {
   }, [showToast]);
 
   return (
-    <AppLayout title="Subscription & Plan Usage">
+    <AppLayout title="Subscription">
       {loading || !data ? (
         <SubscriptionSkeleton />
       ) : (

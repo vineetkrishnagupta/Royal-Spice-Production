@@ -1570,7 +1570,7 @@ export function PosPage() {
                   </div>
                   <div className="text-sm font-bold text-slate-600">No items added yet</div>
                   <p className="text-xs text-slate-400 max-w-[220px]">
-                    Tap any dish from the menu on the left to add it to this ticket.
+                    Tap any menu item on the left to add it to this ticket.
                   </p>
                 </div>
               ) : (
@@ -2454,8 +2454,8 @@ export function PosPage() {
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder={
                       platformCaps.showShortcuts
-                        ? `Search dish or SKU (${platformCaps.shortcuts.search})...`
-                        : 'Search dish or SKU...'
+                        ? `Search item or SKU (${platformCaps.shortcuts.search})...`
+                        : 'Search item or SKU...'
                     }
                     className="w-full min-h-[42px] pl-9 pr-9 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
                   />
@@ -2584,7 +2584,7 @@ export function PosPage() {
                     </span>
                     <span className="mx-1.5 text-slate-300">·</span>
                     <span className="tabular-nums">
-                      {filteredMenu.length} {filteredMenu.length === 1 ? 'dish' : 'dishes'}
+                      {filteredMenu.length} {filteredMenu.length === 1 ? 'item' : 'items'}
                     </span>
                   </div>
                   {platformCaps.showShortcuts && posSettings?.showKeyboardHints !== false && (
@@ -2599,7 +2599,7 @@ export function PosPage() {
                 {filteredMenu.length === 0 ? (
                   <div className="flex-1 rounded-2xl border border-dashed border-slate-200 p-8 text-center flex flex-col items-center justify-center gap-2 min-h-[220px]">
                     <Search className="w-6 h-6 text-slate-300" />
-                    <div className="text-sm font-bold text-slate-700">No dishes match your filter</div>
+                    <div className="text-sm font-bold text-slate-700">No items match your filter</div>
                     {(search || catFilter || foodFilter) && (
                       <button
                         type="button"
@@ -2857,7 +2857,7 @@ export function PosPage() {
         {voidItemTarget && (
           <form onSubmit={handleConfirmVoidItem} className="space-y-4">
             <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-900">
-              This dish was already sent to the kitchen. Voiding cancels it from the bill, updates Kitchen Display, and logs an audit record.
+              This item was already sent to the kitchen. Voiding cancels it from the bill, updates Kitchen Display, and logs an audit record.
             </div>
 
             <div className="space-y-2">
@@ -2896,7 +2896,7 @@ export function PosPage() {
                 onClick={() => setVoidItemTarget(null)}
                 className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Keep Dish
+                Keep Item
               </button>
               <button
                 type="submit"
@@ -3138,7 +3138,7 @@ export function PosPage() {
             setRemoveItemTarget(null);
           }
         }}
-        title="Remove Dish from Order"
+        title="Remove Item from Order"
         confirmLabel="Yes, Remove"
         description={
           removeItemTarget ? (

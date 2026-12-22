@@ -155,7 +155,7 @@ export function PosItemModal({
       isOpen={Boolean(item)}
       onClose={onClose}
       size="md"
-      title={item?.name || 'Customize Dish'}
+      title={item?.name || 'Customize Menu Item'}
       titleBadge={
         item ? (
           <span
@@ -174,7 +174,7 @@ export function PosItemModal({
       headerMedia={
         imgUrl ? (
           <div className="w-12 h-12 aspect-square rounded-xl overflow-hidden border border-slate-200 bg-white shadow-sm">
-            <img src={imgUrl} alt={item?.name || 'Dish'} className="w-full h-full object-cover" />
+            <img src={imgUrl} alt={item?.name || 'Menu item'} className="w-full h-full object-cover" />
           </div>
         ) : undefined
       }

@@ -260,7 +260,7 @@ export function TablesPage() {
   const sections = Array.from(new Set(tables.map((t) => t.floor_section || 'Main Hall')));
 
   return (
-    <AppLayout title="Tables & Floor Plan">
+    <AppLayout title="Tables">
       <div className="space-y-5">
         <Tabs
           size="sm"

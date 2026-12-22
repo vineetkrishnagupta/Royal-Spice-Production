@@ -216,10 +216,10 @@ function SuperAdminShellView({
   }, [accountOpen]);
 
   const navItems = [
-    { label: 'Platform Overview', to: '/', icon: <LayoutDashboard className="w-5 h-5" /> },
-    { label: 'Restaurants (Tenants)', to: '/tenants', icon: <Building2 className="w-5 h-5" /> },
-    { label: 'SaaS Plans', to: '/plans', icon: <Layers className="w-5 h-5" /> },
-    { label: 'Audit & Settings', to: '/settings', icon: <ShieldCheck className="w-5 h-5" /> }
+    { label: 'Dashboard', to: '/', icon: <LayoutDashboard className="w-5 h-5" /> },
+    { label: 'Restaurants', to: '/tenants', icon: <Building2 className="w-5 h-5" /> },
+    { label: 'Plans', to: '/plans', icon: <Layers className="w-5 h-5" /> },
+    { label: 'Settings', to: '/settings', icon: <ShieldCheck className="w-5 h-5" /> }
   ];
 
   const handleLogout = async () => {
@@ -426,7 +426,7 @@ function SuperAdminShellView({
                       className="flex items-center gap-2.5 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 font-medium"
                     >
                       <ShieldCheck className="w-4 h-4 text-slate-500" />
-                      <span>Platform & Audit Settings</span>
+                      <span>Settings</span>
                     </Link>
                     <Link
                       to="/settings?tab=password"

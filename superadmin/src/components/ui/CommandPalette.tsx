@@ -56,15 +56,15 @@ export function CommandPalette({
       {
         id: 'sa-overview',
         section: 'Navigation',
-        label: 'Platform Overview',
-        subtitle: 'Tenant counts, active plans & subscription revenue',
+        label: 'Dashboard',
+        subtitle: 'Restaurant counts, active plans & subscription revenue',
         icon: <LayoutDashboard className="w-4 h-4 text-orange-600" />,
         run: () => navigate('/')
       },
       {
         id: 'sa-tenants',
         section: 'Navigation',
-        label: 'Restaurants (Tenants)',
+        label: 'Restaurants',
         subtitle: 'Provision, inspect, suspend or edit outlets',
         icon: <Building2 className="w-4 h-4 text-slate-600" />,
         run: () => navigate('/tenants')
@@ -72,15 +72,15 @@ export function CommandPalette({
       {
         id: 'sa-plans',
         section: 'Navigation',
-        label: 'SaaS Subscription Plans',
-        subtitle: 'Pricing, limits, trial days & plan management',
+        label: 'Plans',
+        subtitle: 'Pricing, limits, trial days & subscription plans',
         icon: <Layers className="w-4 h-4 text-slate-600" />,
         run: () => navigate('/plans')
       },
       {
         id: 'sa-settings',
         section: 'Navigation',
-        label: 'Platform & Audit Settings',
+        label: 'Settings',
         subtitle: 'Grace period, registration rules & audit trail',
         icon: <ShieldCheck className="w-4 h-4 text-slate-600" />,
         run: () => navigate('/settings')
