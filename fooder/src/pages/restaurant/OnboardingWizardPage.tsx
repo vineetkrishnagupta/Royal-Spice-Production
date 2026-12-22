@@ -261,7 +261,7 @@ export function OnboardingWizardPage() {
     return (
       <AppLayout title="Restaurant Setup Wizard">
         <div className="max-w-3xl mx-auto">
-          <FormSkeleton fields={6} />
+          <FormSkeleton fields={6} hasTabs={6} hasHeaderMedia={false} />
         </div>
       </AppLayout>
     );

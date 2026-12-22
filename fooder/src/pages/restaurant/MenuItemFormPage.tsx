@@ -20,6 +20,7 @@ import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
 import { useToast } from '../../components/ui/ToastContext';
+import { useAuth } from '../../app/AuthContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
 import { formatInr } from '../../utils/format';
 
@@ -103,8 +104,10 @@ export function MenuItemFormPage() {
   const { itemId } = useParams<{ itemId: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { session } = useAuth();
   const { showToast } = useToast();
   const isEdit = Boolean(itemId);
+  const storeGstMode = session?.tenant?.billingSettings?.gstPricingMode || 'product_wise';
 
   const nameInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -215,7 +218,10 @@ export function MenuItemFormPage() {
         });
       } else {
         setExistingImageUrl(null);
-        setForm(makeEmptyForm(initialCatId, defaultTaxId));
+        setForm({
+          ...makeEmptyForm(initialCatId, defaultTaxId),
+          taxInclusive: storeGstMode === 'included'
+        });
       }
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Failed to load menu setup';
@@ -755,45 +761,76 @@ export function MenuItemFormPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                  <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.taxInclusive}
-                      onChange={(e) => setForm({ ...form, taxInclusive: e.target.checked })}
-                      className="mt-0.5 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-                    />
-                    <div>
-                      <div className="text-xs font-bold text-slate-800">Price is Tax-Inclusive</div>
-                      <div className="text-[11px] text-slate-500">GST extracted from entered price</div>
-                    </div>
-                  </label>
+                <div className="space-y-3 pt-1">
+                  <div>
+                    <div className="text-xs font-bold text-slate-700 mb-1.5">Dish GST Pricing Mode</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, taxInclusive: false })}
+                        className={`text-left rounded-xl border-2 px-3.5 py-2.5 transition ${
+                          !form.taxInclusive
+                            ? 'border-orange-600 bg-orange-50/70'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold text-slate-900">GST Excluded</div>
+                        <div className="text-[11px] text-slate-500">
+                          GST is calculated extra on top of dish price
+                        </div>
+                      </button>
 
-                  <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.isAvailable}
-                      onChange={(e) => setForm({ ...form, isAvailable: e.target.checked })}
-                      className="mt-0.5 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-                    />
-                    <div>
-                      <div className="text-xs font-bold text-slate-800">In Stock / Available</div>
-                      <div className="text-[11px] text-slate-500">Orderable right away on POS</div>
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, taxInclusive: true })}
+                        className={`text-left rounded-xl border-2 px-3.5 py-2.5 transition ${
+                          form.taxInclusive
+                            ? 'border-emerald-600 bg-emerald-50/70'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold text-slate-900">GST Included</div>
+                        <div className="text-[11px] text-slate-500">
+                          Entered dish price already includes GST
+                        </div>
+                      </button>
                     </div>
-                  </label>
+                    {storeGstMode !== 'product_wise' && (
+                      <p className="mt-1.5 text-[11px] text-amber-700 font-medium">
+                        Note: Restaurant GST Rule is set to{' '}
+                        <strong>{storeGstMode === 'included' ? 'GST Included' : 'GST Excluded'}</strong>{' '}
+                        globally in Settings. Switch Settings to <strong>Product Wise</strong> to use this dish-level rule.
+                      </p>
+                    )}
+                  </div>
 
-                  <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.isActive}
-                      onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-                      className="mt-0.5 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-                    />
-                    <div>
-                      <div className="text-xs font-bold text-slate-800">Active in POS Menu</div>
-                      <div className="text-[11px] text-slate-500">Uncheck to hide temporarily</div>
-                    </div>
-                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.isAvailable}
+                        onChange={(e) => setForm({ ...form, isAvailable: e.target.checked })}
+                        className="mt-0.5 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                      />
+                      <div>
+                        <div className="text-xs font-bold text-slate-800">In Stock / Available</div>
+                        <div className="text-[11px] text-slate-500">Orderable right away on POS</div>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.isActive}
+                        onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
+                        className="mt-0.5 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                      />
+                      <div>
+                        <div className="text-xs font-bold text-slate-800">Active in POS Menu</div>
+                        <div className="text-[11px] text-slate-500">Uncheck to hide temporarily</div>
+                      </div>
+                    </label>
+                  </div>
                 </div>
 
                 {pricePreview && (

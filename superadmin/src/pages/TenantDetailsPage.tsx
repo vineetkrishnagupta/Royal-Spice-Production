@@ -30,7 +30,7 @@ import {
 } from '../components/tenants/TenantDataTabs';
 import { Modal } from '../components/ui/Modal';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
-import { FormSkeleton } from '../components/ui/StateViews';
+import { TenantDetailsSkeleton } from '../components/ui/StateViews';
 import { useToast } from '../components/ui/ToastContext';
 import { api, ApiError } from '../services/api';
 import { formatDateIst, formatDateTimeIst, formatInr } from '../utils/format';
@@ -415,7 +415,7 @@ export function TenantDetailsPage() {
     <SuperAdminLayout title="Restaurant Details">
       <div className="w-full space-y-4">
         {loading ? (
-          <FormSkeleton fields={6} includeTable />
+          <TenantDetailsSkeleton />
         ) : notFoundError || !detail || !t ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center space-y-3 shadow-sm">
             <h2 className="text-lg font-bold text-slate-900">Restaurant Not Found</h2>

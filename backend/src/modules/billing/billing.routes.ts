@@ -20,6 +20,8 @@ billingRouter.use(authenticate, requireTenantUser);
 async function fetchHydratedInvoice(client: PoolClient, tenantId: string, invoiceId: string) {
   const invRes = await client.query(
     `SELECT i.*, o.order_number, o.service_charge_amount,
+            COALESCE(NULLIF(i.packaging_charge_amount, 0), o.packaging_charge_amount, 0) AS packaging_charge_amount,
+            COALESCE(NULLIF(i.delivery_charge_amount, 0), o.delivery_charge_amount, 0) AS delivery_charge_amount,
             o.delivery_address, o.order_notes, o.discount_reason,
             o.is_payment_held, o.payment_hold_note, o.payment_held_at, o.table_id,
             (SELECT COALESCE(SUM(r.amount), 0) FROM refunds r WHERE r.invoice_id = i.id) AS refunded_total
@@ -179,6 +181,8 @@ billingRouter.post(
           receiptHeader: settings.receipt_header,
           receiptFooter: settings.receipt_footer,
           serviceChargeLabel: settings.service_charge_label,
+          packagingChargeLabel: settings.packaging_charge_label || 'Packaging Charge',
+          deliveryChargeLabel: settings.delivery_charge_label || 'Delivery Charge',
           logoUrl: settings.show_logo_on_receipt ? settings.logo_url : null,
           paperWidth: settings.print_paper_width,
           showReprintWatermark: settings.show_reprint_watermark
@@ -191,14 +195,15 @@ billingRouter.post(
             cashier_user_id, cashier_name_snapshot, restaurant_snapshot, tax_mode,
             subtotal, item_discount_total, bill_discount_total, taxable_amount,
             cgst_amount, sgst_amount, igst_amount, total_tax_amount,
-            service_charge_amount, round_off, grand_total, paid_amount, due_amount
+            service_charge_amount, packaging_charge_amount, delivery_charge_amount,
+            round_off, grand_total, paid_amount, due_amount
           ) VALUES (
             $1, $2, $3, $4, $5, 'issued',
             $6, $7, $8, $9, $10,
             $11, $12, $13::jsonb, $14,
             $15, $16, $17, $18,
             $19, $20, $21, $22,
-            $23, $24, $25, 0, $25
+            $23, $24, $25, $26, $27, 0, $27
           ) RETURNING id`,
           [
             req.auth!.tenantId,
@@ -224,6 +229,8 @@ billingRouter.post(
             recalcOrder.igst_amount,
             recalcOrder.tax_amount,
             recalcOrder.service_charge_amount,
+            recalcOrder.packaging_charge_amount ?? 0,
+            recalcOrder.delivery_charge_amount ?? 0,
             recalcOrder.round_off,
             recalcOrder.grand_total
           ]

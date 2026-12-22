@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { DataTable } from '../../components/ui/DataTable';
-import { DashboardSkeleton } from '../../components/ui/StateViews';
+import { SubscriptionSkeleton } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
 import { api, ApiError } from '../../services/api';
 import { formatDateIst, formatInr } from '../../utils/format';
@@ -22,7 +22,7 @@ export function SubscriptionPage() {
   return (
     <AppLayout title="Subscription & Plan Usage">
       {loading || !data ? (
-        <DashboardSkeleton cards={4} panels={1} />
+        <SubscriptionSkeleton />
       ) : (
         <div className="space-y-6">
           {/* Current Plan */}

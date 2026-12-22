@@ -52,6 +52,13 @@ async function insertOrderItemsServerValidated(
     items: Array<z.infer<typeof OrderItemInputSchema>>;
   }
 ) {
+  const pricingModeRes = await client.query<{ gst_pricing_mode: string | null; tax_inclusive_default: boolean | null }>(
+    `SELECT gst_pricing_mode, tax_inclusive_default FROM restaurant_settings WHERE tenant_id = $1`,
+    [opts.tenantId]
+  );
+  const pricingMode = pricingModeRes.rows[0]?.gst_pricing_mode;
+  const legacyDefault = pricingModeRes.rows[0]?.tax_inclusive_default;
+
   for (const itemIn of opts.items) {
     const menuRes = await client.query<{
       id: string;
@@ -159,6 +166,17 @@ async function insertOrderItemsServerValidated(
       }
     }
 
+    const resolvedTaxInclusive =
+      pricingMode === 'included'
+        ? true
+        : pricingMode === 'excluded'
+        ? false
+        : pricingMode === 'product_wise'
+        ? menu.tax_inclusive
+        : legacyDefault
+        ? true
+        : menu.tax_inclusive;
+
     const insertedItem = await client.query<{ id: string }>(
       `INSERT INTO order_items (
         tenant_id, order_id, menu_item_id, variant_id,
@@ -182,7 +200,7 @@ async function insertOrderItemsServerValidated(
         unitPrice,
         modifiersUnitTotal.toFixed(2),
         menu.tax_rate_percent,
-        menu.tax_inclusive,
+        resolvedTaxInclusive,
         itemIn.itemNotes ?? null,
         opts.userId
       ]
@@ -1183,6 +1201,82 @@ ordersRouter.patch(
           ipAddress: req.ip
         });
         return fetchHydratedOrder(client, req.auth!.tenantId!, String(req.params.id));
+      });
+      res.json({ success: true, data: hydrated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+ordersRouter.patch(
+  '/:id/charges',
+  requireActiveSubscription,
+  requirePermission('pos:update_order'),
+  validateBody(
+    z.object({
+      serviceChargeOverride: z.boolean().nullable().optional(),
+      packagingChargeOverride: z.coerce.number().min(0).max(50000).nullable().optional(),
+      deliveryChargeOverride: z.coerce.number().min(0).max(50000).nullable().optional()
+    })
+  ),
+  async (req, res, next) => {
+    try {
+      const b = req.body;
+      const hydrated = await withReqTenant(req, async (client) => {
+        const ordRes = await client.query<{ id: string; order_number: string; status: string }>(
+          `SELECT id, order_number, status FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [req.params.id, req.auth!.tenantId]
+        );
+        const ord = ordRes.rows[0];
+        if (!ord) throw new NotFoundError('Order not found');
+        if (ord.status === 'billed') {
+          throw new ConflictError('Order already has an active bill. Reopen the bill to change charges.');
+        }
+        if (['partially_paid', 'paid', 'cancelled'].includes(ord.status)) {
+          throw new ConflictError(`Cannot change charges on a ${ord.status.replace('_', ' ')} order`);
+        }
+
+        const updates: string[] = [`updated_by_user_id = $1`];
+        const params: unknown[] = [req.auth!.userId];
+
+        if (b.serviceChargeOverride !== undefined) {
+          params.push(b.serviceChargeOverride);
+          updates.push(`service_charge_override = $${params.length}`);
+        }
+        if (b.packagingChargeOverride !== undefined) {
+          params.push(
+            b.packagingChargeOverride === null ? null : Number(b.packagingChargeOverride).toFixed(2)
+          );
+          updates.push(`packaging_charge_override = $${params.length}`);
+        }
+        if (b.deliveryChargeOverride !== undefined) {
+          params.push(
+            b.deliveryChargeOverride === null ? null : Number(b.deliveryChargeOverride).toFixed(2)
+          );
+          updates.push(`delivery_charge_override = $${params.length}`);
+        }
+
+        params.push(ord.id, req.auth!.tenantId);
+        await client.query(
+          `UPDATE orders SET ${updates.join(', ')} WHERE id = $${params.length - 1} AND tenant_id = $${params.length}`,
+          params
+        );
+
+        await recalculateAndSaveOrder(client, req.auth!.tenantId!, ord.id);
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'ORDER_CHARGES_UPDATED',
+          entityType: 'order',
+          entityId: ord.id,
+          summary: `Updated charges overrides on ${ord.order_number}`,
+          metadata: { orderId: ord.id, ...b },
+          ipAddress: req.ip
+        });
+        return fetchHydratedOrder(client, req.auth!.tenantId!, ord.id);
       });
       res.json({ success: true, data: hydrated });
     } catch (err) {

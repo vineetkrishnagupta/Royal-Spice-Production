@@ -84,6 +84,25 @@ export interface PosSettingsConfig {
   kdsLateWarningMinutes: number;
 }
 
+export interface BillingSettingsConfig {
+  gstPricingMode: 'included' | 'excluded' | 'product_wise';
+  serviceChargeEnabled: boolean;
+  serviceChargePercent: number;
+  serviceChargeLabel: string;
+  serviceChargeDineInOnly: boolean;
+  packagingChargeEnabled: boolean;
+  packagingChargeType: 'flat' | 'percent';
+  packagingChargeValue: number;
+  packagingChargeLabel: string;
+  packagingChargeApplyTo: 'takeaway_delivery' | 'all';
+  deliveryChargeEnabled: boolean;
+  deliveryChargeType: 'flat' | 'percent';
+  deliveryChargeValue: number;
+  deliveryChargeLabel: string;
+  deliveryChargeFreeAbove: number | null;
+  enableRoundOff: boolean;
+}
+
 export interface SessionData {
   userId: string;
   username: string;
@@ -107,6 +126,7 @@ export interface SessionData {
       sidebar: 'dark' | 'light' | 'brand';
     };
     posSettings?: PosSettingsConfig;
+    billingSettings?: BillingSettingsConfig;
   } | null;
   subscription: {
     status: string;

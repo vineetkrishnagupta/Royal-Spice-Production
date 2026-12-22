@@ -44,31 +44,121 @@ export function TableSkeleton({ columns = 5, rows = 6 }: { columns?: number; row
 
 export function DashboardSkeleton({ cards = 4 }: { cards?: number }) {
   return (
-    <div aria-busy="true" aria-label="Loading overview" className="space-y-6">
+    <div aria-busy="true" aria-label="Loading overview" className="space-y-5">
+      {/* Quick Header Action Bar */}
+      <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Skeleton className="h-6 w-36 rounded-full" />
+          <Skeleton className="h-4 w-56 hidden sm:block" />
+        </div>
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-8 w-28 rounded-xl" />
+          <Skeleton className="h-8 w-24 rounded-xl" />
+          <Skeleton className="h-8 w-20 rounded-xl" />
+        </div>
+      </div>
+
+      {/* Row 1: Primary SaaS KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {Array.from({ length: cards }).map((_, idx) => (
           <div key={idx} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
             <div className="flex items-center justify-between">
-              <Skeleton className="h-3 w-24" />
+              <Skeleton className="h-3 w-28" />
               <Skeleton className="h-5 w-5 rounded-md" />
             </div>
             <Skeleton className="h-8 w-28" />
-            <Skeleton className="h-3 w-36 bg-slate-200/60" />
+            <Skeleton className="h-3 w-40 bg-slate-200/60" />
           </div>
         ))}
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-        <Skeleton className="h-5 w-44" />
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {Array.from({ length: 3 }).map((_, idx) => (
-            <div key={idx} className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-7 w-12" />
-              <Skeleton className="h-3 w-20 bg-slate-200/60" />
+      {/* Row 2: Footprint & Health */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {Array.from({ length: 4 }).map((_, idx) => (
+          <div key={idx} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2.5">
+            <div className="flex items-center justify-between">
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="h-4 w-4 rounded" />
             </div>
+            <Skeleton className="h-6 w-20" />
+            <Skeleton className="h-2.5 w-32 bg-slate-200/60" />
+          </div>
+        ))}
+      </div>
+
+      {/* Row 3: Revenue Trend + Plan Distribution */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <Skeleton className="h-5 w-44" />
+          <Skeleton className="h-44 w-full rounded-xl" />
+        </div>
+        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <Skeleton className="h-5 w-40" />
+          <div className="space-y-3">
+            {Array.from({ length: 3 }).map((_, idx) => (
+              <Skeleton key={idx} className="h-12 w-full rounded-xl" />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function TenantDetailsSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading restaurant details" className="w-full space-y-4">
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <div className="p-4 sm:p-5 flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Skeleton className="h-9 w-20 rounded-xl shrink-0" />
+            <Skeleton className="hidden sm:block w-11 h-11 rounded-xl shrink-0" />
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <Skeleton className="h-6 w-40" />
+                <Skeleton className="h-5 w-24 rounded-lg" />
+                <Skeleton className="h-5 w-16 rounded-full" />
+              </div>
+              <Skeleton className="h-3 w-56 bg-slate-200/60" />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Skeleton className="h-8 w-24 rounded-xl" />
+            <Skeleton className="h-8 w-24 rounded-xl" />
+            <Skeleton className="h-8 w-20 rounded-xl" />
+          </div>
+        </div>
+        <div className="px-4 sm:px-5 py-2.5 border-t border-slate-100 flex gap-2 overflow-x-auto">
+          {Array.from({ length: 8 }).map((_, idx) => (
+            <Skeleton key={idx} className="h-8 w-24 rounded-lg shrink-0" />
           ))}
         </div>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {Array.from({ length: 4 }).map((_, idx) => (
+          <div key={idx} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
+            <Skeleton className="h-3 w-28" />
+            <Skeleton className="h-5 w-16" />
+            <Skeleton className="h-2 w-full rounded-full" />
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {Array.from({ length: 2 }).map((_, idx) => (
+          <div key={idx} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+            <Skeleton className="h-5 w-40" />
+            <div className="space-y-2.5">
+              {Array.from({ length: 5 }).map((__, r) => (
+                <div key={r} className="flex justify-between">
+                  <Skeleton className="h-3.5 w-24" />
+                  <Skeleton className="h-3.5 w-36" />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -76,15 +166,36 @@ export function DashboardSkeleton({ cards = 4 }: { cards?: number }) {
 
 export function FormSkeleton({
   fields = 6,
-  includeTable = false
+  includeTable = false,
+  hasTabs = 0,
+  hasHeaderMedia = false
 }: {
   fields?: number;
   includeTable?: boolean;
+  hasTabs?: number;
+  hasHeaderMedia?: boolean;
 }) {
   return (
     <div aria-busy="true" aria-label="Loading settings" className="space-y-6">
+      {hasTabs > 0 && (
+        <div className="inline-flex flex-wrap gap-1 rounded-xl bg-white border border-slate-200 p-1 shadow-sm">
+          {Array.from({ length: hasTabs }).map((_, idx) => (
+            <Skeleton key={idx} className="h-8 w-24 rounded-lg" />
+          ))}
+        </div>
+      )}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-5">
-        <Skeleton className="h-5 w-44" />
+        {hasHeaderMedia ? (
+          <div className="flex items-center gap-4 pb-4 border-b border-slate-100">
+            <Skeleton className="w-14 h-14 rounded-2xl shrink-0" />
+            <div className="space-y-2">
+              <Skeleton className="h-4 w-36" />
+              <Skeleton className="h-3 w-48 bg-slate-200/60" />
+            </div>
+          </div>
+        ) : (
+          <Skeleton className="h-5 w-44" />
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {Array.from({ length: fields }).map((_, idx) => (
             <div key={idx} className="space-y-2">

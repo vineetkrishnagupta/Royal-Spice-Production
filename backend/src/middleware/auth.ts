@@ -3,6 +3,7 @@ import { withAuthBypassContext, withTenantContext } from '../db/pool.js';
 import { verifyAccessToken } from '../modules/auth/auth.tokens.js';
 import { ForbiddenError, UnauthorizedError } from '../utils/errors.js';
 import { normalizePosSettings, type PosSettingsConfig } from '../modules/restaurant/posSettings.js';
+import { normalizeBillingSettings, type BillingSettingsConfig } from '../modules/restaurant/billingSettings.js';
 import type { PoolClient } from 'pg';
 
 export interface AuthContext {
@@ -28,6 +29,7 @@ export interface AuthContext {
       sidebar: 'dark' | 'light' | 'brand';
     };
     posSettings?: PosSettingsConfig;
+    billingSettings?: BillingSettingsConfig;
   } | null;
   subscription: {
     status: string;
@@ -178,23 +180,22 @@ export async function loadUserAuthContext(userId: string): Promise<AuthContext |
 
     const subRow = subRes.rows[0];
 
-    const themeRes = await client.query<{
-      address: string | null;
-      city: string | null;
-      state: string | null;
-      pin_code: string | null;
-      ui_theme_mode: string | null;
-      ui_theme_accent: string | null;
-      ui_theme_sidebar: string | null;
-      pos_settings: unknown;
-    }>(
-      `SELECT rs.address, rs.city, rs.state, rs.pin_code,
-              rs.ui_theme_mode, rs.ui_theme_accent, rs.ui_theme_sidebar,
+    const themeRes = await client.query<Record<string, unknown>>(
+      `SELECT rs.*,
               (to_jsonb(rs)->'pos_settings') AS pos_settings
        FROM restaurant_settings rs WHERE rs.tenant_id = $1`,
       [tenant.id]
     );
-    const themeRow = themeRes.rows[0];
+    const themeRow = themeRes.rows[0] as (Record<string, unknown> & {
+      address?: string | null;
+      city?: string | null;
+      state?: string | null;
+      pin_code?: string | null;
+      ui_theme_mode?: string | null;
+      ui_theme_accent?: string | null;
+      ui_theme_sidebar?: string | null;
+      pos_settings?: unknown;
+    }) | undefined;
     const formattedAddress =
       [themeRow?.address, themeRow?.city, themeRow?.state, themeRow?.pin_code]
         .map((part) => part?.trim())
@@ -251,7 +252,8 @@ export async function loadUserAuthContext(userId: string): Promise<AuthContext |
               ? themeRow.ui_theme_sidebar
               : 'dark'
         },
-        posSettings: normalizePosSettings(themeRow?.pos_settings)
+        posSettings: normalizePosSettings(themeRow?.pos_settings),
+        billingSettings: normalizeBillingSettings(themeRow)
       },
       subscription,
       roles: rolesRes.rows.map((r) => ({ id: r.id, slug: r.slug, name: r.name })),

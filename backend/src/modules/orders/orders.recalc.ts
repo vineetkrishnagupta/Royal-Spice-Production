@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { Decimal } from 'decimal.js';
-import { calculateBillTotals, type DiscountType, type TaxMode } from '../../utils/money.js';
+import { calculateBillTotals, type DiscountType, type OrderType, type TaxMode } from '../../utils/money.js';
+import { normalizeBillingSettings } from '../restaurant/billingSettings.js';
 
 export async function recalculateAndSaveOrder(
   client: PoolClient,
@@ -9,28 +10,28 @@ export async function recalculateAndSaveOrder(
 ) {
   const orderRes = await client.query<{
     id: string;
+    order_type: OrderType;
     discount_type: DiscountType;
     discount_value: string;
     tax_mode: TaxMode;
     paid_amount: string;
+    service_charge_override: boolean | null;
+    packaging_charge_override: string | null;
+    delivery_charge_override: string | null;
   }>(
-    `SELECT id, discount_type, discount_value, tax_mode, paid_amount
+    `SELECT id, order_type, discount_type, discount_value, tax_mode, paid_amount,
+            service_charge_override, packaging_charge_override, delivery_charge_override
      FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
     [orderId, tenantId]
   );
   const order = orderRes.rows[0];
   if (!order) throw new Error('Order not found during recalculation');
 
-  const settingsRes = await client.query<{
-    service_charge_enabled: boolean;
-    service_charge_percent: string;
-    enable_round_off: boolean;
-  }>(
-    `SELECT service_charge_enabled, service_charge_percent, enable_round_off
-     FROM restaurant_settings WHERE tenant_id = $1`,
+  const settingsRes = await client.query<Record<string, unknown>>(
+    `SELECT * FROM restaurant_settings WHERE tenant_id = $1`,
     [tenantId]
   );
-  const settings = settingsRes.rows[0];
+  const billing = normalizeBillingSettings(settingsRes.rows[0]);
 
   const itemsRes = await client.query<{
     id: string;
@@ -41,16 +42,27 @@ export async function recalculateAndSaveOrder(
     discount_value: string;
     tax_rate_percent: string;
     tax_inclusive: boolean;
+    menu_tax_inclusive: boolean | null;
   }>(
-    `SELECT id, quantity, unit_price, modifiers_unit_total, discount_type, discount_value,
-            tax_rate_percent, tax_inclusive
-     FROM order_items
-     WHERE order_id = $1 AND tenant_id = $2 AND prep_status <> 'cancelled'
-     ORDER BY created_at ASC`,
+    `SELECT oi.id, oi.quantity, oi.unit_price, oi.modifiers_unit_total,
+            oi.discount_type, oi.discount_value, oi.tax_rate_percent, oi.tax_inclusive,
+            m.tax_inclusive AS menu_tax_inclusive
+     FROM order_items oi
+     LEFT JOIN menu_items m ON m.id = oi.menu_item_id
+     WHERE oi.order_id = $1 AND oi.tenant_id = $2 AND oi.prep_status <> 'cancelled'
+     ORDER BY oi.created_at ASC`,
     [orderId, tenantId]
   );
 
+  const effectiveItemTaxInclusive = (it: (typeof itemsRes.rows)[number]) => {
+    if (billing.gstPricingMode === 'included') return true;
+    if (billing.gstPricingMode === 'excluded') return false;
+    return it.menu_tax_inclusive ?? it.tax_inclusive;
+  };
+
   const calc = calculateBillTotals({
+    orderType: order.order_type,
+    gstPricingMode: billing.gstPricingMode,
     lines: itemsRes.rows.map((it) => ({
       id: it.id,
       quantity: it.quantity,
@@ -59,15 +71,31 @@ export async function recalculateAndSaveOrder(
       discountType: it.discount_type,
       discountValue: it.discount_value,
       taxRatePercent: it.tax_rate_percent,
-      taxInclusive: it.tax_inclusive
+      taxInclusive: effectiveItemTaxInclusive(it)
     })),
     billDiscountType: order.discount_type,
     billDiscountValue: order.discount_value,
     taxMode: order.tax_mode,
-    serviceChargeEnabled: settings?.service_charge_enabled ?? false,
-    serviceChargePercent: settings?.service_charge_percent ?? '0',
-    enableRoundOff: settings?.enable_round_off ?? true
+    serviceChargeEnabled: billing.serviceChargeEnabled,
+    serviceChargePercent: billing.serviceChargePercent,
+    serviceChargeDineInOnly: billing.serviceChargeDineInOnly,
+    serviceChargeOverride: order.service_charge_override,
+    packagingChargeEnabled: billing.packagingChargeEnabled,
+    packagingChargeType: billing.packagingChargeType,
+    packagingChargeValue: billing.packagingChargeValue,
+    packagingChargeApplyTo: billing.packagingChargeApplyTo,
+    packagingChargeOverride: order.packaging_charge_override,
+    deliveryChargeEnabled: billing.deliveryChargeEnabled,
+    deliveryChargeType: billing.deliveryChargeType,
+    deliveryChargeValue: billing.deliveryChargeValue,
+    deliveryFreeAbove: billing.deliveryChargeFreeAbove,
+    deliveryChargeOverride: order.delivery_charge_override,
+    enableRoundOff: billing.enableRoundOff
   });
+
+  const itemInclusiveById = new Map<string, boolean>(
+    itemsRes.rows.map((it) => [it.id, effectiveItemTaxInclusive(it)])
+  );
 
   for (const line of calc.lines) {
     await client.query(
@@ -78,8 +106,9 @@ export async function recalculateAndSaveOrder(
            sgst_amount = $4,
            igst_amount = $5,
            tax_amount = $6,
-           line_total = $7
-       WHERE id = $8 AND tenant_id = $9`,
+           line_total = $7,
+           tax_inclusive = $8
+       WHERE id = $9 AND tenant_id = $10`,
       [
         line.totalDiscountAmount,
         line.taxableAmount,
@@ -88,6 +117,7 @@ export async function recalculateAndSaveOrder(
         line.igstAmount,
         line.taxAmount,
         line.lineTotal,
+        itemInclusiveById.get(line.id) ?? false,
         line.id,
         tenantId
       ]
@@ -110,10 +140,12 @@ export async function recalculateAndSaveOrder(
          igst_amount = $8,
          tax_amount = $9,
          service_charge_amount = $10,
-         round_off = $11,
-         grand_total = $12,
-         due_amount = $13
-     WHERE id = $14 AND tenant_id = $15
+         packaging_charge_amount = $11,
+         delivery_charge_amount = $12,
+         round_off = $13,
+         grand_total = $14,
+         due_amount = $15
+     WHERE id = $16 AND tenant_id = $17
      RETURNING *`,
     [
       calc.subtotal,
@@ -126,6 +158,8 @@ export async function recalculateAndSaveOrder(
       calc.igstAmount,
       calc.taxAmount,
       calc.serviceChargeAmount,
+      calc.packagingChargeAmount,
+      calc.deliveryChargeAmount,
       calc.roundOff,
       calc.grandTotal,
       dueDec.toFixed(2),

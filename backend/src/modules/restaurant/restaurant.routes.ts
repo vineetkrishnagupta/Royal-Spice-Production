@@ -21,6 +21,7 @@ import {
 } from '../../utils/validators.js';
 import { storeUploadedImage } from '../files/storage.service.js';
 import { normalizePosSettings, PosSettingsSchema } from './posSettings.js';
+import { recalculateAndSaveOrder } from '../orders/orders.recalc.js';
 
 export const restaurantRouter = Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -90,10 +91,22 @@ const UpdateProfileSchema = z.object({
   receiptHeader: z.string().trim().max(500).optional().nullable(),
   receiptFooter: z.string().trim().max(500).optional().nullable(),
   gstMode: z.enum(['cgst_sgst', 'igst']).optional(),
+  gstPricingMode: z.enum(['included', 'excluded', 'product_wise']).optional(),
   taxInclusiveDefault: z.boolean().optional(),
   serviceChargeEnabled: z.boolean().optional(),
   serviceChargePercent: z.coerce.number().min(0).max(50).optional(),
   serviceChargeLabel: z.string().trim().min(1).max(80).optional(),
+  serviceChargeDineInOnly: z.boolean().optional(),
+  packagingChargeEnabled: z.boolean().optional(),
+  packagingChargeType: z.enum(['flat', 'percent']).optional(),
+  packagingChargeValue: z.coerce.number().min(0).max(10000).optional(),
+  packagingChargeLabel: z.string().trim().min(1).max(80).optional(),
+  packagingChargeApplyTo: z.enum(['takeaway_delivery', 'all']).optional(),
+  deliveryChargeEnabled: z.boolean().optional(),
+  deliveryChargeType: z.enum(['flat', 'percent']).optional(),
+  deliveryChargeValue: z.coerce.number().min(0).max(10000).optional(),
+  deliveryChargeLabel: z.string().trim().min(1).max(80).optional(),
+  deliveryChargeFreeAbove: z.coerce.number().min(0).max(1000000).nullable().optional(),
   enableRoundOff: z.boolean().optional(),
   allowPartialPayments: z.boolean().optional(),
   allowSplitPayments: z.boolean().optional(),
@@ -147,6 +160,11 @@ restaurantRouter.patch(
           key: K
         ) => (incoming !== undefined ? (incoming || null) : (cur?.[key] ?? null));
 
+        const resolvedTaxInclusiveDefault =
+          b.gstPricingMode !== undefined
+            ? b.gstPricingMode === 'included'
+            : (b.taxInclusiveDefault ?? null);
+
         const settingsRes = await client.query(
           `UPDATE restaurant_settings
            SET address = $1,
@@ -177,8 +195,23 @@ restaurantRouter.patch(
                show_reprint_watermark = COALESCE($26, show_reprint_watermark),
                ui_theme_mode = COALESCE($27, ui_theme_mode),
                ui_theme_accent = COALESCE($28, ui_theme_accent),
-               ui_theme_sidebar = COALESCE($29, ui_theme_sidebar)
-           WHERE tenant_id = $30
+               ui_theme_sidebar = COALESCE($29, ui_theme_sidebar),
+               gst_pricing_mode = COALESCE($30, gst_pricing_mode),
+               service_charge_dine_in_only = COALESCE($31, service_charge_dine_in_only),
+               packaging_charge_enabled = COALESCE($32, packaging_charge_enabled),
+               packaging_charge_type = COALESCE($33, packaging_charge_type),
+               packaging_charge_value = COALESCE($34, packaging_charge_value),
+               packaging_charge_label = COALESCE($35, packaging_charge_label),
+               packaging_charge_apply_to = COALESCE($36, packaging_charge_apply_to),
+               delivery_charge_enabled = COALESCE($37, delivery_charge_enabled),
+               delivery_charge_type = COALESCE($38, delivery_charge_type),
+               delivery_charge_value = COALESCE($39, delivery_charge_value),
+               delivery_charge_label = COALESCE($40, delivery_charge_label),
+               delivery_charge_free_above = CASE
+                 WHEN $41::boolean THEN $42::numeric
+                 ELSE delivery_charge_free_above
+               END
+           WHERE tenant_id = $43
            RETURNING *`,
           [
             resolveNullable(b.address, 'address'),
@@ -197,7 +230,7 @@ restaurantRouter.patch(
             resolveNullable(b.receiptHeader, 'receipt_header'),
             resolveNullable(b.receiptFooter, 'receipt_footer'),
             b.gstMode ?? null,
-            b.taxInclusiveDefault ?? null,
+            resolvedTaxInclusiveDefault,
             b.serviceChargeEnabled ?? null,
             b.serviceChargePercent ?? null,
             b.serviceChargeLabel ?? null,
@@ -210,9 +243,52 @@ restaurantRouter.patch(
             b.uiThemeMode ?? null,
             b.uiThemeAccent ?? null,
             b.uiThemeSidebar ?? null,
+            b.gstPricingMode ?? null,
+            b.serviceChargeDineInOnly ?? null,
+            b.packagingChargeEnabled ?? null,
+            b.packagingChargeType ?? null,
+            b.packagingChargeValue ?? null,
+            b.packagingChargeLabel ?? null,
+            b.packagingChargeApplyTo ?? null,
+            b.deliveryChargeEnabled ?? null,
+            b.deliveryChargeType ?? null,
+            b.deliveryChargeValue ?? null,
+            b.deliveryChargeLabel ?? null,
+            b.deliveryChargeFreeAbove !== undefined,
+            b.deliveryChargeFreeAbove === null ? null : b.deliveryChargeFreeAbove ?? null,
             req.auth!.tenantId
           ]
         );
+
+        // Recalculate active unbilled open orders whenever billing/charge/GST rules change
+        const pricingOrChargeTouched =
+          b.gstPricingMode !== undefined ||
+          b.taxInclusiveDefault !== undefined ||
+          b.serviceChargeEnabled !== undefined ||
+          b.serviceChargePercent !== undefined ||
+          b.serviceChargeDineInOnly !== undefined ||
+          b.packagingChargeEnabled !== undefined ||
+          b.packagingChargeType !== undefined ||
+          b.packagingChargeValue !== undefined ||
+          b.packagingChargeApplyTo !== undefined ||
+          b.deliveryChargeEnabled !== undefined ||
+          b.deliveryChargeType !== undefined ||
+          b.deliveryChargeValue !== undefined ||
+          b.deliveryChargeFreeAbove !== undefined ||
+          b.enableRoundOff !== undefined;
+
+        if (pricingOrChargeTouched) {
+          const openOrders = await client.query<{ id: string }>(
+            `SELECT id FROM orders
+             WHERE tenant_id = $1
+               AND status IN ('draft', 'placed', 'preparing', 'ready', 'served')
+             LIMIT 250`,
+            [req.auth!.tenantId]
+          );
+          for (const openOrd of openOrders.rows) {
+            await recalculateAndSaveOrder(client, req.auth!.tenantId!, openOrd.id);
+          }
+        }
 
         await writeAuditLog(client, {
           tenantId: req.auth!.tenantId!,

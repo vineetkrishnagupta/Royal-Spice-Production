@@ -409,10 +409,32 @@ export function SettingsPage() {
         receiptHeader: settings.receipt_header,
         receiptFooter: settings.receipt_footer,
         gstMode: settings.gst_mode,
-        taxInclusiveDefault: Boolean(settings.tax_inclusive_default),
+        gstPricingMode:
+          settings.gst_pricing_mode ||
+          (settings.tax_inclusive_default ? 'included' : 'product_wise'),
+        taxInclusiveDefault:
+          (settings.gst_pricing_mode || (settings.tax_inclusive_default ? 'included' : 'product_wise')) ===
+          'included',
         serviceChargeEnabled: Boolean(settings.service_charge_enabled),
         serviceChargePercent: Number(settings.service_charge_percent || 0),
         serviceChargeLabel: settings.service_charge_label || 'Service Charge',
+        serviceChargeDineInOnly: Boolean(settings.service_charge_dine_in_only),
+        packagingChargeEnabled: Boolean(settings.packaging_charge_enabled),
+        packagingChargeType: settings.packaging_charge_type === 'percent' ? 'percent' : 'flat',
+        packagingChargeValue: Number(settings.packaging_charge_value || 0),
+        packagingChargeLabel: settings.packaging_charge_label || 'Packaging Charge',
+        packagingChargeApplyTo:
+          settings.packaging_charge_apply_to === 'all' ? 'all' : 'takeaway_delivery',
+        deliveryChargeEnabled: Boolean(settings.delivery_charge_enabled),
+        deliveryChargeType: settings.delivery_charge_type === 'percent' ? 'percent' : 'flat',
+        deliveryChargeValue: Number(settings.delivery_charge_value || 0),
+        deliveryChargeLabel: settings.delivery_charge_label || 'Delivery Charge',
+        deliveryChargeFreeAbove:
+          settings.delivery_charge_free_above === '' ||
+          settings.delivery_charge_free_above === null ||
+          settings.delivery_charge_free_above === undefined
+            ? null
+            : Number(settings.delivery_charge_free_above),
         enableRoundOff: Boolean(settings.enable_round_off),
         allowPartialPayments: Boolean(settings.allow_partial_payments),
         allowSplitPayments: Boolean(settings.allow_split_payments),
@@ -537,7 +559,17 @@ export function SettingsPage() {
     }
   };
 
-  if (loading) return <AppLayout title="Settings & Printers"><FormSkeleton fields={8} /></AppLayout>;
+  if (loading) {
+    return (
+      <AppLayout title="Settings & Printers">
+        <FormSkeleton
+          fields={8}
+          hasTabs={canViewSettings ? 8 : 0}
+          hasHeaderMedia={tab === 'profile'}
+        />
+      </AppLayout>
+    );
+  }
 
   return (
     <AppLayout title="Settings & Printers">
@@ -859,28 +891,243 @@ export function SettingsPage() {
                     >
                       <option value="58mm">58mm Thermal</option>
                       <option value="80mm">80mm Thermal</option>
-                      <option value="A4">A4 Laser / Inkjet</option>
+                      <option value="A4">A4 Laser / Tax Invoice</option>
                     </select>
                   </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Service Charge Label & %</label>
-                    <div className="flex gap-2">
+                  <div className="sm:col-span-2">
+                    <label className="block text-sm font-medium text-slate-700 mb-2">
+                      Menu Pricing &amp; GST Calculation Rule
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      {([
+                        {
+                          value: 'excluded',
+                          title: 'GST Excluded',
+                          desc: 'Add GST slab % on top of all dish prices'
+                        },
+                        {
+                          value: 'included',
+                          title: 'GST Included',
+                          desc: 'All dish prices already include GST tax'
+                        },
+                        {
+                          value: 'product_wise',
+                          title: 'Product Wise',
+                          desc: 'Follow each menu item Included/Excluded setting'
+                        }
+                      ] as const).map((opt) => {
+                        const activeMode =
+                          settings.gst_pricing_mode ||
+                          (settings.tax_inclusive_default ? 'included' : 'product_wise');
+                        const selected = activeMode === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            disabled={!canEdit}
+                            onClick={() =>
+                              setSettings({
+                                ...settings,
+                                gst_pricing_mode: opt.value,
+                                tax_inclusive_default: opt.value === 'included'
+                              })
+                            }
+                            className={`text-left rounded-xl border-2 p-3 transition ${
+                              selected
+                                ? 'border-orange-600 bg-orange-50/70'
+                                : 'border-slate-200 bg-white hover:border-slate-300'
+                            } disabled:opacity-60`}
+                          >
+                            <div className="text-xs font-extrabold text-slate-900">{opt.title}</div>
+                            <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">{opt.desc}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Service Charge, Packaging Charge & Delivery Charge Config Cards */}
+                  <div className="sm:col-span-2 grid grid-cols-1 lg:grid-cols-3 gap-3.5 pt-1">
+                    {/* Service Charge */}
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2.5">
+                      <label className="flex items-center justify-between gap-2 cursor-pointer">
+                        <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800">
+                          Service Charge
+                        </span>
+                        <input
+                          type="checkbox"
+                          disabled={!canEdit}
+                          checked={Boolean(settings.service_charge_enabled)}
+                          onChange={(e) =>
+                            setSettings({ ...settings, service_charge_enabled: e.target.checked })
+                          }
+                          className="rounded border-slate-300 text-orange-600"
+                        />
+                      </label>
+                      <div className="grid grid-cols-3 gap-2">
+                        <input
+                          type="text"
+                          disabled={!canEdit}
+                          placeholder="Label"
+                          value={settings.service_charge_label || 'Service Charge'}
+                          onChange={(e) =>
+                            setSettings({ ...settings, service_charge_label: e.target.value })
+                          }
+                          className="col-span-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="0"
+                          max="50"
+                          disabled={!canEdit}
+                          placeholder="%"
+                          value={settings.service_charge_percent ?? 0}
+                          onChange={(e) =>
+                            setSettings({ ...settings, service_charge_percent: e.target.value })
+                          }
+                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                          title="Service Charge %"
+                        />
+                      </div>
+                      <label className="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          disabled={!canEdit}
+                          checked={Boolean(settings.service_charge_dine_in_only)}
+                          onChange={(e) =>
+                            setSettings({ ...settings, service_charge_dine_in_only: e.target.checked })
+                          }
+                          className="rounded border-slate-300 text-orange-600"
+                        />
+                        <span>Apply only to Dine-In orders</span>
+                      </label>
+                    </div>
+
+                    {/* Packaging Charge */}
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2.5">
+                      <label className="flex items-center justify-between gap-2 cursor-pointer">
+                        <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800">
+                          Packaging Charge
+                        </span>
+                        <input
+                          type="checkbox"
+                          disabled={!canEdit}
+                          checked={Boolean(settings.packaging_charge_enabled)}
+                          onChange={(e) =>
+                            setSettings({ ...settings, packaging_charge_enabled: e.target.checked })
+                          }
+                          className="rounded border-slate-300 text-orange-600"
+                        />
+                      </label>
                       <input
                         type="text"
                         disabled={!canEdit}
-                        value={settings.service_charge_label || 'Service Charge'}
-                        onChange={(e) => setSettings({ ...settings, service_charge_label: e.target.value })}
-                        className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                        placeholder="Label"
+                        value={settings.packaging_charge_label || 'Packaging Charge'}
+                        onChange={(e) =>
+                          setSettings({ ...settings, packaging_charge_label: e.target.value })
+                        }
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                       />
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          disabled={!canEdit}
+                          value={settings.packaging_charge_type || 'flat'}
+                          onChange={(e) =>
+                            setSettings({ ...settings, packaging_charge_type: e.target.value })
+                          }
+                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                        >
+                          <option value="flat">Flat (₹)</option>
+                          <option value="percent">Percent (%)</option>
+                        </select>
+                        <input
+                          type="number"
+                          step="1"
+                          min="0"
+                          disabled={!canEdit}
+                          value={settings.packaging_charge_value ?? 0}
+                          onChange={(e) =>
+                            setSettings({ ...settings, packaging_charge_value: e.target.value })
+                          }
+                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                        />
+                      </div>
+                      <select
+                        disabled={!canEdit}
+                        value={settings.packaging_charge_apply_to || 'takeaway_delivery'}
+                        onChange={(e) =>
+                          setSettings({ ...settings, packaging_charge_apply_to: e.target.value })
+                        }
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px]"
+                      >
+                        <option value="takeaway_delivery">Takeaway &amp; Delivery only</option>
+                        <option value="all">All orders (incl. Dine-In)</option>
+                      </select>
+                    </div>
+
+                    {/* Delivery Charge */}
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2.5">
+                      <label className="flex items-center justify-between gap-2 cursor-pointer">
+                        <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800">
+                          Delivery Charge
+                        </span>
+                        <input
+                          type="checkbox"
+                          disabled={!canEdit}
+                          checked={Boolean(settings.delivery_charge_enabled)}
+                          onChange={(e) =>
+                            setSettings({ ...settings, delivery_charge_enabled: e.target.checked })
+                          }
+                          className="rounded border-slate-300 text-orange-600"
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        disabled={!canEdit}
+                        placeholder="Label"
+                        value={settings.delivery_charge_label || 'Delivery Charge'}
+                        onChange={(e) =>
+                          setSettings({ ...settings, delivery_charge_label: e.target.value })
+                        }
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          disabled={!canEdit}
+                          value={settings.delivery_charge_type || 'flat'}
+                          onChange={(e) =>
+                            setSettings({ ...settings, delivery_charge_type: e.target.value })
+                          }
+                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                        >
+                          <option value="flat">Flat (₹)</option>
+                          <option value="percent">Percent (%)</option>
+                        </select>
+                        <input
+                          type="number"
+                          step="1"
+                          min="0"
+                          disabled={!canEdit}
+                          value={settings.delivery_charge_value ?? 0}
+                          onChange={(e) =>
+                            setSettings({ ...settings, delivery_charge_value: e.target.value })
+                          }
+                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                        />
+                      </div>
                       <input
                         type="number"
-                        step="0.5"
+                        step="10"
                         min="0"
-                        max="50"
                         disabled={!canEdit}
-                        value={settings.service_charge_percent ?? 0}
-                        onChange={(e) => setSettings({ ...settings, service_charge_percent: e.target.value })}
-                        className="w-24 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                        placeholder="Free delivery above ₹ (optional)"
+                        value={settings.delivery_charge_free_above ?? ''}
+                        onChange={(e) =>
+                          setSettings({ ...settings, delivery_charge_free_above: e.target.value })
+                        }
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px]"
                       />
                     </div>
                   </div>
@@ -908,7 +1155,6 @@ export function SettingsPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-2">
                   {[
-                    { key: 'service_charge_enabled', label: 'Enable Service Charge (separate line)' },
                     { key: 'enable_round_off', label: 'Enable Nearest Rupee Round-off' },
                     { key: 'allow_split_payments', label: 'Allow Split Payments' },
                     { key: 'allow_partial_payments', label: 'Allow Partial Payments / Due' },

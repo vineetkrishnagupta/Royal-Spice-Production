@@ -379,6 +379,68 @@ export function PrintPreviewModal({
               </tr>
             )}
 
+            {Number(data.packaging_charge_amount || 0) > 0 && (
+              <tr>
+                <td className="border border-slate-700 px-2.5 py-1.5">
+                  {snap.packagingChargeLabel || 'Restaurant Packaging Charge'}
+                </td>
+                <td className="border border-slate-700 px-2 py-1.5 text-right">
+                  {Number(data.packaging_charge_amount).toFixed(2)}
+                </td>
+                <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
+                <td className="border border-slate-700 px-2 py-1.5 text-right">
+                  {Number(data.packaging_charge_amount).toFixed(2)}
+                </td>
+                {isIgst ? (
+                  <>
+                    <td className="border border-slate-700 px-2 py-1.5 text-right">—</td>
+                    <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
+                  </>
+                ) : (
+                  <>
+                    <td className="border border-slate-700 px-2 py-1.5 text-right">—</td>
+                    <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
+                    <td className="border border-slate-700 px-2 py-1.5 text-right">—</td>
+                    <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
+                  </>
+                )}
+                <td className="border border-slate-700 px-2.5 py-1.5 text-right">
+                  {Number(data.packaging_charge_amount).toFixed(2)}
+                </td>
+              </tr>
+            )}
+
+            {Number(data.delivery_charge_amount || 0) > 0 && (
+              <tr>
+                <td className="border border-slate-700 px-2.5 py-1.5">
+                  {snap.deliveryChargeLabel || 'Delivery Charge'}
+                </td>
+                <td className="border border-slate-700 px-2 py-1.5 text-right">
+                  {Number(data.delivery_charge_amount).toFixed(2)}
+                </td>
+                <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
+                <td className="border border-slate-700 px-2 py-1.5 text-right">
+                  {Number(data.delivery_charge_amount).toFixed(2)}
+                </td>
+                {isIgst ? (
+                  <>
+                    <td className="border border-slate-700 px-2 py-1.5 text-right">—</td>
+                    <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
+                  </>
+                ) : (
+                  <>
+                    <td className="border border-slate-700 px-2 py-1.5 text-right">—</td>
+                    <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
+                    <td className="border border-slate-700 px-2 py-1.5 text-right">—</td>
+                    <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
+                  </>
+                )}
+                <td className="border border-slate-700 px-2.5 py-1.5 text-right">
+                  {Number(data.delivery_charge_amount).toFixed(2)}
+                </td>
+              </tr>
+            )}
+
             {Number(data.round_off || 0) !== 0 && (
               <tr>
                 <td className="border border-slate-700 px-2.5 py-1.5">Round Off</td>
@@ -610,6 +672,18 @@ export function PrintPreviewModal({
               <div className="flex justify-between">
                 <span>{snap.serviceChargeLabel || 'Service Charge'}</span>
                 <span>{formatInr(data.service_charge_amount)}</span>
+              </div>
+            )}
+            {Number(data.packaging_charge_amount) > 0 && (
+              <div className="flex justify-between">
+                <span>{snap.packagingChargeLabel || 'Packaging Charge'}</span>
+                <span>{formatInr(data.packaging_charge_amount)}</span>
+              </div>
+            )}
+            {Number(data.delivery_charge_amount) > 0 && (
+              <div className="flex justify-between">
+                <span>{snap.deliveryChargeLabel || 'Delivery Charge'}</span>
+                <span>{formatInr(data.delivery_charge_amount)}</span>
               </div>
             )}
             {Number(data.round_off) !== 0 && (
