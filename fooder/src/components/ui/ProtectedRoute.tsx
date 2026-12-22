@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../app/AuthContext';
+import { preloadFooderChunk } from '../../app/routeLoaders';
 import { AppShellSkeleton } from './StateViews';
 
 interface ProtectedRouteProps {
@@ -13,8 +14,14 @@ export function ProtectedRoute({ children, scope, permissions }: ProtectedRouteP
   const { session, isInitializing, hasPermission } = useAuth();
   const location = useLocation();
 
+  useEffect(() => {
+    if (isInitializing) {
+      preloadFooderChunk(location.pathname);
+    }
+  }, [isInitializing, location.pathname]);
+
   if (isInitializing) {
-    return <AppShellSkeleton />;
+    return <AppShellSkeleton pathname={location.pathname} />;
   }
 
   if (!session) {

@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Shield } from 'lucide-react';
 import { useAuth } from '../app/AuthContext';
+import { preloadSuperAdminChunk } from '../app/routeLoaders';
 import { api, ApiError } from '../services/api';
 import type { SessionData } from '../types/api';
 
 export function SuperAdminLoginPage() {
-  const { session, publicConfig, setAuthSession } = useAuth();
+  const { session, publicConfig, isInitializing, setAuthSession } = useAuth();
   const navigate = useNavigate();
 
   const [username, setUsername] = useState('');
@@ -17,6 +18,7 @@ export function SuperAdminLoginPage() {
 
   useEffect(() => {
     if (session?.scope === 'super_admin') {
+      preloadSuperAdminChunk('/');
       navigate('/', { replace: true });
     }
   }, [session, navigate]);
@@ -39,6 +41,26 @@ export function SuperAdminLoginPage() {
       setSubmitting(false);
     }
   };
+
+  if (isInitializing || session?.scope === 'super_admin') {
+    const appName = publicConfig?.app.name || 'VyaparBite Super Admin';
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
+        <div className="flex flex-col items-center gap-3.5 rounded-2xl border border-slate-800 bg-slate-900 px-8 py-7 shadow-xl max-w-xs w-full text-center">
+          <div className="w-11 h-11 rounded-2xl bg-orange-600 text-white flex items-center justify-center shadow-sm">
+            <Shield className="w-5 h-5" />
+          </div>
+          <div className="w-7 h-7 border-[3px] border-orange-500 border-t-transparent rounded-full animate-spin" />
+          <div>
+            <p className="text-sm font-bold text-white">
+              {session?.scope === 'super_admin' ? 'Opening Super Admin...' : 'Loading console...'}
+            </p>
+            <p className="text-xs text-slate-400 mt-0.5 truncate max-w-[220px]">{appName}</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 flex flex-col justify-center py-12 px-4 sm:px-6">

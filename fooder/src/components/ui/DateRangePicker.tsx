@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 import { todayDateInputIst } from '../../utils/format';
 
@@ -176,9 +177,17 @@ export function DateRangePicker({
   ariaLabel = 'Filter by date range'
 }: DateRangePickerProps) {
   const today = useMemo(() => todayDateInputIst(), []);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   const [open, setOpen] = useState(false);
+  const [popoverPos, setPopoverPos] = useState<{
+    top?: number;
+    bottom?: number;
+    left: number;
+    width: number;
+    maxHeight: number;
+  }>({ top: 80, left: 16, width: 680, maxHeight: 480 });
   const [draft, setDraft] = useState<DateRangeValue>(value);
   const [pickingEnd, setPickingEnd] = useState(false);
   const [hoverIso, setHoverIso] = useState<string | null>(null);
@@ -217,23 +226,70 @@ export function DateRangePicker({
     setViewYm({ y: anchorParts.y, m: anchorParts.m });
   }, [open, value, today]);
 
+  const updatePopoverPosition = useCallback(() => {
+    const btn = triggerRef.current;
+    if (!btn || typeof window === 'undefined') return;
+    const rect = btn.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const desiredWidth = vw >= 768 ? Math.min(680, vw - 24) : Math.min(360, vw - 20);
+    const preferredLeft = align === 'right' ? rect.right - desiredWidth : rect.left;
+    const left = Math.max(12, Math.min(vw - desiredWidth - 12, preferredLeft));
+
+    const spaceBelow = vh - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const estHeight = popoverRef.current?.offsetHeight || 400;
+    const placeBelow = spaceBelow >= Math.min(estHeight, 380) || spaceBelow >= spaceAbove;
+
+    if (placeBelow) {
+      setPopoverPos({
+        top: Math.max(12, rect.bottom + 8),
+        left,
+        width: desiredWidth,
+        maxHeight: Math.max(240, spaceBelow)
+      });
+    } else {
+      setPopoverPos({
+        bottom: Math.max(12, vh - rect.top + 8),
+        left,
+        width: desiredWidth,
+        maxHeight: Math.max(240, spaceAbove)
+      });
+    }
+  }, [align]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePopoverPosition();
+  }, [open, updatePopoverPosition]);
+
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        triggerRef.current &&
+        !triggerRef.current.contains(target) &&
+        (!popoverRef.current || !popoverRef.current.contains(target))
+      ) {
         setOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
+    const onViewportChange = () => updatePopoverPosition();
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('scroll', onViewportChange, true);
     return () => {
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('scroll', onViewportChange, true);
     };
-  }, [open]);
+  }, [open, updatePopoverPosition]);
 
   const activePreset = useMemo(() => {
     for (const p of presets) {
@@ -388,9 +444,151 @@ export function DateRangePicker({
 
   const triggerHeight = size === 'sm' ? 'min-h-[38px] px-3 py-1.5 text-xs sm:text-sm' : 'min-h-[42px] px-3.5 py-2 text-sm';
 
+  const popoverNode = open ? (
+    <div
+      ref={popoverRef}
+      role="dialog"
+      aria-label="Select date range"
+      style={{
+        position: 'fixed',
+        top: popoverPos.top,
+        bottom: popoverPos.bottom,
+        left: popoverPos.left,
+        width: popoverPos.width,
+        maxHeight: popoverPos.maxHeight
+      }}
+      className="animate-ui-pop z-[70] rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-y-auto overflow-x-hidden"
+    >
+      <div className="flex flex-col sm:flex-row">
+        {/* UntitledUI Left Preset Rail */}
+        <div className="sm:w-40 shrink-0 border-b sm:border-b-0 sm:border-r border-slate-200 p-2 sm:p-2.5 flex sm:flex-col gap-1 overflow-x-auto bg-white">
+          {presets.map((p) => {
+            const isActive = activePreset === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => handleSelectPreset(p.id)}
+                className={`shrink-0 text-left px-3 py-1.5 rounded-lg text-xs sm:text-[13px] transition-colors whitespace-nowrap ${
+                  isActive
+                    ? 'bg-slate-100 text-slate-900 font-semibold'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
+                }`}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Calendars + Footer Bar */}
+        <div className="flex-1 flex flex-col min-w-0">
+          <div className="p-3.5 sm:p-4 space-y-3">
+            {/* Month Navigation Header */}
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setViewYm((ym) => addMonthsToYm(ym, -1))}
+                aria-label="Previous month"
+                className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+
+              <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 text-center">
+                <div className="text-sm font-bold text-slate-900">
+                  {MONTHS[leftYm.m - 1]} {leftYm.y}
+                </div>
+                <div className="hidden md:block text-sm font-bold text-slate-900">
+                  {MONTHS[rightYm.m - 1]} {rightYm.y}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setViewYm((ym) => addMonthsToYm(ym, 1))}
+                aria-label="Next month"
+                className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Single (mobile) / Dual (desktop) Month Grids */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {renderMonth(leftYm, false)}
+              {renderMonth(rightYm, true)}
+            </div>
+          </div>
+
+          {/* Bottom Range Input Pills + Cancel / Apply */}
+          <div className="px-3.5 sm:px-4 py-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5 bg-slate-50/50">
+            <div className="flex items-center gap-1.5 text-xs">
+              <input
+                type="text"
+                value={fromText}
+                placeholder="MM / DD / YYYY"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setFromText(val);
+                  const parsed = parseSlashDate(val);
+                  if (parsed) {
+                    setDraft((prev) => ({
+                      from: parsed,
+                      to: prev.to && prev.to >= parsed ? prev.to : parsed
+                    }));
+                    const p = parseIsoParts(parsed);
+                    if (p) setViewYm({ y: p.y, m: p.m });
+                  }
+                }}
+                className="w-[116px] rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-center text-xs font-medium text-slate-800 focus:border-orange-500 focus:outline-none"
+              />
+              <span className="text-slate-400 font-semibold">–</span>
+              <input
+                type="text"
+                value={toText}
+                placeholder="MM / DD / YYYY"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setToText(val);
+                  const parsed = parseSlashDate(val);
+                  if (parsed) {
+                    setDraft((prev) => ({
+                      from: prev.from && prev.from <= parsed ? prev.from : parsed,
+                      to: parsed
+                    }));
+                  }
+                }}
+                className="w-[116px] rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-center text-xs font-medium text-slate-800 focus:border-orange-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 ml-auto">
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="px-3.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleApply}
+                className="px-4 py-1.5 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 shadow-sm"
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   return (
-    <div ref={rootRef} className="relative inline-block">
+    <div className="relative inline-block">
       <button
+        ref={triggerRef}
         type="button"
         aria-label={ariaLabel}
         aria-haspopup="dialog"
@@ -404,139 +602,7 @@ export function DateRangePicker({
         <span>{committedLabel}</span>
       </button>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Select date range"
-          className={`animate-ui-pop absolute top-full mt-2 z-50 rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden w-[min(94vw,360px)] md:w-[680px] ${
-            align === 'right' ? 'right-0' : 'left-0'
-          }`}
-        >
-          <div className="flex flex-col sm:flex-row">
-            {/* UntitledUI Left Preset Rail */}
-            <div className="sm:w-40 shrink-0 border-b sm:border-b-0 sm:border-r border-slate-200 p-2 sm:p-2.5 flex sm:flex-col gap-1 overflow-x-auto bg-white">
-              {presets.map((p) => {
-                const isActive = activePreset === p.id;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => handleSelectPreset(p.id)}
-                    className={`shrink-0 text-left px-3 py-1.5 rounded-lg text-xs sm:text-[13px] transition-colors whitespace-nowrap ${
-                      isActive
-                        ? 'bg-slate-100 text-slate-900 font-semibold'
-                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Calendars + Footer Bar */}
-            <div className="flex-1 flex flex-col min-w-0">
-              <div className="p-3.5 sm:p-4 space-y-3">
-                {/* Month Navigation Header */}
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setViewYm((ym) => addMonthsToYm(ym, -1))}
-                    aria-label="Previous month"
-                    className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-
-                  <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 text-center">
-                    <div className="text-sm font-bold text-slate-900">
-                      {MONTHS[leftYm.m - 1]} {leftYm.y}
-                    </div>
-                    <div className="hidden md:block text-sm font-bold text-slate-900">
-                      {MONTHS[rightYm.m - 1]} {rightYm.y}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setViewYm((ym) => addMonthsToYm(ym, 1))}
-                    aria-label="Next month"
-                    className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Single (mobile) / Dual (desktop) Month Grids */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {renderMonth(leftYm, false)}
-                  {renderMonth(rightYm, true)}
-                </div>
-              </div>
-
-              {/* Bottom Range Input Pills + Cancel / Apply */}
-              <div className="px-3.5 sm:px-4 py-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5 bg-slate-50/50">
-                <div className="flex items-center gap-1.5 text-xs">
-                  <input
-                    type="text"
-                    value={fromText}
-                    placeholder="MM / DD / YYYY"
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setFromText(val);
-                      const parsed = parseSlashDate(val);
-                      if (parsed) {
-                        setDraft((prev) => ({
-                          from: parsed,
-                          to: prev.to && prev.to >= parsed ? prev.to : parsed
-                        }));
-                        const p = parseIsoParts(parsed);
-                        if (p) setViewYm({ y: p.y, m: p.m });
-                      }
-                    }}
-                    className="w-[116px] rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-center text-xs font-medium text-slate-800 focus:border-orange-500 focus:outline-none"
-                  />
-                  <span className="text-slate-400 font-semibold">–</span>
-                  <input
-                    type="text"
-                    value={toText}
-                    placeholder="MM / DD / YYYY"
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setToText(val);
-                      const parsed = parseSlashDate(val);
-                      if (parsed) {
-                        setDraft((prev) => ({
-                          from: prev.from && prev.from <= parsed ? prev.from : parsed,
-                          to: parsed
-                        }));
-                      }
-                    }}
-                    className="w-[116px] rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-center text-xs font-medium text-slate-800 focus:border-orange-500 focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex items-center gap-2 ml-auto">
-                  <button
-                    type="button"
-                    onClick={() => setOpen(false)}
-                    className="px-3.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleApply}
-                    className="px-4 py-1.5 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 shadow-sm"
-                  >
-                    Apply
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {typeof document !== 'undefined' && popoverNode ? createPortal(popoverNode, document.body) : popoverNode}
     </div>
   );
 }

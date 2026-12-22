@@ -1,56 +1,36 @@
 import React, { Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './app/AuthContext';
+import { routeModules } from './app/routeLoaders';
 import { ToastProvider } from './components/ui/ToastContext';
 import { ProtectedRoute } from './components/ui/ProtectedRoute';
+import { PersistentFooderShell } from './components/ui/AppLayout';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 
-function lazyNamed<T extends Record<string, React.ComponentType<any>>, K extends keyof T>(
-  loader: () => Promise<T>,
-  exportName: K
-) {
-  return React.lazy(() => loader().then((m) => ({ default: m[exportName] })));
-}
+const LandingPage = routeModules.landing.Component;
+const RegisterPage = routeModules.register.Component;
+const LoginPage = routeModules.login.Component;
+const ForgotResetPasswordPage = routeModules.forgotReset.Component;
+const OnboardingWizardPage = routeModules.onboarding.Component;
+const DashboardPage = routeModules.dashboard.Component;
+const PosPage = routeModules.pos.Component;
+const OrdersPage = routeModules.orders.Component;
+const OrderDetailsPage = routeModules.orderDetails.Component;
+const KitchenDisplayPage = routeModules.kitchen.Component;
+const MenuManagementPage = routeModules.menu.Component;
+const MenuItemFormPage = routeModules.menuForm.Component;
+const TablesPage = routeModules.tables.Component;
+const CustomersPage = routeModules.customers.Component;
+const StaffPage = routeModules.staff.Component;
+const ReportsPage = routeModules.reports.Component;
+const SettingsPage = routeModules.settings.Component;
+const SubscriptionPage = routeModules.subscription.Component;
 
-const LandingPage = lazyNamed(() => import('./pages/public/LandingPage'), 'LandingPage');
-const RegisterPage = lazyNamed(() => import('./pages/public/RegisterPage'), 'RegisterPage');
-const LoginPage = lazyNamed(() => import('./pages/public/LoginPage'), 'LoginPage');
-const ForgotResetPasswordPage = lazyNamed(
-  () => import('./pages/public/ForgotResetPasswordPage'),
-  'ForgotResetPasswordPage'
-);
-const OnboardingWizardPage = lazyNamed(
-  () => import('./pages/restaurant/OnboardingWizardPage'),
-  'OnboardingWizardPage'
-);
-const DashboardPage = lazyNamed(() => import('./pages/restaurant/DashboardPage'), 'DashboardPage');
-const PosPage = lazyNamed(() => import('./pages/restaurant/PosPage'), 'PosPage');
-const OrdersPage = lazyNamed(() => import('./pages/restaurant/OrdersPage'), 'OrdersPage');
-const OrderDetailsPage = lazyNamed(() => import('./pages/restaurant/OrderDetailsPage'), 'OrderDetailsPage');
-const KitchenDisplayPage = lazyNamed(
-  () => import('./pages/restaurant/KitchenDisplayPage'),
-  'KitchenDisplayPage'
-);
-const MenuManagementPage = lazyNamed(
-  () => import('./pages/restaurant/MenuManagementPage'),
-  'MenuManagementPage'
-);
-const MenuItemFormPage = lazyNamed(
-  () => import('./pages/restaurant/MenuItemFormPage'),
-  'MenuItemFormPage'
-);
-const TablesPage = lazyNamed(() => import('./pages/restaurant/TablesPage'), 'TablesPage');
-const CustomersPage = lazyNamed(() => import('./pages/restaurant/CustomersPage'), 'CustomersPage');
-const StaffPage = lazyNamed(() => import('./pages/restaurant/StaffPage'), 'StaffPage');
-const ReportsPage = lazyNamed(() => import('./pages/restaurant/ReportsPage'), 'ReportsPage');
-const SettingsPage = lazyNamed(() => import('./pages/restaurant/SettingsPage'), 'SettingsPage');
-const SubscriptionPage = lazyNamed(() => import('./pages/restaurant/SubscriptionPage'), 'SubscriptionPage');
-
-function RouteLoadingFallback() {
+function PublicRouteFallback() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-3 text-slate-600 p-4">
       <div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
-      <span className="text-xs font-semibold tracking-wide text-slate-500">Loading view...</span>
+      <span className="text-xs font-semibold tracking-wide text-slate-500">Loading...</span>
     </div>
   );
 }
@@ -61,148 +41,170 @@ export function App() {
       <AuthProvider>
         <ToastProvider>
           <BrowserRouter>
-            <Suspense fallback={<RouteLoadingFallback />}>
-              <Routes>
-            {/* Public routes */}
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/forgot-password" element={<ForgotResetPasswordPage mode="forgot" />} />
-            <Route path="/reset-password" element={<ForgotResetPasswordPage mode="reset" />} />
+            <Routes>
+              {/* Public routes keep their own compact Suspense fallback */}
+              <Route
+                path="/"
+                element={
+                  <Suspense fallback={<PublicRouteFallback />}>
+                    <LandingPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/register"
+                element={
+                  <Suspense fallback={<PublicRouteFallback />}>
+                    <RegisterPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/login"
+                element={
+                  <Suspense fallback={<PublicRouteFallback />}>
+                    <LoginPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/forgot-password"
+                element={
+                  <Suspense fallback={<PublicRouteFallback />}>
+                    <ForgotResetPasswordPage mode="forgot" />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/reset-password"
+                element={
+                  <Suspense fallback={<PublicRouteFallback />}>
+                    <ForgotResetPasswordPage mode="reset" />
+                  </Suspense>
+                }
+              />
 
-            {/* Fooder (Restaurant POS) routes */}
-            <Route
-              path="/app/onboarding"
-              element={
-                <ProtectedRoute scope="tenant_user">
-                  <OnboardingWizardPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app/dashboard"
-              element={
-                <ProtectedRoute scope="tenant_user" permissions={['dashboard:view']}>
-                  <DashboardPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app/pos"
-              element={
-                <ProtectedRoute scope="tenant_user" permissions={['pos:view']}>
-                  <PosPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app/orders"
-              element={
-                <ProtectedRoute scope="tenant_user" permissions={['pos:view', 'billing:view']}>
-                  <OrdersPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app/orders/:orderId"
-              element={
-                <ProtectedRoute scope="tenant_user" permissions={['pos:view', 'billing:view']}>
-                  <OrderDetailsPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app/kitchen"
-              element={
-                <ProtectedRoute scope="tenant_user" permissions={['kot:view']}>
-                  <KitchenDisplayPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app/menu"
-              element={
-                <ProtectedRoute scope="tenant_user" permissions={['menu:view', 'menu:manage']}>
-                  <MenuManagementPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app/menu/new"
-              element={
-                <ProtectedRoute scope="tenant_user" permissions={['menu:manage']}>
-                  <MenuItemFormPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app/menu/:itemId/edit"
-              element={
-                <ProtectedRoute scope="tenant_user" permissions={['menu:manage']}>
-                  <MenuItemFormPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app/tables"
-              element={
-                <ProtectedRoute scope="tenant_user" permissions={['tables:view', 'tables:manage']}>
-                  <TablesPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app/customers"
-              element={
-                <ProtectedRoute scope="tenant_user" permissions={['customers:view', 'customers:manage']}>
-                  <CustomersPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app/staff"
-              element={
-                <ProtectedRoute scope="tenant_user" permissions={['staff:view', 'staff:manage']}>
-                  <StaffPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app/reports"
-              element={
-                <ProtectedRoute scope="tenant_user" permissions={['reports:view']}>
-                  <ReportsPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app/settings"
-              element={
-                <ProtectedRoute scope="tenant_user">
-                  <SettingsPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app/subscription"
-              element={
-                <ProtectedRoute scope="tenant_user" permissions={['subscription:view']}>
-                  <SubscriptionPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app/change-password"
-              element={
-                <ProtectedRoute scope="tenant_user">
-                  <Navigate to="/app/settings?tab=password" replace />
-                </ProtectedRoute>
-              }
-            />
+              {/* Persistent Authenticated Restaurant Shell (Sidebar & Topbar stay mounted across navigation) */}
+              <Route
+                path="/app"
+                element={
+                  <ProtectedRoute scope="tenant_user">
+                    <PersistentFooderShell />
+                  </ProtectedRoute>
+                }
+              >
+                <Route index element={<Navigate to="/app/dashboard" replace />} />
+                <Route path="onboarding" element={<OnboardingWizardPage />} />
+                <Route
+                  path="dashboard"
+                  element={
+                    <ProtectedRoute permissions={['dashboard:view']}>
+                      <DashboardPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="pos"
+                  element={
+                    <ProtectedRoute permissions={['pos:view']}>
+                      <PosPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="orders"
+                  element={
+                    <ProtectedRoute permissions={['pos:view', 'billing:view']}>
+                      <OrdersPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="orders/:orderId"
+                  element={
+                    <ProtectedRoute permissions={['pos:view', 'billing:view']}>
+                      <OrderDetailsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="kitchen"
+                  element={
+                    <ProtectedRoute permissions={['kot:view']}>
+                      <KitchenDisplayPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="menu"
+                  element={
+                    <ProtectedRoute permissions={['menu:view', 'menu:manage']}>
+                      <MenuManagementPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="menu/new"
+                  element={
+                    <ProtectedRoute permissions={['menu:manage']}>
+                      <MenuItemFormPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="menu/:itemId/edit"
+                  element={
+                    <ProtectedRoute permissions={['menu:manage']}>
+                      <MenuItemFormPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="tables"
+                  element={
+                    <ProtectedRoute permissions={['tables:view', 'tables:manage']}>
+                      <TablesPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="customers"
+                  element={
+                    <ProtectedRoute permissions={['customers:view', 'customers:manage']}>
+                      <CustomersPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="staff"
+                  element={
+                    <ProtectedRoute permissions={['staff:view', 'staff:manage']}>
+                      <StaffPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="reports"
+                  element={
+                    <ProtectedRoute permissions={['reports:view']}>
+                      <ReportsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route path="settings" element={<SettingsPage />} />
+                <Route
+                  path="subscription"
+                  element={
+                    <ProtectedRoute permissions={['subscription:view']}>
+                      <SubscriptionPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route path="change-password" element={<Navigate to="/app/settings?tab=password" replace />} />
+              </Route>
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
-            </Suspense>
           </BrowserRouter>
         </ToastProvider>
       </AuthProvider>

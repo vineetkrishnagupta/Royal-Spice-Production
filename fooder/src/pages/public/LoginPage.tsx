@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Building2, Eye, EyeOff, KeyRound, Store } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { preloadFooderChunk } from '../../app/routeLoaders';
 import { api, ApiError } from '../../services/api';
 import type { SessionData } from '../../types/api';
 
@@ -12,7 +13,7 @@ interface AmbiguousRestaurantOption {
 }
 
 export function LoginPage() {
-  const { session, publicConfig, setAuthSession } = useAuth();
+  const { session, publicConfig, isInitializing, setAuthSession } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -27,17 +28,17 @@ export function LoginPage() {
   const [ambiguousRestaurants, setAmbiguousRestaurants] = useState<AmbiguousRestaurantOption[]>([]);
 
   useEffect(() => {
-    if (session) {
-      if (session.tenant && !session.tenant.onboardingCompleted && session.roles.some((r) => r.slug === 'owner')) {
-        navigate('/app/onboarding', { replace: true });
-      } else if (session.permissions.includes('kot:update_status') && !session.permissions.includes('pos:view')) {
-        navigate('/app/kitchen', { replace: true });
-      } else if (session.permissions.includes('pos:view')) {
-        navigate('/app/pos', { replace: true });
-      } else {
-        navigate('/app/dashboard', { replace: true });
-      }
+    if (!session) return;
+    let target = '/app/dashboard';
+    if (session.tenant && !session.tenant.onboardingCompleted && session.roles.some((r) => r.slug === 'owner')) {
+      target = '/app/onboarding';
+    } else if (session.permissions.includes('kot:update_status') && !session.permissions.includes('pos:view')) {
+      target = '/app/kitchen';
+    } else if (session.permissions.includes('pos:view')) {
+      target = '/app/pos';
     }
+    preloadFooderChunk(target);
+    navigate(target, { replace: true });
   }, [session, navigate]);
 
   const performLogin = async (overrideCode?: string) => {
@@ -84,6 +85,28 @@ export function LoginPage() {
     e.preventDefault();
     await performLogin();
   };
+
+  if (isInitializing || session) {
+    const appName = publicConfig?.app.name || 'VyaparBite Restaurant POS';
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
+        <div className="flex flex-col items-center gap-3.5 rounded-2xl border border-slate-200/90 bg-white px-8 py-7 shadow-sm max-w-xs w-full text-center animate-ui-fade">
+          <div className="w-11 h-11 rounded-2xl bg-orange-600 text-white font-extrabold text-sm flex items-center justify-center shadow-sm">
+            VB
+          </div>
+          <div className="w-7 h-7 border-[3px] border-orange-500 border-t-transparent rounded-full animate-spin" />
+          <div>
+            <p className="text-sm font-bold text-slate-900">
+              {session ? 'Opening your workspace...' : 'Loading...'}
+            </p>
+            <p className="text-xs text-slate-500 mt-0.5 truncate max-w-[220px]">
+              {session ? 'Taking you straight into your account' : appName}
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 px-4 sm:px-6">
