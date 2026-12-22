@@ -31,6 +31,7 @@ import {
   SlidersHorizontal
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Modal } from '../../components/ui/Modal';
 import { ResizeHandle, useResizablePanel } from '../../components/ui/Resizable';
 import {
@@ -42,6 +43,7 @@ import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
 import { formatDateTimeIst, formatInr } from '../../utils/format';
+import { usePlatformCapabilities } from '../../utils/platform';
 import { PrintPreviewModal, type PrintDocType } from '../../components/print/PrintTemplates';
 import { RecordPaymentModal } from '../../components/orders/RecordPaymentModal';
 import { DiscountModal } from '../../components/orders/DiscountModal';
@@ -110,6 +112,7 @@ export function PosPage() {
   const { session, publicConfig, hasPermission } = useAuth();
   const { showToast } = useToast();
   const posSettings = session?.tenant?.posSettings;
+  const platformCaps = usePlatformCapabilities();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const floorSplitRef = useRef<HTMLDivElement>(null);
   const floorResize = useResizablePanel({
@@ -211,9 +214,10 @@ export function PosPage() {
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
 
-  // Void kitchen-sent item Modal
+  // Void kitchen-sent item Modal & Unsent item remove confirm dialog
   const [voidItemTarget, setVoidItemTarget] = useState<any>(null);
   const [voidItemReason, setVoidItemReason] = useState('');
+  const [removeItemTarget, setRemoveItemTarget] = useState<any>(null);
 
   // Payment Modal
   const [payModalOpen, setPayModalOpen] = useState(false);
@@ -422,23 +426,35 @@ export function PosPage() {
     orderNotes
   ]);
 
-  // Keyboard shortcuts: F2 search, F9 Send KOT, F10 Bill & Pay
+  // OS-aware keyboard shortcuts:
+  // Desktop Windows/Linux: F2 Search, F9 Send KOT, F10 Bill & Pay
+  // Desktop Mac: ⌘/ (or F2) Search, ⌥K (or F9) Send KOT, ⌥P (or F10) Bill & Pay
+  // Phones & tablets: shortcuts disabled cleanly
   useEffect(() => {
+    if (!platformCaps.showShortcuts) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'F2') {
+      if (e.key === 'F2' || ((e.metaKey || e.ctrlKey) && e.key === '/')) {
         e.preventDefault();
         searchInputRef.current?.focus();
-      } else if (e.key === 'F9' && committedOrder && !isOrderSyncing) {
+      } else if (
+        (e.key === 'F9' || (e.altKey && e.code === 'KeyK')) &&
+        committedOrder &&
+        !isOrderSyncing
+      ) {
         e.preventDefault();
         handleSendKot();
-      } else if (e.key === 'F10' && committedOrder && !isOrderSyncing) {
+      } else if (
+        (e.key === 'F10' || (e.altKey && e.code === 'KeyP')) &&
+        committedOrder &&
+        !isOrderSyncing
+      ) {
         e.preventDefault();
         handleOpenBilling();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [committedOrder, isOrderSyncing]);
+  }, [committedOrder, isOrderSyncing, platformCaps.showShortcuts]);
 
   const handleManualRefresh = async () => {
     if (refreshing || isOrderSyncing) return;
@@ -822,7 +838,7 @@ export function PosPage() {
       setVoidItemTarget(orderItem);
       return;
     }
-    executeRemoveItem(orderItem);
+    setRemoveItemTarget(orderItem);
   };
 
   const handleConfirmVoidItem = (e: React.FormEvent) => {
@@ -2265,10 +2281,10 @@ export function PosPage() {
       ) : (
       <>
       <div className="pb-24 lg:pb-0 min-w-0">
-        {/* Unified Menu Browser Card */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col lg:min-h-[calc(100dvh-5.5rem)]">
-            {/* Top Touch Menu Toolbar (above Categories & Menu) */}
-            <div className="px-3 sm:px-4 py-2.5 sm:py-3 border-b border-slate-200 bg-slate-50/60">
+        {/* Unified Menu Browser Card (3 independent scroll containers on desktop: Categories, Menu, Cart Ticket) */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col lg:h-[calc(100dvh-5.9rem)]">
+            {/* Top Touch Menu Toolbar (pinned above Categories & Menu) */}
+            <div className="shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 border-b border-slate-200 bg-slate-50/60">
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -2292,7 +2308,11 @@ export function PosPage() {
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search dish or SKU (F2)..."
+                    placeholder={
+                      platformCaps.showShortcuts
+                        ? `Search dish or SKU (${platformCaps.shortcuts.search})...`
+                        : 'Search dish or SKU...'
+                    }
                     className="w-full min-h-[42px] pl-9 pr-9 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
                   />
                   {search && (
@@ -2338,21 +2358,21 @@ export function PosPage() {
               </div>
             </div>
 
-            {/* Split Category Rail + Menu Grid (shows skeleton inside table when active order is fetching) */}
+            {/* Split Category Rail + Menu Grid (Independent Scroll #1 Categories + Scroll #2 Menu) */}
             {orderLoading ? (
               <PosMenuGridSkeleton />
             ) : (
-            <div className="flex-1 flex flex-col xl:flex-row min-h-0">
-              {/* Resizable Categories Sidebar (horizontal pill bar on mobile/tablet/compact lg, vertical resizable rail on xl+) */}
+            <div className="flex-1 flex flex-col xl:flex-row min-h-0 overflow-hidden">
+              {/* Scroll #1: Resizable Categories Sidebar */}
               <aside
                 style={{ '--pos-cat-width': `${categoryResize.size}px` } as React.CSSProperties}
-                className="xl:w-[var(--pos-cat-width)] shrink-0 border-b xl:border-b-0 xl:border-r border-slate-200 bg-slate-50/60 p-2.5 sm:p-3"
+                className="xl:w-[var(--pos-cat-width)] shrink-0 border-b xl:border-b-0 xl:border-r border-slate-200 bg-slate-50/60 p-2.5 sm:p-3 flex flex-col xl:h-full min-h-0"
               >
-                <div className="hidden xl:flex items-center justify-between px-2 pb-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                <div className="hidden xl:flex items-center justify-between px-2 pb-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-400 shrink-0">
                   <span>Categories</span>
                   <span>{categories.length}</span>
                 </div>
-                <div className="flex xl:flex-col gap-1.5 overflow-x-auto xl:overflow-y-auto xl:max-h-[calc(100dvh-13rem)]">
+                <div className="flex xl:flex-col gap-1.5 overflow-x-auto xl:overflow-x-hidden xl:overflow-y-auto xl:flex-1 min-h-0 pr-0.5">
                   <button
                     type="button"
                     onClick={() => setCatFilter('')}
@@ -2411,9 +2431,9 @@ export function PosPage() {
                 {...categoryResize.handleProps}
               />
 
-              {/* Dish Cards Area */}
-              <div className="flex-1 p-3.5 sm:p-4 flex flex-col min-w-0">
-                <div className="flex items-center justify-between gap-2 mb-3">
+              {/* Scroll #2: Dish Cards Area */}
+              <div className="flex-1 p-3.5 sm:p-4 flex flex-col min-w-0 min-h-0 overflow-hidden">
+                <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
                   <div className="text-xs font-semibold text-slate-500">
                     <span className="font-bold text-slate-800">
                       {catFilter ? categories.find((c) => c.id === catFilter)?.name || 'Category' : 'All Items'}
@@ -2423,13 +2443,15 @@ export function PosPage() {
                       {filteredMenu.length} {filteredMenu.length === 1 ? 'dish' : 'dishes'}
                     </span>
                   </div>
-                  {posSettings?.showKeyboardHints !== false && (
-                    <div className="hidden xl:block text-[11px] text-slate-400">
-                      F2 Search · F9 KOT · F10 Pay
+                  {platformCaps.showShortcuts && posSettings?.showKeyboardHints !== false && (
+                    <div className="hidden lg:block text-[11px] text-slate-400">
+                      {platformCaps.shortcuts.search} Search · {platformCaps.shortcuts.kot} KOT ·{' '}
+                      {platformCaps.shortcuts.pay} Pay
                     </div>
                   )}
                 </div>
 
+                <div className="flex-1 min-h-0 lg:overflow-y-auto pr-0.5">
                 {filteredMenu.length === 0 ? (
                   <div className="flex-1 rounded-2xl border border-dashed border-slate-200 p-8 text-center flex flex-col items-center justify-center gap-2 min-h-[220px]">
                     <Search className="w-6 h-6 text-slate-300" />
@@ -2572,6 +2594,7 @@ export function PosPage() {
                     })}
                   </div>
                 )}
+                </div>
               </div>
             </div>
             )}
@@ -2842,6 +2865,30 @@ export function PosPage() {
         docType={printState.type}
         data={printState.data}
         defaultPaperWidth={publicConfig?.printing.defaultPaperWidth}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(removeItemTarget)}
+        onClose={() => setRemoveItemTarget(null)}
+        onConfirm={() => {
+          if (removeItemTarget) {
+            executeRemoveItem(removeItemTarget);
+            setRemoveItemTarget(null);
+          }
+        }}
+        title="Remove Dish from Order"
+        confirmLabel="Yes, Remove"
+        description={
+          removeItemTarget ? (
+            <>
+              Are you sure you want to remove{' '}
+              <strong>
+                {removeItemTarget.quantity}× {removeItemTarget.item_name_snapshot}
+              </strong>{' '}
+              from this ticket?
+            </>
+          ) : null
+        }
       />
     </AppLayout>
   );
