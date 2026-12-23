@@ -58,7 +58,7 @@ const PAYMENT_METHODS: Array<{
 ];
 
 const CASH_NOTES = [100, 200, 500, 1000, 2000];
-const HOLD_REASON_CHIPS = ['Pay at Counter', 'Regular Guest / Khata', 'Pay Later Today', 'Event / Group'];
+const HOLD_REASON_CHIPS = ['Pay at Counter', 'VIP / Regular Guest', 'Pay Later Today', 'Event / Group'];
 
 function getReferencePlaceholder(method: 'cash' | 'upi' | 'card' | 'other') {
   if (method === 'upi') return 'UPI Ref / UTR (optional)';
@@ -70,6 +70,7 @@ function getReferencePlaceholder(method: 'cash' | 'upi' | 'card' | 'other') {
 interface RecordPaymentModalProps {
   invoice: any;
   enableSplitPayments?: boolean;
+  allowHold?: boolean;
   hasActiveTable?: boolean;
   defaultPaymentMethod?: 'cash' | 'upi' | 'card' | 'other';
   onClose: () => void;
@@ -81,6 +82,7 @@ interface RecordPaymentModalProps {
 export function RecordPaymentModal({
   invoice,
   enableSplitPayments = true,
+  allowHold = true,
   hasActiveTable,
   defaultPaymentMethod = 'upi',
   onClose,
@@ -111,13 +113,19 @@ export function RecordPaymentModal({
   const grandTotal = Number(invoice?.grand_total ?? 0);
   const dueAmount = Number(invoice?.due_amount ?? invoice?.grand_total ?? 0);
   const alreadyPaid = Math.max(0, grandTotal - dueAmount);
+  const canHoldPay = allowHold && !invoice?.is_payment_held && dueAmount > 0.01;
+  const effectivePayMode: 'single' | 'split' | 'hold' =
+    !canHoldPay && payMode === 'hold' ? 'single' : payMode;
   const isDineInTableAttached = Boolean(
     invoice?.order_type === 'dine_in' &&
       (hasActiveTable !== undefined ? hasActiveTable : Boolean(invoice?.table_number_snapshot))
   );
 
   useEffect(() => {
-    if (!invoice) return;
+    if (!invoice) {
+      setPayMode('single');
+      return;
+    }
     const due = Number(invoice.due_amount ?? invoice.grand_total ?? 0);
     setIdempKey(generateIdempotencyKey());
     setPayMode('single');
@@ -157,15 +165,16 @@ export function RecordPaymentModal({
   );
   const splitDiff = dueAmount - splitTotal;
 
-  const currentPayTotal = payMode === 'split' ? splitTotal : cashMetrics.settledAmount;
-  const isPartialAttempt = payMode !== 'hold' && currentPayTotal > 0 && dueAmount - currentPayTotal > 0.01;
+  const currentPayTotal = effectivePayMode === 'split' ? splitTotal : cashMetrics.settledAmount;
+  const isPartialAttempt =
+    effectivePayMode !== 'hold' && currentPayTotal > 0 && dueAmount - currentPayTotal > 0.01;
   const remainingAfterPay = Math.max(0, dueAmount - currentPayTotal);
 
   const handleSubmit = async (shouldPrint: boolean) => {
-    if (!invoice || submitting || payMode === 'hold') return;
+    if (!invoice || submitting || effectivePayMode === 'hold') return;
 
     const payloadPayments =
-      payMode === 'split'
+      effectivePayMode === 'split'
         ? splitLines
             .filter((l) => Number(l.amount) > 0)
             .map((l) => ({
@@ -259,13 +268,13 @@ export function RecordPaymentModal({
       onClose={onClose}
       title={`Settle Bill — ${invoice?.invoice_number || ''}`}
       subtitle={`Grand Total ${formatInr(grandTotal)}${alreadyPaid > 0.01 ? ` · Paid ${formatInr(alreadyPaid)}` : ''}`}
-      size={payMode === 'split' ? 'lg' : 'md'}
+      size={effectivePayMode === 'split' ? 'lg' : 'md'}
     >
       {invoice && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (payMode === 'hold') {
+            if (effectivePayMode === 'hold') {
               void handleConfirmHold(releaseTableOnHold);
             } else {
               void handleSubmit(true);
@@ -313,62 +322,66 @@ export function RecordPaymentModal({
             )}
           </div>
 
-          {/* Mode Segmented Switcher (Single | Split | Hold Payment) */}
-          <div
-            className={`grid gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200 ${
-              enableSplitPayments ? 'grid-cols-3' : 'grid-cols-2'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => setPayMode('single')}
-              className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all focus:outline-none ${
-                payMode === 'single'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+          {/* Mode Segmented Switcher (Single | Split | Optional Hold Payment) */}
+          {(enableSplitPayments || canHoldPay) && (
+            <div
+              className={`grid gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200 ${
+                enableSplitPayments && canHoldPay ? 'grid-cols-3' : 'grid-cols-2'
               }`}
             >
-              <Wallet className="w-3.5 h-3.5 shrink-0" />
-              <span>Single Pay</span>
-            </button>
-
-            {enableSplitPayments && (
               <button
                 type="button"
-                onClick={() => setPayMode('split')}
+                onClick={() => setPayMode('single')}
                 className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all focus:outline-none ${
-                  payMode === 'split'
+                  effectivePayMode === 'single'
                     ? 'bg-slate-900 text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <Split className="w-3.5 h-3.5 shrink-0" />
-                <span>Split</span>
-                <span
-                  className={`px-1.5 py-0.5 rounded-md text-[10px] tabular-nums ${
-                    payMode === 'split' ? 'bg-white/20 text-white' : 'bg-white text-slate-600'
+                <Wallet className="w-3.5 h-3.5 shrink-0" />
+                <span>Single Pay</span>
+              </button>
+
+              {enableSplitPayments && (
+                <button
+                  type="button"
+                  onClick={() => setPayMode('split')}
+                  className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all focus:outline-none ${
+                    effectivePayMode === 'split'
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {splitLines.length}
-                </span>
-              </button>
-            )}
+                  <Split className="w-3.5 h-3.5 shrink-0" />
+                  <span>Split</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] tabular-nums ${
+                      effectivePayMode === 'split' ? 'bg-white/20 text-white' : 'bg-white text-slate-600'
+                    }`}
+                  >
+                    {splitLines.length}
+                  </span>
+                </button>
+              )}
 
-            <button
-              type="button"
-              onClick={() => setPayMode('hold')}
-              className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all focus:outline-none ${
-                payMode === 'hold'
-                  ? 'bg-amber-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <PauseCircle className="w-3.5 h-3.5 shrink-0" />
-              <span>Hold Pay</span>
-            </button>
-          </div>
+              {canHoldPay && (
+                <button
+                  type="button"
+                  onClick={() => setPayMode('hold')}
+                  className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all focus:outline-none ${
+                    effectivePayMode === 'hold'
+                      ? 'bg-amber-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <PauseCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>Hold Pay</span>
+                </button>
+              )}
+            </div>
+          )}
 
-          {payMode === 'single' ? (
+          {effectivePayMode === 'single' ? (
             <div className="space-y-4">
               {/* Large Touch Payment Method Tiles */}
               <div>
@@ -506,7 +519,7 @@ export function RecordPaymentModal({
                 </div>
               )}
             </div>
-          ) : payMode === 'split' ? (
+          ) : effectivePayMode === 'split' ? (
             /* Split Payment Touch Editor */
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
@@ -693,7 +706,7 @@ export function RecordPaymentModal({
                   maxLength={250}
                   value={holdNote}
                   onChange={(e) => setHoldNote(e.target.value)}
-                  placeholder="e.g. Guest paying at reception / Khata balance..."
+                  placeholder="e.g. Guest paying at counter after dining..."
                   className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-600"
                 />
               </div>
@@ -792,7 +805,7 @@ export function RecordPaymentModal({
           )}
 
           {/* Touch Footer Actions */}
-          {payMode === 'hold' ? (
+          {effectivePayMode === 'hold' ? (
             <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
               <button
                 type="button"

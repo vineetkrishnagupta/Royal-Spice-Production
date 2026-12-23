@@ -1112,4 +1112,107 @@ describe('Restaurant POS SaaS End-to-End Integration & Acceptance Tests', () => 
     expect(ordBAfter.body.data.items[0].kot_sent_qty).toBe(1);
     expect(ordBAfter.body.data.kotTickets.length).toBe(1);
   });
+
+  it('17. Customer 360 profile returns hold orders, top items, activity timeline & settles holds by date range', async () => {
+    const custRes = await request(app)
+      .post('/api/v1/customers')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        name: 'Hold Order Regular Guest',
+        phone: '9777888999',
+        tags: 'Regular, VIP'
+      });
+    expect(custRes.status).toBe(201);
+    const holdCustId = custRes.body.data.id;
+
+    // Create 2 orders & put both on Hold Payment
+    const o1 = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        orderType: 'takeaway',
+        customerId: holdCustId,
+        items: [{ menuItemId: tenantAItemId, quantity: 1 }]
+      });
+    expect(o1.status).toBe(201);
+    const inv1 = await request(app)
+      .post('/api/v1/billing/invoices')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ orderId: o1.body.data.id });
+    expect(inv1.status).toBe(201);
+    await request(app)
+      .post(`/api/v1/billing/invoices/${inv1.body.data.id}/hold`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ note: 'Hold order 1' });
+
+    const o2 = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        orderType: 'delivery',
+        customerId: holdCustId,
+        deliveryAddress: 'MG Road',
+        items: [{ menuItemId: tenantAItemId, quantity: 2 }]
+      });
+    expect(o2.status).toBe(201);
+    const inv2 = await request(app)
+      .post('/api/v1/billing/invoices')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ orderId: o2.body.data.id });
+    expect(inv2.status).toBe(201);
+    await request(app)
+      .post(`/api/v1/billing/invoices/${inv2.body.data.id}/hold`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ note: 'Hold order 2' });
+
+    // Inspect Customer 360 profile
+    const detailBefore = await request(app)
+      .get(`/api/v1/customers/${holdCustId}`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(detailBefore.status).toBe(200);
+    expect(detailBefore.body.data.summary.holdOrdersCount).toBe(2);
+    expect(detailBefore.body.data.summary.holdDueAmount).toBe(630);
+    expect(detailBefore.body.data.summary.totalDue).toBe(630);
+    expect(detailBefore.body.data.holdOrders).toHaveLength(2);
+    expect(detailBefore.body.data.monthlyLedger).toBeUndefined();
+    expect(detailBefore.body.data.topItems.length).toBeGreaterThanOrEqual(1);
+    expect(detailBefore.body.data.orderItems.length).toBeGreaterThanOrEqual(2);
+    expect(detailBefore.body.data.activityLogs.length).toBeGreaterThanOrEqual(1);
+
+    // Settle all held bills matching IST date range
+    const todayIst = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date());
+
+    const settleRes = await request(app)
+      .post(`/api/v1/customers/${holdCustId}/settle-holds`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        from: todayIst,
+        to: todayIst,
+        paymentMethod: 'upi',
+        referenceNumber: 'UPI-HOLD-01',
+        idempotencyKey: `settle-${holdCustId}-1`
+      });
+    expect(settleRes.status).toBe(200);
+    expect(settleRes.body.data.settledCount).toBe(2);
+    expect(settleRes.body.data.settledTotal).toBe('630.00');
+    expect(settleRes.body.data.remainingTargetDue).toBe('0.00');
+
+    const detailAfter = await request(app)
+      .get(`/api/v1/customers/${holdCustId}`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(detailAfter.status).toBe(200);
+    expect(detailAfter.body.data.summary.holdOrdersCount).toBe(0);
+    expect(detailAfter.body.data.summary.holdDueAmount).toBe(0);
+    expect(detailAfter.body.data.summary.totalDue).toBe(0);
+    expect(detailAfter.body.data.holdOrders).toHaveLength(0);
+    expect(detailAfter.body.data.payments).toHaveLength(2);
+    expect(detailAfter.body.data.activityLogs.some((l: any) => l.action === 'CUSTOMER_HOLDS_SETTLED')).toBe(
+      true
+    );
+  });
 });

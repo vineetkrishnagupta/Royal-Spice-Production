@@ -77,7 +77,7 @@ const MUTATION_INVALIDATIONS: Array<{ match: string; invalidate: string[] }> = [
   { match: '/orders', invalidate: ['/orders', '/tables', '/kot', '/customers', '/reports', '/subscriptions'] },
   { match: '/kot', invalidate: ['/kot', '/orders', '/tables'] },
   { match: '/billing', invalidate: ['/billing', '/orders', '/tables', '/kot', '/customers', '/reports'] },
-  { match: '/customers', invalidate: ['/customers', '/orders', '/reports'] },
+  { match: '/customers', invalidate: ['/customers', '/orders', '/tables', '/kot', '/billing', '/reports'] },
   { match: '/staff', invalidate: ['/staff', '/reports', '/subscriptions'] },
   { match: '/restaurant', invalidate: ['/restaurant', '/auth/me', '/reports'] },
   { match: '/auth', invalidate: ['/auth/me'] }

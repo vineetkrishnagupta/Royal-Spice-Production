@@ -271,15 +271,25 @@ export function SettingsPage() {
     e.preventDefault();
     setSavingPosSettings(true);
     try {
-      const res = await api.patch<{ posSettings: PosSettingsConfig }>(
-        '/restaurant/pos-settings',
-        posForm
-      );
+      const nextKotPrefix = (settings.kot_prefix || 'KOT').trim().toUpperCase() || 'KOT';
+      const nextOrderPrefix = (settings.order_prefix || 'ORD').trim().toUpperCase() || 'ORD';
+      const [res] = await Promise.all([
+        api.patch<{ posSettings: PosSettingsConfig }>('/restaurant/pos-settings', posForm),
+        api.patch('/restaurant/profile', {
+          kotPrefix: nextKotPrefix,
+          orderPrefix: nextOrderPrefix
+        })
+      ]);
       if (res?.posSettings) {
         setPosForm(res.posSettings);
       }
+      setSettings((prev: any) => ({
+        ...prev,
+        kot_prefix: nextKotPrefix,
+        order_prefix: nextOrderPrefix
+      }));
       await refreshMe();
-      showToast('POS customization settings saved and applied', 'success');
+      showToast('POS & KOT settings saved and applied', 'success');
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to save POS settings', 'error');
     } finally {
@@ -817,88 +827,87 @@ export function SettingsPage() {
             )}
 
             {tab === 'gst' && (
-              <div className="space-y-5">
+              <div className="space-y-6">
                 <div className="rounded-xl bg-blue-50 border border-blue-200 px-4 py-3 text-xs text-blue-900">
                   GST rates and invoice formats are restaurant-configurable settings (not auto-synced with a government portal). Confirm tax applicability with your Chartered Accountant.
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">GSTIN</label>
-                    <input
-                      type="text"
-                      maxLength={15}
-                      disabled={!canEdit}
-                      placeholder="15-character GSTIN (e.g. 27ABCDE1234F1Z5)"
-                      value={settings.gstin || ''}
-                      onChange={(e) => {
-                        setSettings({ ...settings, gstin: e.target.value.toUpperCase() });
-                        setProfileErrors((prev) => ({ ...prev, gstin: undefined }));
-                      }}
-                      onBlur={() =>
-                        setProfileErrors((prev) => ({
-                          ...prev,
-                          gstin: validateGstin(settings.gstin || '')
-                        }))
-                      }
-                      className={`w-full rounded-xl border px-3.5 py-2.5 text-sm font-mono uppercase ${
-                        profileErrors.gstin ? 'border-red-400' : 'border-slate-300'
-                      }`}
-                    />
-                    {profileErrors.gstin && (
-                      <p className="mt-1 text-xs text-red-600">{profileErrors.gstin}</p>
-                    )}
+                {/* Section 1: Tax Registration & GST Configuration */}
+                <div className="space-y-4">
+                  <div className="border-b border-slate-100 pb-2">
+                    <h3 className="text-sm font-bold text-slate-900">GST Registration &amp; Tax Calculation</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Configure tax identity, intra/inter-state tax mode, invoice numbering, and menu pricing rule.
+                    </p>
                   </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Default GST Mode</label>
-                    <select
-                      disabled={!canEdit}
-                      value={settings.gst_mode || 'cgst_sgst'}
-                      onChange={(e) => setSettings({ ...settings, gst_mode: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                    >
-                      <option value="cgst_sgst">CGST + SGST (Intra-State)</option>
-                      <option value="igst">IGST (Inter-State)</option>
-                    </select>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">GSTIN</label>
+                      <input
+                        type="text"
+                        maxLength={15}
+                        disabled={!canEdit}
+                        placeholder="15-character GSTIN (e.g. 27ABCDE1234F1Z5)"
+                        value={settings.gstin || ''}
+                        onChange={(e) => {
+                          setSettings({ ...settings, gstin: e.target.value.toUpperCase() });
+                          setProfileErrors((prev) => ({ ...prev, gstin: undefined }));
+                        }}
+                        onBlur={() =>
+                          setProfileErrors((prev) => ({
+                            ...prev,
+                            gstin: validateGstin(settings.gstin || '')
+                          }))
+                        }
+                        className={`w-full rounded-xl border px-3.5 py-2.5 text-sm font-mono uppercase ${
+                          profileErrors.gstin ? 'border-red-400' : 'border-slate-300'
+                        }`}
+                      />
+                      {profileErrors.gstin && (
+                        <p className="mt-1 text-xs text-red-600">{profileErrors.gstin}</p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">Default GST Mode</label>
+                      <select
+                        disabled={!canEdit}
+                        value={settings.gst_mode || 'cgst_sgst'}
+                        onChange={(e) => setSettings({ ...settings, gst_mode: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
+                      >
+                        <option value="cgst_sgst">CGST + SGST (Intra-State)</option>
+                        <option value="igst">IGST (Inter-State)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        Invoice Prefix
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={20}
+                        disabled={!canEdit}
+                        placeholder="INV"
+                        value={settings.invoice_prefix || 'INV'}
+                        onChange={(e) =>
+                          setSettings({ ...settings, invoice_prefix: e.target.value.toUpperCase() })
+                        }
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono uppercase"
+                      />
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        Generates bills like {(settings.invoice_prefix || 'INV').trim() || 'INV'}-00001
+                      </p>
+                    </div>
                   </div>
+
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Invoice Prefix</label>
-                    <input
-                      type="text"
-                      disabled={!canEdit}
-                      value={settings.invoice_prefix || 'INV'}
-                      onChange={(e) => setSettings({ ...settings, invoice_prefix: e.target.value.toUpperCase() })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">KOT Prefix</label>
-                    <input
-                      type="text"
-                      disabled={!canEdit}
-                      value={settings.kot_prefix || 'KOT'}
-                      onChange={(e) => setSettings({ ...settings, kot_prefix: e.target.value.toUpperCase() })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Default Paper Width</label>
-                    <select
-                      disabled={!canEdit}
-                      value={settings.print_paper_width || '80mm'}
-                      onChange={(e) => setSettings({ ...settings, print_paper_width: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                    >
-                      <option value="58mm">58mm Thermal</option>
-                      <option value="80mm">80mm Thermal</option>
-                      <option value="A4">A4 Laser / Tax Invoice</option>
-                    </select>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-sm font-medium text-slate-700 mb-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-2">
                       Menu Pricing &amp; GST Calculation Rule
                     </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                       {([
                         {
                           value: 'excluded',
@@ -932,28 +941,51 @@ export function SettingsPage() {
                                 tax_inclusive_default: opt.value === 'included'
                               })
                             }
-                            className={`text-left rounded-xl border-2 p-3 transition ${
+                            className={`text-left rounded-xl border-2 p-3.5 transition flex items-start justify-between gap-2 ${
                               selected
                                 ? 'border-orange-600 bg-orange-50/70'
                                 : 'border-slate-200 bg-white hover:border-slate-300'
                             } disabled:opacity-60`}
                           >
-                            <div className="text-xs font-extrabold text-slate-900">{opt.title}</div>
-                            <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">{opt.desc}</div>
+                            <div>
+                              <div className="text-xs font-extrabold text-slate-900">{opt.title}</div>
+                              <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">{opt.desc}</div>
+                            </div>
+                            {selected && <Check className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />}
                           </button>
                         );
                       })}
                     </div>
                   </div>
+                </div>
 
-                  {/* Service Charge, Packaging Charge & Delivery Charge Config Cards */}
-                  <div className="sm:col-span-2 grid grid-cols-1 lg:grid-cols-3 gap-3.5 pt-1">
+                {/* Section 2: Additional Charges & Fees */}
+                <div className="space-y-3 pt-2 border-t border-slate-100">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Additional Order Charges</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Optional charges automatically added based on order channel.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                     {/* Service Charge */}
-                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2.5">
+                    <div
+                      className={`rounded-xl border p-4 space-y-3 transition-colors ${
+                        settings.service_charge_enabled
+                          ? 'border-orange-200 bg-orange-50/30'
+                          : 'border-slate-200 bg-slate-50/60'
+                      }`}
+                    >
                       <label className="flex items-center justify-between gap-2 cursor-pointer">
-                        <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800">
-                          Service Charge
-                        </span>
+                        <div>
+                          <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800 block">
+                            Service Charge
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {settings.service_charge_enabled ? 'Active on bills' : 'Disabled'}
+                          </span>
+                        </div>
                         <input
                           type="checkbox"
                           disabled={!canEdit}
@@ -961,36 +993,47 @@ export function SettingsPage() {
                           onChange={(e) =>
                             setSettings({ ...settings, service_charge_enabled: e.target.checked })
                           }
-                          className="rounded border-slate-300 text-orange-600"
+                          className="w-4 h-4 rounded border-slate-300 text-orange-600"
                         />
                       </label>
+
                       <div className="grid grid-cols-3 gap-2">
-                        <input
-                          type="text"
-                          disabled={!canEdit}
-                          placeholder="Label"
-                          value={settings.service_charge_label || 'Service Charge'}
-                          onChange={(e) =>
-                            setSettings({ ...settings, service_charge_label: e.target.value })
-                          }
-                          className="col-span-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                        />
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          max="50"
-                          disabled={!canEdit}
-                          placeholder="%"
-                          value={settings.service_charge_percent ?? 0}
-                          onChange={(e) =>
-                            setSettings({ ...settings, service_charge_percent: e.target.value })
-                          }
-                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                          title="Service Charge %"
-                        />
+                        <div className="col-span-2">
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Label
+                          </label>
+                          <input
+                            type="text"
+                            disabled={!canEdit}
+                            placeholder="Service Charge"
+                            value={settings.service_charge_label || 'Service Charge'}
+                            onChange={(e) =>
+                              setSettings({ ...settings, service_charge_label: e.target.value })
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Rate (%)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0"
+                            max="50"
+                            disabled={!canEdit}
+                            placeholder="0"
+                            value={settings.service_charge_percent ?? 0}
+                            onChange={(e) =>
+                              setSettings({ ...settings, service_charge_percent: e.target.value })
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs tabular-nums"
+                          />
+                        </div>
                       </div>
-                      <label className="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer">
+
+                      <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer pt-0.5">
                         <input
                           type="checkbox"
                           disabled={!canEdit}
@@ -1005,11 +1048,22 @@ export function SettingsPage() {
                     </div>
 
                     {/* Packaging Charge */}
-                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2.5">
+                    <div
+                      className={`rounded-xl border p-4 space-y-3 transition-colors ${
+                        settings.packaging_charge_enabled
+                          ? 'border-orange-200 bg-orange-50/30'
+                          : 'border-slate-200 bg-slate-50/60'
+                      }`}
+                    >
                       <label className="flex items-center justify-between gap-2 cursor-pointer">
-                        <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800">
-                          Packaging Charge
-                        </span>
+                        <div>
+                          <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800 block">
+                            Packaging Charge
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {settings.packaging_charge_enabled ? 'Active on parcels' : 'Disabled'}
+                          </span>
+                        </div>
                         <input
                           type="checkbox"
                           disabled={!canEdit}
@@ -1017,62 +1071,96 @@ export function SettingsPage() {
                           onChange={(e) =>
                             setSettings({ ...settings, packaging_charge_enabled: e.target.checked })
                           }
-                          className="rounded border-slate-300 text-orange-600"
+                          className="w-4 h-4 rounded border-slate-300 text-orange-600"
                         />
                       </label>
-                      <input
-                        type="text"
-                        disabled={!canEdit}
-                        placeholder="Label"
-                        value={settings.packaging_charge_label || 'Packaging Charge'}
-                        onChange={(e) =>
-                          setSettings({ ...settings, packaging_charge_label: e.target.value })
-                        }
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                      <div className="grid grid-cols-2 gap-2">
-                        <select
-                          disabled={!canEdit}
-                          value={settings.packaging_charge_type || 'flat'}
-                          onChange={(e) =>
-                            setSettings({ ...settings, packaging_charge_type: e.target.value })
-                          }
-                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                        >
-                          <option value="flat">Flat (₹)</option>
-                          <option value="percent">Percent (%)</option>
-                        </select>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Label
+                        </label>
                         <input
-                          type="number"
-                          step="1"
-                          min="0"
+                          type="text"
                           disabled={!canEdit}
-                          value={settings.packaging_charge_value ?? 0}
+                          placeholder="Packaging Charge"
+                          value={settings.packaging_charge_label || 'Packaging Charge'}
                           onChange={(e) =>
-                            setSettings({ ...settings, packaging_charge_value: e.target.value })
+                            setSettings({ ...settings, packaging_charge_label: e.target.value })
                           }
-                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                         />
                       </div>
-                      <select
-                        disabled={!canEdit}
-                        value={settings.packaging_charge_apply_to || 'takeaway_delivery'}
-                        onChange={(e) =>
-                          setSettings({ ...settings, packaging_charge_apply_to: e.target.value })
-                        }
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px]"
-                      >
-                        <option value="takeaway_delivery">Takeaway &amp; Delivery only</option>
-                        <option value="all">All orders (incl. Dine-In)</option>
-                      </select>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Type
+                          </label>
+                          <select
+                            disabled={!canEdit}
+                            value={settings.packaging_charge_type || 'flat'}
+                            onChange={(e) =>
+                              setSettings({ ...settings, packaging_charge_type: e.target.value })
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                          >
+                            <option value="flat">Flat (₹)</option>
+                            <option value="percent">Percent (%)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Amount
+                          </label>
+                          <input
+                            type="number"
+                            step="1"
+                            min="0"
+                            disabled={!canEdit}
+                            value={settings.packaging_charge_value ?? 0}
+                            onChange={(e) =>
+                              setSettings({ ...settings, packaging_charge_value: e.target.value })
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs tabular-nums"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Apply To
+                        </label>
+                        <select
+                          disabled={!canEdit}
+                          value={settings.packaging_charge_apply_to || 'takeaway_delivery'}
+                          onChange={(e) =>
+                            setSettings({ ...settings, packaging_charge_apply_to: e.target.value })
+                          }
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                        >
+                          <option value="takeaway_delivery">Takeaway &amp; Delivery only</option>
+                          <option value="all">All orders (incl. Dine-In)</option>
+                        </select>
+                      </div>
                     </div>
 
                     {/* Delivery Charge */}
-                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2.5">
+                    <div
+                      className={`rounded-xl border p-4 space-y-3 transition-colors ${
+                        settings.delivery_charge_enabled
+                          ? 'border-orange-200 bg-orange-50/30'
+                          : 'border-slate-200 bg-slate-50/60'
+                      }`}
+                    >
                       <label className="flex items-center justify-between gap-2 cursor-pointer">
-                        <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800">
-                          Delivery Charge
-                        </span>
+                        <div>
+                          <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800 block">
+                            Delivery Charge
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {settings.delivery_charge_enabled ? 'Active on delivery' : 'Disabled'}
+                          </span>
+                        </div>
                         <input
                           type="checkbox"
                           disabled={!canEdit}
@@ -1080,98 +1168,214 @@ export function SettingsPage() {
                           onChange={(e) =>
                             setSettings({ ...settings, delivery_charge_enabled: e.target.checked })
                           }
-                          className="rounded border-slate-300 text-orange-600"
+                          className="w-4 h-4 rounded border-slate-300 text-orange-600"
                         />
+                      </label>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Label
+                        </label>
+                        <input
+                          type="text"
+                          disabled={!canEdit}
+                          placeholder="Delivery Charge"
+                          value={settings.delivery_charge_label || 'Delivery Charge'}
+                          onChange={(e) =>
+                            setSettings({ ...settings, delivery_charge_label: e.target.value })
+                          }
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Type
+                          </label>
+                          <select
+                            disabled={!canEdit}
+                            value={settings.delivery_charge_type || 'flat'}
+                            onChange={(e) =>
+                              setSettings({ ...settings, delivery_charge_type: e.target.value })
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                          >
+                            <option value="flat">Flat (₹)</option>
+                            <option value="percent">Percent (%)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Amount
+                          </label>
+                          <input
+                            type="number"
+                            step="1"
+                            min="0"
+                            disabled={!canEdit}
+                            value={settings.delivery_charge_value ?? 0}
+                            onChange={(e) =>
+                              setSettings({ ...settings, delivery_charge_value: e.target.value })
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs tabular-nums"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Free Delivery Above (₹)
+                        </label>
+                        <input
+                          type="number"
+                          step="10"
+                          min="0"
+                          disabled={!canEdit}
+                          placeholder="Optional threshold"
+                          value={settings.delivery_charge_free_above ?? ''}
+                          onChange={(e) =>
+                            setSettings({ ...settings, delivery_charge_free_above: e.target.value })
+                          }
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 3: Payment & Rounding Rules */}
+                <div className="space-y-3 pt-2 border-t border-slate-100">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Payment &amp; Rounding Rules</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Control bill round-off and checkout settlement flexibility.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {[
+                      {
+                        key: 'enable_round_off',
+                        label: 'Nearest Rupee Round-off',
+                        desc: 'Auto-round payable bill to nearest ₹1'
+                      },
+                      {
+                        key: 'allow_split_payments',
+                        label: 'Allow Split Payments',
+                        desc: 'Accept cash + UPI/card combinations'
+                      },
+                      {
+                        key: 'allow_partial_payments',
+                        label: 'Allow Partial / Hold Due',
+                        desc: 'Enable part-payments & customer Udhar'
+                      }
+                    ].map((chk) => (
+                      <label
+                        key={chk.key}
+                        className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/50 p-3 cursor-pointer hover:bg-slate-50"
+                      >
+                        <input
+                          type="checkbox"
+                          disabled={!canEdit}
+                          checked={Boolean(settings[chk.key])}
+                          onChange={(e) => setSettings({ ...settings, [chk.key]: e.target.checked })}
+                          className="mt-0.5 rounded border-slate-300 text-orange-600"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-800">{chk.label}</div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">{chk.desc}</div>
+                        </div>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Section 4: Invoice Format & Receipt Text */}
+                <div className="space-y-4 pt-2 border-t border-slate-100">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Bill Paper &amp; Receipt Layout</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Default thermal/A4 bill layout, header/footer message, and logo display.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        Default Paper Width
+                      </label>
+                      <select
+                        disabled={!canEdit}
+                        value={settings.print_paper_width || '80mm'}
+                        onChange={(e) => setSettings({ ...settings, print_paper_width: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
+                      >
+                        <option value="58mm">58mm Thermal</option>
+                        <option value="80mm">80mm Thermal</option>
+                        <option value="A4">A4 Laser / Tax Invoice</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        Receipt Header
                       </label>
                       <input
                         type="text"
                         disabled={!canEdit}
-                        placeholder="Label"
-                        value={settings.delivery_charge_label || 'Delivery Charge'}
-                        onChange={(e) =>
-                          setSettings({ ...settings, delivery_charge_label: e.target.value })
-                        }
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        placeholder="Optional message at bill top"
+                        value={settings.receipt_header || ''}
+                        onChange={(e) => setSettings({ ...settings, receipt_header: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                       />
-                      <div className="grid grid-cols-2 gap-2">
-                        <select
-                          disabled={!canEdit}
-                          value={settings.delivery_charge_type || 'flat'}
-                          onChange={(e) =>
-                            setSettings({ ...settings, delivery_charge_type: e.target.value })
-                          }
-                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                        >
-                          <option value="flat">Flat (₹)</option>
-                          <option value="percent">Percent (%)</option>
-                        </select>
-                        <input
-                          type="number"
-                          step="1"
-                          min="0"
-                          disabled={!canEdit}
-                          value={settings.delivery_charge_value ?? 0}
-                          onChange={(e) =>
-                            setSettings({ ...settings, delivery_charge_value: e.target.value })
-                          }
-                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                        />
-                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        Receipt Footer
+                      </label>
                       <input
-                        type="number"
-                        step="10"
-                        min="0"
+                        type="text"
                         disabled={!canEdit}
-                        placeholder="Free delivery above ₹ (optional)"
-                        value={settings.delivery_charge_free_above ?? ''}
-                        onChange={(e) =>
-                          setSettings({ ...settings, delivery_charge_free_above: e.target.value })
-                        }
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px]"
+                        placeholder="e.g. Thank you! Visit again"
+                        value={settings.receipt_footer || ''}
+                        onChange={(e) => setSettings({ ...settings, receipt_footer: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                       />
                     </div>
                   </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Receipt Header</label>
-                    <input
-                      type="text"
-                      disabled={!canEdit}
-                      value={settings.receipt_header || ''}
-                      onChange={(e) => setSettings({ ...settings, receipt_header: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Receipt Footer</label>
-                    <input
-                      type="text"
-                      disabled={!canEdit}
-                      value={settings.receipt_footer || ''}
-                      onChange={(e) => setSettings({ ...settings, receipt_footer: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-2">
-                  {[
-                    { key: 'enable_round_off', label: 'Enable Nearest Rupee Round-off' },
-                    { key: 'allow_split_payments', label: 'Allow Split Payments' },
-                    { key: 'allow_partial_payments', label: 'Allow Partial Payments / Due' },
-                    { key: 'show_logo_on_receipt', label: 'Show Logo on Receipt' },
-                    { key: 'show_reprint_watermark', label: 'Mark Reprints as DUPLICATE' }
-                  ].map((chk) => (
-                    <label key={chk.key} className="flex items-center gap-2 text-sm text-slate-700">
-                      <input
-                        type="checkbox"
-                        disabled={!canEdit}
-                        checked={Boolean(settings[chk.key])}
-                        onChange={(e) => setSettings({ ...settings, [chk.key]: e.target.checked })}
-                        className="rounded border-slate-300 text-orange-600"
-                      />
-                      <span>{chk.label}</span>
-                    </label>
-                  ))}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {[
+                      {
+                        key: 'show_logo_on_receipt',
+                        label: 'Show Logo on Receipt',
+                        desc: 'Print uploaded restaurant square logo on bills'
+                      },
+                      {
+                        key: 'show_reprint_watermark',
+                        label: 'Mark Reprints as DUPLICATE',
+                        desc: 'Stamp DUPLICATE COPY banner when bill is reprinted'
+                      }
+                    ].map((chk) => (
+                      <label
+                        key={chk.key}
+                        className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/50 p-3 cursor-pointer hover:bg-slate-50"
+                      >
+                        <input
+                          type="checkbox"
+                          disabled={!canEdit}
+                          checked={Boolean(settings[chk.key])}
+                          onChange={(e) => setSettings({ ...settings, [chk.key]: e.target.checked })}
+                          className="mt-0.5 rounded border-slate-300 text-orange-600"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-800">{chk.label}</div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">{chk.desc}</div>
+                        </div>
+                      </label>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
@@ -1349,6 +1553,46 @@ export function SettingsPage() {
                       className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                     />
                   </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      KOT Ticket Prefix
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={20}
+                      disabled={!canEdit}
+                      placeholder="KOT"
+                      value={settings.kot_prefix || 'KOT'}
+                      onChange={(e) =>
+                        setSettings({ ...settings, kot_prefix: e.target.value.toUpperCase() })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono uppercase"
+                    />
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      Generates tickets like {(settings.kot_prefix || 'KOT').trim() || 'KOT'}-0001
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      Order Number Prefix
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={20}
+                      disabled={!canEdit}
+                      placeholder="ORD"
+                      value={settings.order_prefix || 'ORD'}
+                      onChange={(e) =>
+                        setSettings({ ...settings, order_prefix: e.target.value.toUpperCase() })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono uppercase"
+                    />
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      Generates orders like {(settings.order_prefix || 'ORD').trim() || 'ORD'}-0001
+                    </p>
+                  </div>
                 </div>
 
                 <div className="border-t border-slate-100 pt-4 space-y-3">
@@ -1414,7 +1658,14 @@ export function SettingsPage() {
                     <>
                       <button
                         type="button"
-                        onClick={() => setPosForm({ ...DEFAULT_POS_FORM })}
+                        onClick={() => {
+                          setPosForm({ ...DEFAULT_POS_FORM });
+                          setSettings((prev: any) => ({
+                            ...prev,
+                            kot_prefix: 'KOT',
+                            order_prefix: 'ORD'
+                          }));
+                        }}
                         className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50"
                       >
                         <RotateCcw className="w-4 h-4" /> Reset Defaults
@@ -1461,10 +1712,16 @@ export function SettingsPage() {
                       {posForm.showItemImagesOnPos ? ' · Photos On' : ''}
                     </span>
                   </div>
-                  <div className="flex justify-between gap-2 py-1.5">
+                  <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
                     <span className="text-slate-400">KDS Refresh / Alert</span>
                     <span className="font-semibold text-slate-900">
                       {posForm.kdsAutoRefreshSeconds}s · &gt;{posForm.kdsLateWarningMinutes}m
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 py-1.5">
+                    <span className="text-slate-400">KOT / Order Prefix</span>
+                    <span className="font-semibold font-mono text-slate-900">
+                      {settings.kot_prefix || 'KOT'} · {settings.order_prefix || 'ORD'}
                     </span>
                   </div>
                 </div>
