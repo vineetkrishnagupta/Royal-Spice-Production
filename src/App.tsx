@@ -23,6 +23,8 @@ const TablesPage = routeModules.tables.Component;
 const CustomersPage = routeModules.customers.Component;
 const CustomerDetailsPage = routeModules.customerDetails.Component;
 const StaffPage = routeModules.staff.Component;
+const StaffFormPage = routeModules.staffForm.Component;
+const StaffDetailsPage = routeModules.staffDetails.Component;
 const ReportsPage = routeModules.reports.Component;
 const SettingsPage = routeModules.settings.Component;
 const SubscriptionPage = routeModules.subscription.Component;
@@ -189,6 +191,30 @@ export function App() {
                   element={
                     <ProtectedRoute permissions={['staff:view', 'staff:manage']}>
                       <StaffPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="staff/new"
+                  element={
+                    <ProtectedRoute permissions={['staff:manage']}>
+                      <StaffFormPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="staff/:staffId"
+                  element={
+                    <ProtectedRoute permissions={['staff:view', 'staff:manage']}>
+                      <StaffDetailsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="staff/:staffId/edit"
+                  element={
+                    <ProtectedRoute permissions={['staff:manage']}>
+                      <StaffFormPage />
                     </ProtectedRoute>
                   }
                 />

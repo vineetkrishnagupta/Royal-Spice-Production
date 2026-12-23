@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Plus,
   KeyRound,
@@ -10,25 +11,25 @@ import {
   Upload,
   FileSpreadsheet,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Eye,
+  Edit2,
+  FileText
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { DataTable } from '../../components/ui/DataTable';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { Tabs } from '../../components/ui/Tabs';
 import { Modal } from '../../components/ui/Modal';
+import { StaffResetPasswordModal } from '../../components/staff/StaffProfileHeaderCard';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
-import { api, ApiError } from '../../services/api';
+import { api, ApiError, resolveAssetUrl } from '../../services/api';
 import { parseCsvPreview } from '../../utils/csvPreview';
-import {
-  sanitizePhoneInput,
-  USERNAME_RE,
-  validateEmail,
-  validateIndianMobile
-} from '../../utils/validators';
+import { downloadStaffBiodataPdf, getStaffInitials } from '../../utils/biodataPdf';
 
 export function StaffPage() {
+  const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const { showToast } = useToast();
   const canManage = hasPermission('staff:manage');
@@ -41,20 +42,7 @@ export function StaffPage() {
   );
   const [loading, setLoading] = useState(() => !(api.peek('/staff/users') && api.peek('/staff/roles')));
 
-  const [userModalOpen, setUserModalOpen] = useState(false);
-  const [userErrors, setUserErrors] = useState<Record<string, string | undefined>>({});
-  const [userForm, setUserForm] = useState({
-    username: '',
-    fullName: '',
-    mobile: '',
-    email: '',
-    password: '',
-    roleId: ''
-  });
-
   const [resetTarget, setResetTarget] = useState<any>(null);
-  const [newPassword, setNewPassword] = useState('');
-
   const [editingRole, setEditingRole] = useState<any>(null);
 
   // Staff CSV Import Modal
@@ -83,10 +71,6 @@ export function StaffPage() {
       setUsers(uRes.items || []);
       setRoles(rRes.roles || []);
       setAllPermissions(rRes.allPermissions || []);
-      if (rRes.roles?.length && !userForm.roleId) {
-        const cashier = rRes.roles.find((r) => r.slug === 'cashier') || rRes.roles[0];
-        setUserForm((f) => ({ ...f, roleId: cashier.id }));
-      }
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to load staff', 'error');
     } finally {
@@ -98,37 +82,13 @@ export function StaffPage() {
     loadData();
   }, []);
 
-  const handleCreateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const errs: Record<string, string | undefined> = {};
-    if (userForm.fullName.trim().length < 2) errs.fullName = 'Full name must be at least 2 characters';
-    if (!USERNAME_RE.test(userForm.username.trim())) {
-      errs.username = 'Username: 3–60 chars (letters, numbers, ., _, -)';
-    }
-    const mobErr = validateIndianMobile(userForm.mobile);
-    if (mobErr) errs.mobile = mobErr;
-    const emailErr = validateEmail(userForm.email);
-    if (emailErr) errs.email = emailErr;
-    if (userForm.password.length < 8) errs.password = 'Password must be at least 8 characters';
-    setUserErrors(errs);
-    if (Object.values(errs).some(Boolean)) {
-      showToast('Please fix the highlighted staff fields', 'error');
-      return;
-    }
-
+  const handleDownloadBiodataPdf = async (u: any) => {
     try {
-      await api.post('/staff/users', {
-        ...userForm,
-        mobile: userForm.mobile.trim() || null,
-        email: userForm.email.trim() || null
-      });
-      setUserModalOpen(false);
-      setUserErrors({});
-      setUserForm((f) => ({ ...f, username: '', fullName: '', mobile: '', email: '', password: '' }));
-      showToast('Staff user created', 'success');
-      loadData();
+      const fullStaff = await api.get<any>(`/staff/users/${u.id}`);
+      await downloadStaffBiodataPdf(fullStaff, fullStaff.restaurant);
+      showToast(`Biodata PDF downloaded for ${u.full_name}`, 'success');
     } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Failed to create staff user', 'error');
+      showToast(err instanceof ApiError ? err.message : 'Failed to download Biodata PDF', 'error');
     }
   };
 
@@ -139,22 +99,6 @@ export function StaffPage() {
       loadData();
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Could not update staff status', 'error');
-    }
-  };
-
-  const handleResetPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!resetTarget) return;
-    try {
-      await api.post(`/staff/users/${resetTarget.id}/reset-password`, {
-        newPassword,
-        mustChangePassword: false
-      });
-      setResetTarget(null);
-      setNewPassword('');
-      showToast('Staff password reset successfully', 'success');
-    } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Failed to reset password', 'error');
     }
   };
 
@@ -286,7 +230,7 @@ export function StaffPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setUserModalOpen(true)}
+                      onClick={() => navigate('/app/staff/new')}
                       className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700"
                     >
                       <Plus className="w-4 h-4" /> Add Staff Member
@@ -301,23 +245,47 @@ export function StaffPage() {
         {tab === 'users' ? (
           <DataTable
             title="Staff Accounts"
-            subtitle="Manage restaurant logins, active status, and password resets"
+            subtitle="Manage staff profiles, biodata photos, roles, and logins"
             loading={loading}
             rows={users}
             rowKey={(u) => u.id}
             searchable
-            searchPlaceholder="Search staff name, username, or mobile..."
-            searchAccessor={(u) => `${u.full_name} ${u.username} ${u.mobile || ''} ${(u.roles || []).map((r: any) => r.name).join(' ')}`}
+            searchPlaceholder="Search staff name, username, mobile, or code..."
+            searchAccessor={(u) =>
+              `${u.full_name} ${u.username} ${u.mobile || ''} ${u.employee_code || ''} ${u.designation || ''} ${(u.roles || []).map((r: any) => r.name).join(' ')}`
+            }
             columns={[
               {
                 key: 'name',
                 header: 'Staff Member',
                 sortValue: (u) => u.full_name,
                 render: (u) => (
-                  <div>
-                    <div className="font-semibold text-slate-900">{u.full_name}</div>
-                    <div className="text-xs text-slate-500">@{u.username}</div>
-                  </div>
+                  <Link
+                    to={`/app/staff/${u.id}`}
+                    className="flex items-center gap-3 group"
+                  >
+                    {u.photo_url ? (
+                      <img
+                        src={resolveAssetUrl(u.photo_url)}
+                        alt={u.full_name}
+                        className="w-9 h-9 rounded-xl object-cover border border-slate-200 shrink-0 bg-slate-50"
+                      />
+                    ) : (
+                      <div className="w-9 h-9 rounded-xl bg-orange-100 text-orange-700 font-bold text-xs flex items-center justify-center shrink-0">
+                        {getStaffInitials(u.full_name)}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-900 group-hover:text-orange-600 transition-colors">
+                        {u.full_name}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        @{u.username}
+                        {u.employee_code ? ` · ${u.employee_code}` : ''}
+                        {u.designation ? ` · ${u.designation}` : ''}
+                      </div>
+                    </div>
+                  </Link>
                 )
               },
               {
@@ -349,27 +317,48 @@ export function StaffPage() {
                 key: 'actions',
                 header: 'Actions',
                 align: 'right',
-                render: (u) =>
-                  canManage ? (
-                    <RowActionsMenu
-                      label={`Actions for ${u.full_name}`}
-                      items={[
-                        {
-                          key: 'toggle',
-                          label: u.is_active ? 'Deactivate Staff' : 'Activate Staff',
-                          icon: <Power className="w-3.5 h-3.5" />,
-                          onClick: () => toggleActive(u)
-                        },
-                        {
-                          key: 'reset',
-                          label: 'Reset Password',
-                          icon: <KeyRound className="w-3.5 h-3.5" />,
-                          variant: 'primary',
-                          onClick: () => setResetTarget(u)
-                        }
-                      ]}
-                    />
-                  ) : null
+                render: (u) => (
+                  <RowActionsMenu
+                    label={`Actions for ${u.full_name}`}
+                    items={[
+                      {
+                        key: 'view',
+                        label: 'View Profile & Biodata',
+                        icon: <Eye className="w-3.5 h-3.5" />,
+                        onClick: () => navigate(`/app/staff/${u.id}`)
+                      },
+                      {
+                        key: 'pdf',
+                        label: 'Download Biodata PDF',
+                        icon: <FileText className="w-3.5 h-3.5" />,
+                        variant: 'primary',
+                        onClick: () => handleDownloadBiodataPdf(u)
+                      },
+                      ...(canManage
+                        ? [
+                            {
+                              key: 'edit',
+                              label: 'Edit Staff Profile',
+                              icon: <Edit2 className="w-3.5 h-3.5" />,
+                              onClick: () => navigate(`/app/staff/${u.id}/edit`)
+                            },
+                            {
+                              key: 'reset',
+                              label: 'Reset Password',
+                              icon: <KeyRound className="w-3.5 h-3.5" />,
+                              onClick: () => setResetTarget(u)
+                            },
+                            {
+                              key: 'toggle',
+                              label: u.is_active ? 'Deactivate Staff' : 'Activate Staff',
+                              icon: <Power className="w-3.5 h-3.5" />,
+                              onClick: () => toggleActive(u)
+                            }
+                          ]
+                        : [])
+                    ]}
+                  />
+                )
               }
             ]}
           />
@@ -448,154 +437,8 @@ export function StaffPage() {
         )}
       </div>
 
-      {/* Add Staff Modal */}
-      <Modal isOpen={userModalOpen} onClose={() => setUserModalOpen(false)} title="Create Staff Account">
-        <form onSubmit={handleCreateUser} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Full Name *</label>
-              <input
-                type="text"
-                required
-                value={userForm.fullName}
-                onChange={(e) => {
-                  setUserForm({ ...userForm, fullName: e.target.value });
-                  setUserErrors((prev) => ({ ...prev, fullName: undefined }));
-                }}
-                className={`w-full rounded-xl border px-3 py-2 text-sm ${
-                  userErrors.fullName ? 'border-red-400' : 'border-slate-300'
-                }`}
-              />
-              {userErrors.fullName && <p className="mt-1 text-xs text-red-600">{userErrors.fullName}</p>}
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Username *</label>
-              <input
-                type="text"
-                required
-                minLength={3}
-                value={userForm.username}
-                onChange={(e) => {
-                  setUserForm({ ...userForm, username: e.target.value });
-                  setUserErrors((prev) => ({ ...prev, username: undefined }));
-                }}
-                className={`w-full rounded-xl border px-3 py-2 text-sm ${
-                  userErrors.username ? 'border-red-400' : 'border-slate-300'
-                }`}
-              />
-              {userErrors.username && <p className="mt-1 text-xs text-red-600">{userErrors.username}</p>}
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Mobile (Optional)</label>
-              <input
-                type="tel"
-                inputMode="tel"
-                placeholder="e.g. 9876543210"
-                value={userForm.mobile}
-                onChange={(e) => {
-                  setUserForm({ ...userForm, mobile: sanitizePhoneInput(e.target.value) });
-                  setUserErrors((prev) => ({ ...prev, mobile: undefined }));
-                }}
-                onBlur={() =>
-                  setUserErrors((prev) => ({ ...prev, mobile: validateIndianMobile(userForm.mobile) }))
-                }
-                className={`w-full rounded-xl border px-3 py-2 text-sm ${
-                  userErrors.mobile ? 'border-red-400' : 'border-slate-300'
-                }`}
-              />
-              {userErrors.mobile && <p className="mt-1 text-xs text-red-600">{userErrors.mobile}</p>}
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Email (Optional)</label>
-              <input
-                type="email"
-                placeholder="staff@restaurant.in"
-                value={userForm.email}
-                onChange={(e) => {
-                  setUserForm({ ...userForm, email: e.target.value });
-                  setUserErrors((prev) => ({ ...prev, email: undefined }));
-                }}
-                onBlur={() =>
-                  setUserErrors((prev) => ({ ...prev, email: validateEmail(userForm.email) }))
-                }
-                className={`w-full rounded-xl border px-3 py-2 text-sm ${
-                  userErrors.email ? 'border-red-400' : 'border-slate-300'
-                }`}
-              />
-              {userErrors.email && <p className="mt-1 text-xs text-red-600">{userErrors.email}</p>}
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Role *</label>
-              <select
-                value={userForm.roleId}
-                onChange={(e) => setUserForm({ ...userForm, roleId: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-              >
-                {roles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Password *</label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={userForm.password}
-                onChange={(e) => {
-                  setUserForm({ ...userForm, password: e.target.value });
-                  setUserErrors((prev) => ({ ...prev, password: undefined }));
-                }}
-                className={`w-full rounded-xl border px-3 py-2 text-sm ${
-                  userErrors.password ? 'border-red-400' : 'border-slate-300'
-                }`}
-              />
-              {userErrors.password && <p className="mt-1 text-xs text-red-600">{userErrors.password}</p>}
-            </div>
-          </div>
-          <div className="flex justify-end gap-3">
-            <button type="button" onClick={() => setUserModalOpen(false)} className="px-4 py-2 rounded-xl border border-slate-300 text-sm">
-              Cancel
-            </button>
-            <button type="submit" className="px-5 py-2 rounded-xl bg-orange-600 text-white text-sm font-semibold">
-              Create Staff
-            </button>
-          </div>
-        </form>
-      </Modal>
-
       {/* Reset Password Modal */}
-      <Modal
-        isOpen={Boolean(resetTarget)}
-        onClose={() => setResetTarget(null)}
-        title={`Reset Password: ${resetTarget?.full_name || ''}`}
-        size="sm"
-      >
-        <form onSubmit={handleResetPassword} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">New Password *</label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-            />
-          </div>
-          <div className="flex justify-end gap-3">
-            <button type="button" onClick={() => setResetTarget(null)} className="px-4 py-2 rounded-xl border border-slate-300 text-sm">
-              Cancel
-            </button>
-            <button type="submit" className="px-4 py-2 rounded-xl bg-orange-600 text-white text-sm font-semibold">
-              Update Password
-            </button>
-          </div>
-        </form>
-      </Modal>
+      <StaffResetPasswordModal staff={resetTarget} onClose={() => setResetTarget(null)} />
 
       {/* Edit Role Permissions Modal */}
       <Modal
@@ -683,7 +526,7 @@ export function StaffPage() {
                 <FileSpreadsheet className="w-4 h-4 text-orange-600" /> Staff CSV Format Guide
               </div>
               <p>
-                Required: <strong>username</strong>, <strong>full_name</strong>, <strong>role</strong> (e.g. manager, cashier, captain, kitchen), and <strong>password</strong> (for new users). Optional: mobile, email, is_active, branch_code.
+                Required: <strong>username</strong>, <strong>full_name</strong>, <strong>role</strong> (e.g. manager, cashier, captain, kitchen), and <strong>password</strong> (for new users). Optional biodata columns: mobile, email, is_active, branch_code, employee_code, gender, date_of_birth (YYYY-MM-DD), blood_group, father_or_spouse_name, marital_status, aadhaar_number, pan_number, address, city, state, pin_code, designation, department, joining_date, employment_type, shift_timing, monthly_salary, bank details, emergency contact, qualifications, experience_summary, notes.
               </p>
             </div>
             <button
