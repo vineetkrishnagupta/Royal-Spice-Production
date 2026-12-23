@@ -438,20 +438,32 @@ ordersRouter.get('/', requirePermission('pos:view', 'billing:view', 'reports:vie
       const cntRes = await client.query<{
         cnt: string;
         open_cnt: string;
+        billed_cnt: string;
+        partially_paid_cnt: string;
+        hold_cnt: string;
         paid_cnt: string;
         cancelled_cnt: string;
+        dine_in_cnt: string;
         takeaway_cnt: string;
         delivery_cnt: string;
         total_amount: string;
+        paid_amount: string;
+        due_amount: string;
       }>(
         `SELECT
            COUNT(*)::text AS cnt,
            COUNT(*) FILTER (WHERE o.status NOT IN ('paid', 'cancelled'))::text AS open_cnt,
+           COUNT(*) FILTER (WHERE o.status = 'billed')::text AS billed_cnt,
+           COUNT(*) FILTER (WHERE o.status = 'partially_paid')::text AS partially_paid_cnt,
+           COUNT(*) FILTER (WHERE o.is_payment_held = TRUE AND o.status IN ('billed', 'partially_paid') AND o.due_amount > 0)::text AS hold_cnt,
            COUNT(*) FILTER (WHERE o.status = 'paid')::text AS paid_cnt,
            COUNT(*) FILTER (WHERE o.status = 'cancelled')::text AS cancelled_cnt,
+           COUNT(*) FILTER (WHERE o.order_type = 'dine_in')::text AS dine_in_cnt,
            COUNT(*) FILTER (WHERE o.order_type = 'takeaway')::text AS takeaway_cnt,
            COUNT(*) FILTER (WHERE o.order_type = 'delivery')::text AS delivery_cnt,
-           COALESCE(SUM(CASE WHEN o.status <> 'cancelled' THEN o.grand_total ELSE 0 END), 0)::text AS total_amount
+           COALESCE(SUM(CASE WHEN o.status <> 'cancelled' THEN o.grand_total ELSE 0 END), 0)::text AS total_amount,
+           COALESCE(SUM(CASE WHEN o.status <> 'cancelled' THEN o.paid_amount ELSE 0 END), 0)::text AS paid_amount,
+           COALESCE(SUM(CASE WHEN o.status NOT IN ('paid', 'cancelled') THEN GREATEST(o.due_amount, 0) ELSE 0 END), 0)::text AS due_amount
          FROM orders o WHERE ${where}`,
         params
       );
@@ -476,11 +488,17 @@ ordersRouter.get('/', requirePermission('pos:view', 'billing:view', 'reports:vie
         summary: {
           totalOrders: Number(stats.cnt),
           openOrders: Number(stats.open_cnt),
+          billedOrders: Number(stats.billed_cnt),
+          partiallyPaidOrders: Number(stats.partially_paid_cnt),
+          holdOrders: Number(stats.hold_cnt),
           paidOrders: Number(stats.paid_cnt),
           cancelledOrders: Number(stats.cancelled_cnt),
+          dineInOrders: Number(stats.dine_in_cnt),
           takeawayOrders: Number(stats.takeaway_cnt),
           deliveryOrders: Number(stats.delivery_cnt),
-          totalAmount: Number(stats.total_amount)
+          totalAmount: Number(stats.total_amount),
+          paidAmount: Number(stats.paid_amount),
+          dueAmount: Number(stats.due_amount)
         },
         page,
         limit

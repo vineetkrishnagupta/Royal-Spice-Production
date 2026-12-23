@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { Decimal } from 'decimal.js';
 import { z } from 'zod';
 import {
   authenticate,
@@ -9,6 +10,7 @@ import {
 } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
 import { writeAuditLog } from '../../utils/audit.js';
+import { applyInvoicePayment, generateOrGetOrderInvoice } from '../billing/billing.service.js';
 import {
   buildCsv,
   extractCsvTextFromUpload,
@@ -82,11 +84,15 @@ customersRouter.get(
           `SELECT c.*,
                   COALESCE(stats.total_orders, 0)::int AS total_orders,
                   COALESCE(stats.total_spent, 0)::numeric(12,2) AS total_spent,
+                  COALESCE(stats.total_due, 0)::numeric(12,2) AS total_due,
+                  COALESCE(stats.hold_orders, 0)::int AS hold_orders,
                   stats.last_order_at
            FROM customers c
            LEFT JOIN LATERAL (
              SELECT COUNT(*) AS total_orders,
                     SUM(o.grand_total) AS total_spent,
+                    SUM(CASE WHEN o.status NOT IN ('paid', 'cancelled') THEN GREATEST(o.due_amount, 0) ELSE 0 END) AS total_due,
+                    COUNT(*) FILTER (WHERE o.is_payment_held = TRUE AND o.status NOT IN ('paid', 'cancelled') AND o.due_amount > 0) AS hold_orders,
                     MAX(o.created_at) AS last_order_at
              FROM orders o
              WHERE o.tenant_id = c.tenant_id
@@ -107,12 +113,14 @@ customersRouter.get(
           active_customers: string;
           repeat_customers: string;
           total_revenue: string;
+          total_due: string;
         }>(
           `WITH cust_stats AS (
              SELECT c.id,
                     c.is_active,
                     COUNT(o.id) AS ord_cnt,
-                    COALESCE(SUM(o.grand_total), 0) AS spent
+                    COALESCE(SUM(o.grand_total), 0) AS spent,
+                    COALESCE(SUM(CASE WHEN o.status NOT IN ('paid', 'cancelled') THEN GREATEST(o.due_amount, 0) ELSE 0 END), 0) AS due
              FROM customers c
              LEFT JOIN orders o
                ON o.tenant_id = c.tenant_id
@@ -124,7 +132,8 @@ customersRouter.get(
            SELECT COUNT(*)::text AS total_customers,
                   COUNT(*) FILTER (WHERE is_active = TRUE)::text AS active_customers,
                   COUNT(*) FILTER (WHERE ord_cnt >= 2)::text AS repeat_customers,
-                  COALESCE(SUM(spent), 0)::numeric(12,2)::text AS total_revenue
+                  COALESCE(SUM(spent), 0)::numeric(12,2)::text AS total_revenue,
+                  COALESCE(SUM(due), 0)::numeric(12,2)::text AS total_due
            FROM cust_stats`,
           [req.auth!.tenantId]
         );
@@ -139,7 +148,8 @@ customersRouter.get(
             totalCustomers: Number(s?.total_customers || 0),
             activeCustomers: Number(s?.active_customers || 0),
             repeatCustomers: Number(s?.repeat_customers || 0),
-            totalRevenue: Number(s?.total_revenue || 0)
+            totalRevenue: Number(s?.total_revenue || 0),
+            totalDue: Number(s?.total_due || 0)
           }
         };
       });
@@ -343,6 +353,7 @@ customersRouter.get(
   async (req, res, next) => {
     try {
       const data = await withReqTenant(req, async (client) => {
+        const tenantId = req.auth!.tenantId!;
         const custRes = await client.query(
           `SELECT c.*,
                   COALESCE(stats.total_orders, 0)::int AS total_orders,
@@ -359,27 +370,431 @@ customersRouter.get(
                AND (o.customer_id = c.id OR (o.customer_id IS NULL AND c.phone <> '' AND o.customer_phone = c.phone))
            ) stats ON TRUE
            WHERE c.id = $1 AND c.tenant_id = $2 AND c.archived_at IS NULL`,
-          [req.params.id, req.auth!.tenantId]
+          [req.params.id, tenantId]
         );
         const customer = custRes.rows[0];
         if (!customer) throw new NotFoundError('Customer not found');
 
+        const summaryRes = await client.query<{
+          total_orders: string;
+          non_cancelled_orders: string;
+          paid_orders: string;
+          open_orders: string;
+          cancelled_orders: string;
+          dine_in_orders: string;
+          takeaway_orders: string;
+          delivery_orders: string;
+          total_spent: string;
+          total_paid: string;
+          total_due: string;
+          hold_orders_count: string;
+          hold_due_amount: string;
+        }>(
+          `SELECT
+             COUNT(*)::text AS total_orders,
+             COUNT(*) FILTER (WHERE o.status <> 'cancelled')::text AS non_cancelled_orders,
+             COUNT(*) FILTER (WHERE o.status = 'paid')::text AS paid_orders,
+             COUNT(*) FILTER (WHERE o.status NOT IN ('paid', 'cancelled'))::text AS open_orders,
+             COUNT(*) FILTER (WHERE o.status = 'cancelled')::text AS cancelled_orders,
+             COUNT(*) FILTER (WHERE o.order_type = 'dine_in' AND o.status <> 'cancelled')::text AS dine_in_orders,
+             COUNT(*) FILTER (WHERE o.order_type = 'takeaway' AND o.status <> 'cancelled')::text AS takeaway_orders,
+             COUNT(*) FILTER (WHERE o.order_type = 'delivery' AND o.status <> 'cancelled')::text AS delivery_orders,
+             COALESCE(SUM(CASE WHEN o.status <> 'cancelled' THEN o.grand_total ELSE 0 END), 0)::numeric(12,2)::text AS total_spent,
+             COALESCE(SUM(CASE WHEN o.status <> 'cancelled' THEN o.paid_amount ELSE 0 END), 0)::numeric(12,2)::text AS total_paid,
+             COALESCE(SUM(CASE WHEN o.status NOT IN ('paid', 'cancelled') THEN GREATEST(o.due_amount, 0) ELSE 0 END), 0)::numeric(12,2)::text AS total_due,
+             COUNT(*) FILTER (WHERE o.is_payment_held = TRUE AND o.status NOT IN ('paid', 'cancelled') AND o.due_amount > 0)::text AS hold_orders_count,
+             COALESCE(SUM(CASE WHEN o.is_payment_held = TRUE AND o.status NOT IN ('paid', 'cancelled') AND o.due_amount > 0 THEN GREATEST(o.due_amount, 0) ELSE 0 END), 0)::numeric(12,2)::text AS hold_due_amount
+           FROM orders o
+           WHERE o.tenant_id = $1
+             AND (o.customer_id = $2 OR (o.customer_id IS NULL AND $3 <> '' AND o.customer_phone = $3))`,
+          [tenantId, customer.id, customer.phone]
+        );
+
         const ordersRes = await client.query(
           `SELECT o.id, o.order_number, o.order_type, o.status, o.grand_total, o.paid_amount, o.due_amount,
-                  o.created_at, dt.table_number
+                  o.is_payment_held, o.payment_hold_note, o.payment_held_at, o.order_notes,
+                  o.delivery_address, o.created_at, o.billed_at, o.closed_at,
+                  dt.table_number, b.name AS branch_name,
+                  (SELECT COUNT(*)::int FROM order_items oi WHERE oi.order_id = o.id AND oi.prep_status <> 'cancelled') AS item_count,
+                  inv.id AS active_invoice_id,
+                  inv.invoice_number,
+                  inv.status AS invoice_status
            FROM orders o
            LEFT JOIN dining_tables dt ON dt.id = o.table_id
+           LEFT JOIN branches b ON b.id = o.branch_id
+           LEFT JOIN LATERAL (
+             SELECT id, invoice_number, status
+             FROM invoices i
+             WHERE i.order_id = o.id AND i.tenant_id = o.tenant_id AND i.status <> 'void'
+             ORDER BY i.created_at DESC
+             LIMIT 1
+           ) inv ON TRUE
            WHERE o.tenant_id = $1
              AND (o.customer_id = $2 OR (o.customer_id IS NULL AND $3 <> '' AND o.customer_phone = $3))
            ORDER BY o.created_at DESC
-           LIMIT 50`,
-          [req.auth!.tenantId, customer.id, customer.phone]
+           LIMIT 250`,
+          [tenantId, customer.id, customer.phone]
         );
 
-        return { ...customer, orders: ordersRes.rows };
+        const holdOrdersRes = await client.query(
+          `SELECT o.id, o.order_number, o.order_type, o.status, o.grand_total, o.paid_amount, o.due_amount,
+                  o.is_payment_held, o.payment_hold_note, o.payment_held_at, o.created_at,
+                  dt.table_number,
+                  inv.id AS active_invoice_id,
+                  inv.invoice_number,
+                  inv.status AS invoice_status
+           FROM orders o
+           LEFT JOIN dining_tables dt ON dt.id = o.table_id
+           LEFT JOIN LATERAL (
+             SELECT id, invoice_number, status
+             FROM invoices i
+             WHERE i.order_id = o.id AND i.tenant_id = o.tenant_id AND i.status <> 'void'
+             ORDER BY i.created_at DESC
+             LIMIT 1
+           ) inv ON TRUE
+           WHERE o.tenant_id = $1
+             AND o.is_payment_held = TRUE
+             AND o.status NOT IN ('paid', 'cancelled')
+             AND o.due_amount > 0
+             AND (o.customer_id = $2 OR (o.customer_id IS NULL AND $3 <> '' AND o.customer_phone = $3))
+           ORDER BY COALESCE(o.payment_held_at, o.created_at) ASC`,
+          [tenantId, customer.id, customer.phone]
+        );
+
+        const paymentsRes = await client.query(
+          `SELECT p.id, p.invoice_id, p.order_id, p.payment_method, p.amount, p.reference_number,
+                  p.status, p.notes, p.paid_at,
+                  o.order_number, inv.invoice_number,
+                  COALESCE(u.full_name, 'Staff') AS received_by_name
+           FROM payments p
+           JOIN orders o ON o.id = p.order_id
+           JOIN invoices inv ON inv.id = p.invoice_id
+           LEFT JOIN app_users u ON u.id = p.received_by_user_id
+           WHERE p.tenant_id = $1
+             AND (o.customer_id = $2 OR (o.customer_id IS NULL AND $3 <> '' AND o.customer_phone = $3))
+           ORDER BY p.paid_at DESC
+           LIMIT 200`,
+          [tenantId, customer.id, customer.phone]
+        );
+
+        const refundsRes = await client.query(
+          `SELECT r.id, r.invoice_id, r.amount, r.refund_method, r.reason, r.reference_number, r.refunded_at,
+                  inv.invoice_number, o.id AS order_id, o.order_number,
+                  COALESCE(u.full_name, 'Staff') AS processed_by_name
+           FROM refunds r
+           JOIN invoices inv ON inv.id = r.invoice_id
+           JOIN orders o ON o.id = inv.order_id
+           LEFT JOIN app_users u ON u.id = r.processed_by_user_id
+           WHERE r.tenant_id = $1
+             AND (o.customer_id = $2 OR (o.customer_id IS NULL AND $3 <> '' AND o.customer_phone = $3))
+           ORDER BY r.refunded_at DESC
+           LIMIT 100`,
+          [tenantId, customer.id, customer.phone]
+        );
+
+        const topItemsRes = await client.query(
+          `SELECT oi.item_name_snapshot AS item_name,
+                  oi.variant_name_snapshot AS variant_name,
+                  COALESCE(MAX(c.name), 'Uncategorized') AS category_name,
+                  SUM(oi.quantity)::int AS total_qty,
+                  COUNT(DISTINCT oi.order_id)::int AS orders_count,
+                  COALESCE(SUM(oi.line_total), 0)::numeric(12,2) AS total_spend,
+                  MAX(o.created_at) AS last_ordered_at
+           FROM order_items oi
+           JOIN orders o ON o.id = oi.order_id
+           LEFT JOIN menu_items m ON m.id = oi.menu_item_id AND m.tenant_id = o.tenant_id
+           LEFT JOIN categories c ON c.id = m.category_id AND c.tenant_id = o.tenant_id
+           WHERE o.tenant_id = $1
+             AND o.status <> 'cancelled'
+             AND oi.prep_status <> 'cancelled'
+             AND (o.customer_id = $2 OR (o.customer_id IS NULL AND $3 <> '' AND o.customer_phone = $3))
+           GROUP BY oi.item_name_snapshot, oi.variant_name_snapshot
+           ORDER BY total_qty DESC, total_spend DESC
+           LIMIT 50`,
+          [tenantId, customer.id, customer.phone]
+        );
+
+        const orderItemsRes = await client.query(
+          `SELECT oi.order_id,
+                  oi.item_name_snapshot AS item_name,
+                  oi.variant_name_snapshot AS variant_name,
+                  COALESCE(c.name, 'Uncategorized') AS category_name,
+                  oi.quantity::int AS quantity,
+                  COALESCE(oi.line_total, 0)::numeric(12,2) AS line_total,
+                  o.created_at AS ordered_at
+           FROM order_items oi
+           JOIN orders o ON o.id = oi.order_id
+           LEFT JOIN menu_items m ON m.id = oi.menu_item_id AND m.tenant_id = o.tenant_id
+           LEFT JOIN categories c ON c.id = m.category_id AND c.tenant_id = o.tenant_id
+           WHERE o.tenant_id = $1
+             AND o.status <> 'cancelled'
+             AND oi.prep_status <> 'cancelled'
+             AND (o.customer_id = $2 OR (o.customer_id IS NULL AND $3 <> '' AND o.customer_phone = $3))
+           ORDER BY o.created_at DESC
+           LIMIT 2000`,
+          [tenantId, customer.id, customer.phone]
+        );
+
+        const activityRes = await client.query(
+          `WITH cust_orders AS (
+             SELECT o.id
+             FROM orders o
+             WHERE o.tenant_id = $1
+               AND (o.customer_id = $2 OR (o.customer_id IS NULL AND $3 <> '' AND o.customer_phone = $3))
+           )
+           SELECT al.id, al.action, al.entity_type, al.entity_id, al.summary, al.metadata,
+                  al.actor_username,
+                  COALESCE(au.full_name, al.actor_username, 'System') AS actor_name,
+                  al.created_at
+           FROM audit_logs al
+           LEFT JOIN app_users au ON au.id = al.actor_user_id
+           WHERE al.tenant_id = $1
+             AND (
+               (al.entity_type = 'customer' AND al.entity_id = $2)
+               OR (al.entity_type = 'order' AND al.entity_id IN (SELECT id FROM cust_orders))
+               OR (al.metadata->>'orderId' IN (SELECT id::text FROM cust_orders))
+               OR (al.entity_type = 'invoice' AND al.entity_id IN (SELECT id FROM invoices WHERE order_id IN (SELECT id FROM cust_orders) AND tenant_id = $1))
+               OR (al.entity_type = 'kot_ticket' AND al.entity_id IN (SELECT id FROM kot_tickets WHERE order_id IN (SELECT id FROM cust_orders) AND tenant_id = $1))
+             )
+           ORDER BY al.created_at DESC
+           LIMIT 500`,
+          [tenantId, customer.id, customer.phone]
+        );
+
+        const sm = summaryRes.rows[0];
+        const nonCancelledCount = Number(sm?.non_cancelled_orders || 0);
+        const totalSpentNum = Number(sm?.total_spent || 0);
+
+        return {
+          ...customer,
+          summary: {
+            totalOrders: Number(sm?.total_orders || 0),
+            nonCancelledOrders: nonCancelledCount,
+            paidOrders: Number(sm?.paid_orders || 0),
+            openOrders: Number(sm?.open_orders || 0),
+            cancelledOrders: Number(sm?.cancelled_orders || 0),
+            dineInOrders: Number(sm?.dine_in_orders || 0),
+            takeawayOrders: Number(sm?.takeaway_orders || 0),
+            deliveryOrders: Number(sm?.delivery_orders || 0),
+            totalSpent: totalSpentNum,
+            totalPaid: Number(sm?.total_paid || 0),
+            totalDue: Number(sm?.total_due || 0),
+            holdOrdersCount: Number(sm?.hold_orders_count || 0),
+            holdDueAmount: Number(sm?.hold_due_amount || 0),
+            avgOrderValue: nonCancelledCount > 0 ? Number((totalSpentNum / nonCancelledCount).toFixed(2)) : 0
+          },
+          orders: ordersRes.rows,
+          holdOrders: holdOrdersRes.rows,
+          payments: paymentsRes.rows,
+          refunds: refundsRes.rows,
+          topItems: topItemsRes.rows,
+          orderItems: orderItemsRes.rows,
+          activityLogs: activityRes.rows
+        };
       });
 
       res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+const SettleCustomerHoldsSchema = z.object({
+  orderIds: z.array(z.string().uuid()).min(1).max(200).optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  paymentMethod: z.enum(['cash', 'upi', 'card', 'other']),
+  amount: z.coerce.number().positive().optional(),
+  referenceNumber: z.string().trim().max(120).optional().nullable(),
+  notes: z.string().trim().max(300).optional().nullable(),
+  idempotencyKey: z.string().trim().min(4).max(120).optional()
+});
+
+customersRouter.post(
+  '/:id/settle-holds',
+  requireActiveSubscription,
+  requirePermission('billing:record_payment'),
+  validateBody(SettleCustomerHoldsSchema),
+  async (req, res, next) => {
+    try {
+      const baseIdempKey =
+        (req.get('Idempotency-Key') || req.body.idempotencyKey || '').trim() || null;
+
+      const result = await withReqTenant(req, async (client) => {
+        const tenantId = req.auth!.tenantId!;
+        const custRes = await client.query<{ id: string; name: string; phone: string }>(
+          `SELECT id, name, phone FROM customers WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL`,
+          [req.params.id, tenantId]
+        );
+        const customer = custRes.rows[0];
+        if (!customer) throw new NotFoundError('Customer not found');
+
+        if (baseIdempKey) {
+          const prevAudit = await client.query<{ metadata: any }>(
+            `SELECT metadata FROM audit_logs
+             WHERE tenant_id = $1 AND entity_type = 'customer' AND entity_id = $2
+               AND action = 'CUSTOMER_HOLDS_SETTLED' AND metadata->>'idempotencyKey' = $3
+             LIMIT 1`,
+            [tenantId, customer.id, baseIdempKey]
+          );
+          if (prevAudit.rows[0]?.metadata?.summaryResult) {
+            return prevAudit.rows[0].metadata.summaryResult;
+          }
+        }
+
+        const params: unknown[] = [tenantId, customer.id, customer.phone];
+        let where = `o.tenant_id = $1
+          AND o.is_payment_held = TRUE
+          AND o.status NOT IN ('paid', 'cancelled')
+          AND o.due_amount > 0
+          AND (o.customer_id = $2 OR (o.customer_id IS NULL AND $3 <> '' AND o.customer_phone = $3))`;
+
+        if (req.body.orderIds && req.body.orderIds.length > 0) {
+          params.push(req.body.orderIds);
+          where += ` AND o.id = ANY($${params.length}::uuid[])`;
+        } else {
+          if (req.body.from) {
+            params.push(req.body.from);
+            where += ` AND (COALESCE(o.payment_held_at, o.created_at) AT TIME ZONE 'Asia/Kolkata')::date >= $${params.length}::date`;
+          }
+          if (req.body.to) {
+            params.push(req.body.to);
+            where += ` AND (COALESCE(o.payment_held_at, o.created_at) AT TIME ZONE 'Asia/Kolkata')::date <= $${params.length}::date`;
+          }
+        }
+
+        const pendingRes = await client.query<{
+          id: string;
+          order_number: string;
+          due_amount: string;
+        }>(
+          `SELECT o.id, o.order_number, o.due_amount
+           FROM orders o
+           WHERE ${where}
+           ORDER BY COALESCE(o.payment_held_at, o.created_at) ASC
+           FOR UPDATE`,
+          params
+        );
+
+        const targetOrders = pendingRes.rows;
+        if (targetOrders.length === 0) {
+          throw new BadRequestError('No held orders found for the selected filter');
+        }
+
+        let totalTargetDue = new Decimal(0);
+        for (const o of targetOrders) {
+          totalTargetDue = totalTargetDue.plus(new Decimal(o.due_amount));
+        }
+
+        const requestedBudget =
+          req.body.amount !== undefined
+            ? new Decimal(req.body.amount).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+            : totalTargetDue;
+
+        if (requestedBudget.gt(totalTargetDue.plus(new Decimal('0.01')))) {
+          throw new BadRequestError(
+            `Settlement amount (₹${requestedBudget.toFixed(2)}) exceeds held order balance (₹${totalTargetDue.toFixed(2)})`
+          );
+        }
+
+        let remainingBudget = Decimal.min(requestedBudget, totalTargetDue);
+        let settledTotal = new Decimal(0);
+        const settledOrders: Array<{
+          orderId: string;
+          orderNumber: string;
+          invoiceNumber: string;
+          amountPaid: string;
+          status: string;
+        }> = [];
+
+        for (let i = 0; i < targetOrders.length; i++) {
+          if (remainingBudget.lte(new Decimal('0.009'))) break;
+          const ord = targetOrders[i];
+
+          const inv = await generateOrGetOrderInvoice(client, {
+            tenantId,
+            orderId: ord.id,
+            userId: req.auth!.userId,
+            username: req.auth!.username,
+            fullName: req.auth!.fullName,
+            idempKey: baseIdempKey ? `${baseIdempKey}:inv:${ord.id}` : null,
+            ipAddress: req.ip
+          });
+
+          const invDue = new Decimal(inv.due_amount);
+          if (invDue.lte(new Decimal('0.009'))) continue;
+
+          const alloc = Decimal.min(remainingBudget, invDue).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+          if (alloc.lte(new Decimal('0.009'))) continue;
+
+          const isPartialOnOrder = invDue.minus(alloc).gt(new Decimal('0.01'));
+          const paymentResult = await applyInvoicePayment(client, {
+            tenantId,
+            invoiceId: inv.id,
+            userId: req.auth!.userId,
+            username: req.auth!.username,
+            payments: [
+              {
+                paymentMethod: req.body.paymentMethod,
+                amount: alloc.toFixed(2),
+                referenceNumber: req.body.referenceNumber ?? null,
+                notes: req.body.notes?.trim() || 'Hold order payment settlement'
+              }
+            ],
+            baseIdempKey: baseIdempKey ? `${baseIdempKey}:ord:${i}` : null,
+            holdRemaining: isPartialOnOrder,
+            holdNote: isPartialOnOrder ? 'Remaining balance on hold' : null,
+            ipAddress: req.ip,
+            auditSummarySuffix: `Customer Hold Order Settlement (${customer.name})`
+          });
+
+          remainingBudget = remainingBudget.minus(alloc);
+          settledTotal = settledTotal.plus(alloc);
+          settledOrders.push({
+            orderId: ord.id,
+            orderNumber: ord.order_number,
+            invoiceNumber: inv.invoice_number,
+            amountPaid: alloc.toFixed(2),
+            status: paymentResult.nextStatus
+          });
+        }
+
+        const remainingDueAfter = Decimal.max(new Decimal(0), totalTargetDue.minus(settledTotal));
+        const summaryResult = {
+          customerId: customer.id,
+          customerName: customer.name,
+          settledTotal: settledTotal.toFixed(2),
+          settledCount: settledOrders.length,
+          fullySettledCount: settledOrders.filter((s) => s.status === 'paid').length,
+          remainingTargetDue: remainingDueAfter.toFixed(2),
+          settledOrders
+        };
+
+        await writeAuditLog(client, {
+          tenantId,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'CUSTOMER_HOLDS_SETTLED',
+          entityType: 'customer',
+          entityId: customer.id,
+          summary: `Settled ₹${settledTotal.toFixed(2)} (${req.body.paymentMethod.toUpperCase()}) across ${settledOrders.length} hold order(s) for ${customer.name}`,
+          metadata: {
+            idempotencyKey: baseIdempKey,
+            from: req.body.from ?? null,
+            to: req.body.to ?? null,
+            paymentMethod: req.body.paymentMethod,
+            referenceNumber: req.body.referenceNumber ?? null,
+            summaryResult
+          },
+          ipAddress: req.ip
+        });
+
+        return summaryResult;
+      });
+
+      res.status(200).json({ success: true, data: result });
     } catch (err) {
       next(err);
     }
