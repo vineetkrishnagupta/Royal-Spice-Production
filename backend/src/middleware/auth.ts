@@ -13,6 +13,7 @@ export interface AuthContext {
   scope: 'super_admin' | 'tenant_user';
   tenantId: string | null;
   branchId: string | null;
+  branchName?: string | null;
   mustChangePassword: boolean;
   tenant: {
     id: string;
@@ -196,6 +197,15 @@ export async function loadUserAuthContext(userId: string): Promise<AuthContext |
       ui_theme_sidebar?: string | null;
       pos_settings?: unknown;
     }) | undefined;
+    const branchRes = await client.query<{ name: string }>(
+      `SELECT name
+       FROM branches
+       WHERE tenant_id = $1 AND archived_at IS NULL
+       ORDER BY CASE WHEN id = $2 THEN 0 ELSE 1 END, is_default DESC, created_at ASC
+       LIMIT 1`,
+      [tenant.id, user.branch_id]
+    );
+    const branchName = branchRes.rows[0]?.name || null;
     const formattedAddress =
       [themeRow?.address, themeRow?.city, themeRow?.state, themeRow?.pin_code]
         .map((part) => part?.trim())
@@ -231,6 +241,7 @@ export async function loadUserAuthContext(userId: string): Promise<AuthContext |
       scope: 'tenant_user',
       tenantId: tenant.id,
       branchId: user.branch_id,
+      branchName,
       mustChangePassword: user.must_change_password,
       tenant: {
         id: tenant.id,

@@ -50,9 +50,16 @@ customersRouter.get(
     try {
       const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
       const status = typeof req.query.status === 'string' ? req.query.status : 'all';
+      const sort = typeof req.query.sort === 'string' ? req.query.sort : 'recent';
       const page = Math.max(1, Number(req.query.page || 1));
       const limit = Math.min(500, Math.max(1, Number(req.query.limit || 50)));
       const offset = (page - 1) * limit;
+      const orderBy =
+        sort === 'name'
+          ? 'LOWER(c.name) ASC, c.created_at DESC'
+          : sort === 'orders'
+          ? 'COALESCE(stats.total_orders, 0) DESC, COALESCE(stats.last_order_at, c.created_at) DESC, c.name ASC'
+          : 'COALESCE(stats.last_order_at, c.created_at) DESC, c.name ASC';
 
       const data = await withReqTenant(req, async (client) => {
         const params: unknown[] = [req.auth!.tenantId];
@@ -62,7 +69,7 @@ customersRouter.get(
         if (status === 'inactive') where += ` AND c.is_active = FALSE`;
         if (search) {
           params.push(`%${search}%`);
-          where += ` AND (c.name ILIKE $${params.length} OR c.phone ILIKE $${params.length} OR COALESCE(c.email, '') ILIKE $${params.length} OR COALESCE(c.gstin, '') ILIKE $${params.length} OR COALESCE(c.tags, '') ILIKE $${params.length})`;
+          where += ` AND (c.name ILIKE $${params.length} OR c.phone ILIKE $${params.length} OR COALESCE(c.email, '') ILIKE $${params.length} OR COALESCE(c.gstin, '') ILIKE $${params.length} OR COALESCE(c.tags, '') ILIKE $${params.length} OR COALESCE(c.address, '') ILIKE $${params.length})`;
         }
 
         const countRes = await client.query<{ cnt: string }>(
@@ -90,7 +97,7 @@ customersRouter.get(
                )
            ) stats ON TRUE
            WHERE ${where}
-           ORDER BY COALESCE(stats.last_order_at, c.created_at) DESC, c.name ASC
+           ORDER BY ${orderBy}
            LIMIT $${params.length - 1} OFFSET $${params.length}`,
           params
         );

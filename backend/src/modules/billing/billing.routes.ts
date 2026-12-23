@@ -12,6 +12,7 @@ import { validateBody } from '../../middleware/validate.js';
 import { writeAuditLog } from '../../utils/audit.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
 import { recalculateAndSaveOrder } from '../orders/orders.recalc.js';
+import { sendPendingKotForOrder } from '../kot/kot.service.js';
 import type { PoolClient } from 'pg';
 
 export const billingRouter = Router();
@@ -80,13 +81,18 @@ billingRouter.post(
   validateBody(
     z.object({
       orderId: z.string().uuid(),
-      idempotencyKey: z.string().trim().min(4).max(120).optional()
+      idempotencyKey: z.string().trim().min(4).max(120).optional(),
+      sendPendingKot: z.boolean().optional().default(false)
     })
   ),
   async (req, res, next) => {
     try {
       const idempKey =
         (req.get('Idempotency-Key') || req.body.idempotencyKey || '').trim() || null;
+      const canAutoSendKot =
+        Boolean(req.body.sendPendingKot) &&
+        (req.auth!.permissions.includes('kot:send') ||
+          req.auth!.permissions.includes('pos:create_order'));
 
       const invoice = await withReqTenant(req, async (client) => {
         if (idempKey) {
@@ -95,7 +101,12 @@ billingRouter.post(
             [req.auth!.tenantId, idempKey]
           );
           if (existingByKey.rows[0]) {
-            return fetchHydratedInvoice(client, req.auth!.tenantId!, existingByKey.rows[0].id);
+            const hydrated = await fetchHydratedInvoice(
+              client,
+              req.auth!.tenantId!,
+              existingByKey.rows[0].id
+            );
+            return { ...hydrated, generatedKotTickets: [] };
           }
         }
 
@@ -122,13 +133,29 @@ billingRouter.post(
           throw new ConflictError('Cannot generate an invoice for a cancelled order');
         }
 
+        let generatedKotTickets: any[] = [];
+        if (canAutoSendKot && !['paid', 'cancelled'].includes(ord.status)) {
+          generatedKotTickets = await sendPendingKotForOrder(client, {
+            tenantId: req.auth!.tenantId!,
+            orderId: ord.id,
+            actorUserId: req.auth!.userId,
+            actorUsername: req.auth!.username,
+            ipAddress: req.ip
+          });
+        }
+
         // Check if active non-void invoice already exists for this order
         const existingInv = await client.query<{ id: string }>(
           `SELECT id FROM invoices WHERE order_id = $1 AND tenant_id = $2 AND status <> 'void' LIMIT 1`,
           [ord.id, req.auth!.tenantId]
         );
         if (existingInv.rows[0]) {
-          return fetchHydratedInvoice(client, req.auth!.tenantId!, existingInv.rows[0].id);
+          const hydrated = await fetchHydratedInvoice(
+            client,
+            req.auth!.tenantId!,
+            existingInv.rows[0].id
+          );
+          return { ...hydrated, generatedKotTickets };
         }
 
         // Recalculate server-side before snapping invoice
@@ -312,7 +339,8 @@ billingRouter.post(
           ipAddress: req.ip
         });
 
-        return fetchHydratedInvoice(client, req.auth!.tenantId!, invoiceId);
+        const hydrated = await fetchHydratedInvoice(client, req.auth!.tenantId!, invoiceId);
+        return { ...hydrated, generatedKotTickets };
       });
 
       res.status(201).json({ success: true, data: invoice });

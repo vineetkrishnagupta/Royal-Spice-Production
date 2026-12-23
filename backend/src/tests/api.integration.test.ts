@@ -1045,4 +1045,71 @@ describe('Restaurant POS SaaS End-to-End Integration & Acceptance Tests', () => 
     expect(Array.isArray(saOps.body.data.tables)).toBe(true);
     expect(saOps.body.data.settings).toBeTruthy();
   });
+
+  it('16. Bill & Pay (sendPendingKot: true) auto-creates KOT for unsent items on new or already-billed orders', async () => {
+    // Part A: Fresh order with unsent item calls Bill & Pay (sendPendingKot: true)
+    const ordRes = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        orderType: 'takeaway',
+        items: [{ menuItemId: tenantAItemId, quantity: 2 }]
+      });
+    expect(ordRes.status).toBe(201);
+    const orderId = ordRes.body.data.id;
+
+    const billRes = await request(app)
+      .post('/api/v1/billing/invoices')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        orderId,
+        idempotencyKey: `inv-autokot-${orderId}-v1`,
+        sendPendingKot: true
+      });
+    expect(billRes.status).toBe(201);
+    expect(Array.isArray(billRes.body.data.generatedKotTickets)).toBe(true);
+    expect(billRes.body.data.generatedKotTickets.length).toBeGreaterThanOrEqual(1);
+
+    const ordAfter = await request(app)
+      .get(`/api/v1/orders/${orderId}`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(ordAfter.status).toBe(200);
+    expect(ordAfter.body.data.status).toBe('billed');
+    expect(ordAfter.body.data.items[0].kot_sent_qty).toBe(2);
+    expect(ordAfter.body.data.kotTickets.length).toBeGreaterThanOrEqual(1);
+
+    // Part B: Existing billed order with leftover unsent items flushes KOT on Collect Payment without duplicating invoice
+    const ordBRes = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        orderType: 'takeaway',
+        items: [{ menuItemId: tenantAItemId, quantity: 1 }]
+      });
+    const ordBId = ordBRes.body.data.id;
+
+    const legacyInvRes = await request(app)
+      .post('/api/v1/billing/invoices')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ orderId: ordBId, idempotencyKey: `inv-legacy-${ordBId}-v1` });
+    expect(legacyInvRes.status).toBe(201);
+
+    const collectRes = await request(app)
+      .post('/api/v1/billing/invoices')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        orderId: ordBId,
+        idempotencyKey: `inv-collect-${ordBId}-v2`,
+        sendPendingKot: true
+      });
+    expect(collectRes.status).toBe(201);
+    expect(collectRes.body.data.id).toBe(legacyInvRes.body.data.id);
+    expect(collectRes.body.data.generatedKotTickets.length).toBe(1);
+
+    const ordBAfter = await request(app)
+      .get(`/api/v1/orders/${ordBId}`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(ordBAfter.body.data.items[0].kot_sent_qty).toBe(1);
+    expect(ordBAfter.body.data.kotTickets.length).toBe(1);
+  });
 });
