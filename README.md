@@ -1,6 +1,6 @@
 # Super Admin Console (`superadmin/`)
 
-Standalone React + Vite + Tailwind CSS application for SaaS Platform Operators (Super Admin). Deployable independently on its own server/domain (e.g. `https://admin.yourdomain.com`).
+Standalone React + Vite + Tailwind CSS application for Platform Operators (Super Admin). Deployable independently on its own server/domain (e.g. `https://admin.yourdomain.com`).
 
 ## Setup & Commands
 ```bash

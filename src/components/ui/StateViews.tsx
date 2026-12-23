@@ -58,7 +58,7 @@ export function DashboardSkeleton({ cards = 4 }: { cards?: number }) {
         </div>
       </div>
 
-      {/* Row 1: Primary SaaS KPIs */}
+      {/* Row 1: Primary Platform KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {Array.from({ length: cards }).map((_, idx) => (
           <div key={idx} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">

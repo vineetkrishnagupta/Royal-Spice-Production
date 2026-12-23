@@ -2,7 +2,7 @@
   "name": "restaurant-pos-superadmin",
   "version": "1.0.0",
   "private": true,
-  "description": "Standalone Super Admin Console for Restaurant POS SaaS",
+  "description": "Standalone Super Admin Console for Restaurant POS Platform",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5174",
