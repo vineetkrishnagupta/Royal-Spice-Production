@@ -60,7 +60,7 @@ export async function withTenantContext<T>(
 
 /**
  * Executes queries as Super Admin. Note: RLS permits Super Admin inspection
- * on SaaS tables and SELECT inspection on tenant operational tables while
+ * on platform tables and SELECT inspection on tenant operational tables while
  * tenant routes remain strictly blocked from Super Admin tokens.
  */
 export async function withSuperAdminContext<T>(

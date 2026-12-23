@@ -2,7 +2,7 @@
   "name": "restaurant-pos-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "Standalone Node.js + Express REST API for Restaurant POS SaaS",
+  "description": "Standalone Node.js + Express REST API for Restaurant POS Platform",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",

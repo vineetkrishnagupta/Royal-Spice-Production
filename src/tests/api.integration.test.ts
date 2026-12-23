@@ -14,7 +14,7 @@ const TINY_PNG = Buffer.from(
   'base64'
 );
 
-describe('Restaurant POS SaaS End-to-End Integration & Acceptance Tests', () => {
+describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', () => {
   let superAdminToken = '';
   let tenantAToken = '';
   let tenantASlug = '';

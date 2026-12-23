@@ -67,7 +67,7 @@ BEGIN
   END LOOP;
 END $$;
 
--- Tables accessible to their own tenant OR to Super Admin for SaaS administration (non-transactional)
+-- Tables accessible to their own tenant OR to Super Admin for platform administration (non-transactional)
 ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tenants FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenants_isolation_policy ON tenants;
