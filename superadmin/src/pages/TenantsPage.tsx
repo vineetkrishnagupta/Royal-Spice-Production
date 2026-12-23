@@ -510,7 +510,7 @@ export function TenantsPage() {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">SaaS Plan</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Subscription Plan</label>
               <select value={createForm.planCode} onChange={(e) => setCreateForm({ ...createForm, planCode: e.target.value })} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
                 {plans.map((p) => (
                   <option key={p.id} value={p.code}>{p.name} (₹{p.price_inr} / {p.billing_cycle})</option>
@@ -670,7 +670,7 @@ export function TenantsPage() {
       <Modal isOpen={Boolean(subTarget)} onClose={() => setSubTarget(null)} title={`Manage Subscription — ${subTarget?.display_name || ''}`}>
         <form onSubmit={handleSaveSubscription} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium mb-1">SaaS Plan</label>
+            <label className="block text-sm font-medium mb-1">Subscription Plan</label>
             <select
               value={subForm.planId}
               onChange={(e) => {

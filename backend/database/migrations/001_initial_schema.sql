@@ -1,4 +1,4 @@
--- Migration 001: Initial Multi-Tenant Restaurant POS SaaS Schema
+-- Migration 001: Initial Multi-Tenant Restaurant POS Schema
 -- PostgreSQL / Supabase PostgreSQL compatible (NO Supabase Auth used)
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;

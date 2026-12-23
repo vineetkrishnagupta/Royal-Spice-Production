@@ -1,12 +1,29 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Eye, EyeOff } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Lock,
+  Mail,
+  Phone,
+  Sparkles,
+  Store,
+  User,
+  Wand2
+} from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { AuthShell } from '../../components/auth/AuthShell';
 import { api, ApiError } from '../../services/api';
 import type { SessionData } from '../../types/api';
 import { useToast } from '../../components/ui/ToastContext';
 import { SearchableSelect } from '../../components/ui/SearchableSelect';
 import { getCitiesForState, INDIAN_STATE_NAMES } from '../../data/indiaLocations';
+import { generateStrongPassword } from '../../utils/password';
 import {
   sanitizePhoneInput,
   SLUG_CODE_RE,
@@ -14,6 +31,20 @@ import {
   validateEmail,
   validateIndianMobile
 } from '../../utils/validators';
+
+function getPasswordStrength(pw: string, minLen: number) {
+  if (!pw) return { score: 0, label: '', tone: 'bg-slate-200', textTone: 'text-slate-400' };
+  let score = 0;
+  if (pw.length >= minLen) score += 1;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1;
+  if (/\d/.test(pw)) score += 1;
+  if (/[^A-Za-z0-9]/.test(pw) || pw.length >= 12) score += 1;
+
+  if (score <= 1) return { score: 1, label: 'Weak', tone: 'bg-red-500', textTone: 'text-red-600' };
+  if (score === 2) return { score: 2, label: 'Fair', tone: 'bg-amber-500', textTone: 'text-amber-600' };
+  if (score === 3) return { score: 3, label: 'Good', tone: 'bg-blue-500', textTone: 'text-blue-600' };
+  return { score: 4, label: 'Strong', tone: 'bg-emerald-500', textTone: 'text-emerald-600' };
+}
 
 export function RegisterPage() {
   const { publicConfig, setAuthSession } = useAuth();
@@ -47,10 +78,14 @@ export function RegisterPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | undefined>>({});
 
   const cityOptions = useMemo(() => getCitiesForState(form.state), [form.state]);
+  const pwStrength = useMemo(() => getPasswordStrength(form.password, minPwLen), [form.password, minPwLen]);
+  const passwordsMatch =
+    Boolean(form.confirmPassword) && form.password === form.confirmPassword;
 
   const setField = (key: keyof typeof form, value: string | boolean) => {
     setForm((prev) => ({ ...prev, [key]: value }));
     setFieldErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
+    if (error) setError(null);
   };
 
   const validateForm = () => {
@@ -119,82 +154,105 @@ export function RegisterPage() {
     }
   };
 
-  return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-10 px-4 sm:px-6">
-      <div className="max-w-2xl w-full mx-auto">
-        <div className="text-center mb-6">
-          <Link to="/" className="inline-flex items-center gap-2 font-bold text-xl text-slate-900">
-            <span className="w-8 h-8 rounded-lg bg-orange-600 text-white flex items-center justify-center text-sm font-extrabold">
-              VB
-            </span>
-            <span>{publicConfig?.app.name || 'VyaparBite Restaurant POS'}</span>
-          </Link>
-          <h1 className="mt-3 text-2xl font-bold text-slate-900">Register Your Restaurant</h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Create an isolated tenant account and start your guided setup wizard.
-          </p>
-        </div>
+  const inputBase = (hasError?: string, hasIcon = true) =>
+    `w-full rounded-xl border ${hasIcon ? 'pl-10' : 'pl-3.5'} pr-3.5 py-2.5 text-sm transition-colors focus:outline-none ${
+      hasError
+        ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-500/15'
+        : 'border-slate-300 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20'
+    }`;
 
-        <form
-          onSubmit={handleSubmit}
-          className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-8 space-y-5"
-        >
-          {error && (
-            <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-800">
-              {error}
-            </div>
-          )}
+  return (
+    <AuthShell
+      mode="register"
+      maxWidth="wide"
+      title="Register your restaurant"
+      subtitle="Create your isolated tenant account and start your guided POS setup."
+      badge={
+        form.planCode ? (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-orange-800 text-xs font-bold">
+            <Sparkles className="w-3.5 h-3.5" />
+            Selected Plan: {form.planCode.toUpperCase()}
+          </span>
+        ) : null
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-6">
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-200 px-3.5 py-3 text-sm text-red-800 animate-ui-pop"
+          >
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {/* Section 1: Restaurant & Location */}
+        <div className="space-y-4">
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
+            <span className="w-5 h-5 rounded-full bg-orange-100 text-orange-700 text-[11px] font-extrabold flex items-center justify-center">
+              1
+            </span>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+              Restaurant &amp; Location
+            </h2>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
-              <label className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="reg-name" className="block text-sm font-semibold text-slate-700 mb-1.5">
                 Restaurant / Business Name *
               </label>
-              <input
-                type="text"
-                required
-                value={form.restaurantName}
-                onChange={(e) => setField('restaurantName', e.target.value)}
-                placeholder="e.g. Spice Garden Kitchen"
-                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none ${
-                  fieldErrors.restaurantName
-                    ? 'border-red-400 focus:border-red-500'
-                    : 'border-slate-300 focus:border-orange-500'
-                }`}
-              />
+              <div className="relative">
+                <Store className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="reg-name"
+                  type="text"
+                  required
+                  value={form.restaurantName}
+                  onChange={(e) => setField('restaurantName', e.target.value)}
+                  placeholder="e.g. Spice Garden Kitchen"
+                  className={inputBase(fieldErrors.restaurantName)}
+                />
+              </div>
               {fieldErrors.restaurantName && (
                 <p className="mt-1 text-xs text-red-600">{fieldErrors.restaurantName}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                Preferred Restaurant Code (Optional)
+              <label htmlFor="reg-code" className="block text-sm font-semibold text-slate-700 mb-1.5">
+                Restaurant Code <span className="text-xs font-normal text-slate-400">(Optional)</span>
               </label>
-              <input
-                type="text"
-                value={form.restaurantCode}
-                onChange={(e) => setField('restaurantCode', e.target.value)}
-                placeholder="Auto-generated if blank"
-                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none ${
-                  fieldErrors.restaurantCode
-                    ? 'border-red-400 focus:border-red-500'
-                    : 'border-slate-300 focus:border-orange-500'
-                }`}
-              />
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="reg-code"
+                  type="text"
+                  value={form.restaurantCode}
+                  onChange={(e) => setField('restaurantCode', e.target.value)}
+                  placeholder="Auto-generated if blank"
+                  className={inputBase(fieldErrors.restaurantCode)}
+                />
+              </div>
               {fieldErrors.restaurantCode ? (
                 <p className="mt-1 text-xs text-red-600">{fieldErrors.restaurantCode}</p>
               ) : (
-                <span className="text-xs text-slate-400">Optional unique workspace URL slug</span>
+                <span className="mt-1 block text-[11px] text-slate-400">
+                  Unique outlet slug (e.g. spice-garden)
+                </span>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Business Type</label>
+              <label htmlFor="reg-type" className="block text-sm font-semibold text-slate-700 mb-1.5">
+                Business Type
+              </label>
               <select
+                id="reg-type"
                 value={form.businessType}
                 onChange={(e) => setField('businessType', e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white focus:border-orange-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white transition-colors focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 focus:outline-none"
               >
                 <option value="restaurant">Restaurant</option>
                 <option value="cafe">Cafe</option>
@@ -205,99 +263,7 @@ export function RegisterPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Owner Full Name *</label>
-              <input
-                type="text"
-                required
-                value={form.ownerName}
-                onChange={(e) => setField('ownerName', e.target.value)}
-                placeholder="Rajesh Sharma"
-                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none ${
-                  fieldErrors.ownerName
-                    ? 'border-red-400 focus:border-red-500'
-                    : 'border-slate-300 focus:border-orange-500'
-                }`}
-              />
-              {fieldErrors.ownerName && (
-                <p className="mt-1 text-xs text-red-600">{fieldErrors.ownerName}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Owner Username *</label>
-              <input
-                type="text"
-                required
-                minLength={3}
-                value={form.username}
-                onChange={(e) => setField('username', e.target.value)}
-                placeholder="rajesh.spice"
-                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none ${
-                  fieldErrors.username
-                    ? 'border-red-400 focus:border-red-500'
-                    : 'border-slate-300 focus:border-orange-500'
-                }`}
-              />
-              {fieldErrors.username && (
-                <p className="mt-1 text-xs text-red-600">{fieldErrors.username}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Mobile Number *</label>
-              <input
-                type="tel"
-                inputMode="tel"
-                required
-                value={form.mobile}
-                onChange={(e) => setField('mobile', sanitizePhoneInput(e.target.value))}
-                onBlur={() =>
-                  setFieldErrors((prev) => ({
-                    ...prev,
-                    mobile: validateIndianMobile(form.mobile, true)
-                  }))
-                }
-                placeholder="9876543210"
-                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none ${
-                  fieldErrors.mobile
-                    ? 'border-red-400 focus:border-red-500'
-                    : 'border-slate-300 focus:border-orange-500'
-                }`}
-              />
-              {fieldErrors.mobile && (
-                <p className="mt-1 text-xs text-red-600">{fieldErrors.mobile}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                Email {requireEmail ? '*' : '(Optional)'}
-              </label>
-              <input
-                type="email"
-                required={requireEmail}
-                value={form.email}
-                onChange={(e) => setField('email', e.target.value)}
-                onBlur={() =>
-                  setFieldErrors((prev) => ({
-                    ...prev,
-                    email: validateEmail(form.email, requireEmail)
-                  }))
-                }
-                placeholder="owner@restaurant.in"
-                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none ${
-                  fieldErrors.email
-                    ? 'border-red-400 focus:border-red-500'
-                    : 'border-slate-300 focus:border-orange-500'
-                }`}
-              />
-              {fieldErrors.email && (
-                <p className="mt-1 text-xs text-red-600">{fieldErrors.email}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">State *</label>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">State *</label>
               <SearchableSelect
                 value={form.state}
                 options={INDIAN_STATE_NAMES}
@@ -318,7 +284,7 @@ export function RegisterPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">City *</label>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">City *</label>
               <SearchableSelect
                 value={form.city}
                 options={cityOptions}
@@ -335,87 +301,256 @@ export function RegisterPage() {
                 <p className="mt-1 text-xs text-red-600">{fieldErrors.city}</p>
               )}
             </div>
+          </div>
+        </div>
+
+        {/* Section 2: Owner Account & Security */}
+        <div className="space-y-4">
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
+            <span className="w-5 h-5 rounded-full bg-orange-100 text-orange-700 text-[11px] font-extrabold flex items-center justify-center">
+              2
+            </span>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+              Owner Account &amp; Credentials
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="reg-owner" className="block text-sm font-semibold text-slate-700 mb-1.5">
+                Owner Full Name *
+              </label>
+              <div className="relative">
+                <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="reg-owner"
+                  type="text"
+                  required
+                  value={form.ownerName}
+                  onChange={(e) => setField('ownerName', e.target.value)}
+                  placeholder="Rajesh Sharma"
+                  className={inputBase(fieldErrors.ownerName)}
+                />
+              </div>
+              {fieldErrors.ownerName && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.ownerName}</p>
+              )}
+            </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Password *</label>
+              <label htmlFor="reg-username" className="block text-sm font-semibold text-slate-700 mb-1.5">
+                Owner Username *
+              </label>
               <div className="relative">
+                <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
+                  id="reg-username"
+                  type="text"
+                  required
+                  minLength={3}
+                  value={form.username}
+                  onChange={(e) => setField('username', e.target.value)}
+                  placeholder="rajesh.spice"
+                  className={inputBase(fieldErrors.username)}
+                />
+              </div>
+              {fieldErrors.username && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.username}</p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="reg-mobile" className="block text-sm font-semibold text-slate-700 mb-1.5">
+                Mobile Number *
+              </label>
+              <div className="relative">
+                <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="reg-mobile"
+                  type="tel"
+                  inputMode="tel"
+                  required
+                  value={form.mobile}
+                  onChange={(e) => setField('mobile', sanitizePhoneInput(e.target.value))}
+                  onBlur={() =>
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      mobile: validateIndianMobile(form.mobile, true)
+                    }))
+                  }
+                  placeholder="9876543210"
+                  className={inputBase(fieldErrors.mobile)}
+                />
+              </div>
+              {fieldErrors.mobile && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.mobile}</p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="reg-email" className="block text-sm font-semibold text-slate-700 mb-1.5">
+                Email {requireEmail ? '*' : <span className="text-xs font-normal text-slate-400">(Optional)</span>}
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="reg-email"
+                  type="email"
+                  required={requireEmail}
+                  value={form.email}
+                  onChange={(e) => setField('email', e.target.value)}
+                  onBlur={() =>
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      email: validateEmail(form.email, requireEmail)
+                    }))
+                  }
+                  placeholder="owner@restaurant.in"
+                  className={inputBase(fieldErrors.email)}
+                />
+              </div>
+              {fieldErrors.email && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.email}</p>
+              )}
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label htmlFor="reg-password" className="block text-sm font-semibold text-slate-700">
+                  Password *
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pw = generateStrongPassword(Math.max(12, minPwLen));
+                    setForm((prev) => ({ ...prev, password: pw, confirmPassword: pw }));
+                    setShowPassword(true);
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      password: undefined,
+                      confirmPassword: undefined
+                    }));
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-orange-600 hover:underline"
+                >
+                  <Wand2 className="w-3 h-3" /> Auto Generate
+                </button>
+              </div>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="reg-password"
                   type={showPassword ? 'text' : 'password'}
                   required
                   minLength={minPwLen}
                   value={form.password}
                   onChange={(e) => setField('password', e.target.value)}
                   placeholder={`Min ${minPwLen} characters`}
-                  className={`w-full rounded-xl border pl-3.5 pr-10 py-2.5 text-sm focus:outline-none ${
+                  className={`w-full rounded-xl border pl-10 pr-10 py-2.5 text-sm transition-colors focus:outline-none ${
                     fieldErrors.password
-                      ? 'border-red-400 focus:border-red-500'
-                      : 'border-slate-300 focus:border-orange-500'
+                      ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-500/15'
+                      : 'border-slate-300 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20'
                   }`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 rounded"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1.5 rounded-lg"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+              {form.password && (
+                <div className="mt-1.5 flex items-center gap-2">
+                  <div className="grid grid-cols-4 gap-1 flex-1">
+                    {[1, 2, 3, 4].map((step) => (
+                      <span
+                        key={step}
+                        className={`h-1 rounded-full transition-colors ${
+                          pwStrength.score >= step ? pwStrength.tone : 'bg-slate-200'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <span className={`text-[11px] font-bold ${pwStrength.textTone}`}>
+                    {pwStrength.label}
+                  </span>
+                </div>
+              )}
               {fieldErrors.password && (
                 <p className="mt-1 text-xs text-red-600">{fieldErrors.password}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Confirm Password *</label>
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                minLength={minPwLen}
-                value={form.confirmPassword}
-                onChange={(e) => setField('confirmPassword', e.target.value)}
-                placeholder="Re-enter password"
-                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none ${
-                  fieldErrors.confirmPassword
-                    ? 'border-red-400 focus:border-red-500'
-                    : 'border-slate-300 focus:border-orange-500'
-                }`}
-              />
-              {fieldErrors.confirmPassword && (
+              <label htmlFor="reg-confirm" className="block text-sm font-semibold text-slate-700 mb-1.5">
+                Confirm Password *
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="reg-confirm"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={minPwLen}
+                  value={form.confirmPassword}
+                  onChange={(e) => setField('confirmPassword', e.target.value)}
+                  placeholder="Re-enter password"
+                  className={inputBase(fieldErrors.confirmPassword)}
+                />
+              </div>
+              {fieldErrors.confirmPassword ? (
                 <p className="mt-1 text-xs text-red-600">{fieldErrors.confirmPassword}</p>
+              ) : (
+                passwordsMatch && (
+                  <p className="mt-1 text-[11px] font-semibold text-emerald-700 inline-flex items-center gap-1">
+                    <Check className="w-3 h-3" /> Passwords match
+                  </p>
+                )
               )}
             </div>
           </div>
+        </div>
 
-          <label className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer pt-1">
-            <input
-              type="checkbox"
-              checked={form.acceptTerms}
-              onChange={(e) => setForm({ ...form, acceptTerms: e.target.checked })}
-              className="mt-1 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-            />
-            <span>
-              I accept the SaaS Terms of Service and understand that GST & invoice settings must be
-              verified against my business requirements.
-            </span>
-          </label>
+        <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs sm:text-sm text-slate-700 cursor-pointer hover:border-slate-300 transition-colors">
+          <input
+            type="checkbox"
+            checked={form.acceptTerms}
+            onChange={(e) => setField('acceptTerms', e.target.checked)}
+            className="mt-0.5 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+          />
+          <span>
+            I accept the Platform Terms of Service and understand that GST &amp; invoice settings must be
+            verified against my business requirements.
+          </span>
+        </label>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full py-3 rounded-xl bg-orange-600 text-white font-semibold hover:bg-orange-700 disabled:opacity-50"
-          >
-            {submitting ? 'Creating Restaurant Account...' : 'Create Restaurant Account'}
-          </button>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full py-3 px-4 rounded-xl bg-orange-600 text-white text-sm font-bold hover:bg-orange-700 active:scale-[0.99] transition-all disabled:opacity-50 shadow-sm inline-flex items-center justify-center gap-2"
+        >
+          {submitting ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Creating Restaurant Account...</span>
+            </>
+          ) : (
+            <>
+              <span>Create Restaurant Account</span>
+              <ArrowRight className="w-4 h-4" />
+            </>
+          )}
+        </button>
 
-          <p className="text-center text-sm text-slate-600">
-            Already registered?{' '}
-            <Link to="/login" className="text-orange-600 font-semibold hover:underline">
-              Sign in here
-            </Link>
-          </p>
-        </form>
-      </div>
-    </div>
+        <div className="pt-4 border-t border-slate-100 text-center text-xs sm:text-sm text-slate-600">
+          Already registered?{' '}
+          <Link to="/login" className="text-orange-600 font-bold hover:underline">
+            Sign in here
+          </Link>
+        </div>
+      </form>
+    </AuthShell>
   );
 }

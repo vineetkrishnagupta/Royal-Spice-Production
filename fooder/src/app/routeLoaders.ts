@@ -11,7 +11,6 @@ function lazyNamed<T extends Record<string, React.ComponentType<any>>, K extends
 }
 
 export const routeModules = {
-  landing: lazyNamed(() => import('../pages/public/LandingPage'), 'LandingPage'),
   register: lazyNamed(() => import('../pages/public/RegisterPage'), 'RegisterPage'),
   login: lazyNamed(() => import('../pages/public/LoginPage'), 'LoginPage'),
   forgotReset: lazyNamed(
@@ -77,9 +76,8 @@ export function preloadFooderChunk(target: string): void {
   else if (path === '/app/settings') void routeModules.settings.preload();
   else if (path === '/app/subscription') void routeModules.subscription.preload();
   else if (path === '/app/onboarding') void routeModules.onboarding.preload();
-  else if (path === '/login') void routeModules.login.preload();
+  else if (path === '/' || path === '/login') void routeModules.login.preload();
   else if (path === '/register') void routeModules.register.preload();
-  else if (path === '/') void routeModules.landing.preload();
 }
 
 export function preloadCommonFooderChunks(): void {

@@ -11,7 +11,7 @@ Protected endpoints require `Authorization: Bearer <accessToken>`. Refresh token
 ## 1. Public & Authentication (`/api/v1/public`, `/api/v1/auth`)
 
 ### `GET /api/v1/public/config`
-Returns safe non-secret settings from `config.json` and active SaaS plans.
+Returns safe non-secret settings from `config.json` and active subscription plans.
 
 ### `POST /api/v1/auth/register`
 Registers a new restaurant tenant + owner account in a single database transaction.

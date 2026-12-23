@@ -133,7 +133,7 @@ export function PlansPage() {
           </button>
         }
         emptyTitle="No subscription plans yet"
-        emptyDescription="Create your first SaaS plan for restaurants."
+        emptyDescription="Create your first subscription plan for restaurants."
         columns={[
           {
             key: 'name',
@@ -230,7 +230,7 @@ export function PlansPage() {
         ]}
       />
 
-      <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title={editing ? 'Edit SaaS Plan' : 'Create SaaS Plan'} size="lg">
+      <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title={editing ? 'Edit Subscription Plan' : 'Create Subscription Plan'} size="lg">
         <form onSubmit={handleSave} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div><label className="block text-xs font-medium mb-1">Plan Name *</label><input type="text" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div>

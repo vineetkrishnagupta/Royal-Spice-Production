@@ -992,10 +992,10 @@ superAdminRouter.post('/plans', validateBody(PlanSchema), async (req, res, next)
         actorUserId: req.auth!.userId,
         actorUsername: req.auth!.username,
         actorScope: 'super_admin',
-        action: 'SAAS_PLAN_CREATED',
+        action: 'SUBSCRIPTION_PLAN_CREATED',
         entityType: 'subscription_plan',
         entityId: r.rows[0].id,
-        summary: `Created SaaS plan "${b.name}" (₹${b.priceInr}/${b.billingCycle})`,
+        summary: `Created subscription plan "${b.name}" (₹${b.priceInr}/${b.billingCycle})`,
         ipAddress: req.ip
       });
       return r.rows[0];

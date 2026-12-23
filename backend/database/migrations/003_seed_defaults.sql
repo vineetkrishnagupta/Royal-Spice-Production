@@ -28,7 +28,7 @@ INSERT INTO permissions (code, module, name, description) VALUES
   ('reports:export', 'reports', 'Export Reports', 'Export reports to CSV'),
   ('settings:view', 'settings', 'View Settings', 'View restaurant profile, GST, and printer settings'),
   ('settings:manage', 'settings', 'Manage Settings', 'Edit restaurant profile, logo, GST slabs, invoice & printer settings'),
-  ('subscription:view', 'subscription', 'View Subscription', 'View SaaS subscription plan, usage limits, and payment history'),
+  ('subscription:view', 'subscription', 'View Subscription', 'View subscription plan, usage limits, and payment history'),
   ('subscription:manage', 'subscription', 'Manage Subscription', 'Request plan changes or manage subscription billing'),
   ('audit:view', 'audit', 'View Audit Logs', 'View tenant audit trail')
 ON CONFLICT (code) DO NOTHING;

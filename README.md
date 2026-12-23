@@ -1,6 +1,6 @@
-# VyaparBite Restaurant POS SaaS (3 Separate Deployable Projects)
+# VyaparBite Restaurant POS Platform (3 Separate Deployable Projects)
 
-An India-focused, multi-tenant **Restaurant POS SaaS Platform** structured as **three completely independent projects** so you can deploy **Backend API**, **Super Admin Console**, and **Fooder POS App** on three separate servers/domains:
+An India-focused, multi-tenant **Restaurant POS Platform** structured as **three completely independent projects** so you can deploy **Backend API**, **Super Admin Console**, and **Fooder POS App** on three separate servers/domains:
 
 ```text
 pos2/
@@ -18,7 +18,7 @@ Each folder (`backend/`, `fooder/`, `superadmin/`) has its own `package.json`, `
 
 - **Backend (`backend/`)**: Node.js, Express, TypeScript, Zod, `decimal.js`, `pg`, `bcryptjs`, `jsonwebtoken`, `multer` (with optional Supabase Storage). **Supabase Auth is NOT used.**
 - **Fooder App (`fooder/`)**: React 19, TypeScript, Vite, Tailwind CSS (`58mm`/`80mm`/`A4` thermal print templates, POS, KDS, Menu, Tables, Staff, Reports, Settings).
-- **Super Admin App (`superadmin/`)**: React 19, TypeScript, Vite, Tailwind CSS (Platform KPIs, Tenant management, SaaS Plans, Platform Policies, Audit Trail).
+- **Super Admin App (`superadmin/`)**: React 19, TypeScript, Vite, Tailwind CSS (Platform KPIs, Tenant management, Subscription Plans, Platform Policies, Audit Trail).
 - **Database**: Supabase PostgreSQL (or PostgreSQL 15+) with fail-closed Row Level Security (`FORCE ROW LEVEL SECURITY`).
 
 ---

@@ -286,7 +286,7 @@ export function SuperAdminDashboardPage() {
           <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
-                <Activity className="w-3.5 h-3.5" /> Multi-Tenant SaaS Live
+                <Activity className="w-3.5 h-3.5" /> Multi-Tenant Platform Live
               </span>
               <span>
                 <strong>{data.tenants.total}</strong> Active-pool Restaurants ·{' '}
@@ -319,7 +319,7 @@ export function SuperAdminDashboardPage() {
             </div>
           </div>
 
-          {/* Row 1: Primary SaaS KPIs */}
+          {/* Row 1: Primary Platform KPIs */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <Link
               to="/tenants"
@@ -380,7 +380,7 @@ export function SuperAdminDashboardPage() {
 
             <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
               <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase">
-                <span>SaaS Revenue</span>
+                <span>Subscription Revenue</span>
                 <IndianRupee className="w-5 h-5 text-blue-600" />
               </div>
               <div className="text-3xl font-extrabold text-slate-900 mt-2 tabular-nums">
@@ -480,7 +480,7 @@ export function SuperAdminDashboardPage() {
                   <h2 className="font-bold text-slate-900">
                     {trendMode === 'signups'
                       ? 'Restaurant Signups (Last 14 Days · IST)'
-                      : 'Monthly SaaS Revenue (Last 6 Months · IST)'}
+                      : 'Monthly Subscription Revenue (Last 6 Months · IST)'}
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {hoveredChartPoint ? (
@@ -533,7 +533,7 @@ export function SuperAdminDashboardPage() {
                   <BarChart3 className="w-6 h-6 text-slate-300 mb-1.5" />
                   {trendMode === 'signups'
                     ? 'No restaurant registrations in the last 14 days.'
-                    : 'No paid SaaS subscription transactions recorded in the last 6 months yet.'}
+                    : 'No paid subscription transactions recorded in the last 6 months yet.'}
                 </div>
               ) : (
                 <div className="w-full overflow-x-auto">
@@ -650,11 +650,11 @@ export function SuperAdminDashboardPage() {
             </div>
           </div>
 
-          {/* Row 4: SaaS Plan Breakdown + Business Types + Top Cities & Payment Channels */}
+          {/* Row 4: Subscription Plan Breakdown + Business Types + Top Cities & Payment Channels */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3.5">
               <div className="flex items-center justify-between">
-                <h2 className="font-bold text-slate-900">Tenants by SaaS Plan</h2>
+                <h2 className="font-bold text-slate-900">Tenants by Subscription Plan</h2>
                 <Link to="/plans" className="text-xs font-semibold text-orange-600 hover:underline">
                   Edit Plans
                 </Link>
