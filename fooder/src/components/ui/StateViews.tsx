@@ -618,8 +618,11 @@ export function AppShellSkeleton({ pathname = '/app/dashboard' }: { pathname?: s
         </aside>
       )}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="shrink-0 bg-white border-b border-slate-200 px-3 sm:px-6 py-3 flex items-center justify-between gap-3">
-          <Skeleton className="h-6 w-44" />
+        <header className="shrink-0 bg-white border-b border-slate-200 px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-3">
+          <div className="space-y-1.5 py-0.5">
+            <Skeleton className="h-4 w-40 sm:w-48" />
+            <Skeleton className="h-3 w-48 sm:w-64" />
+          </div>
           <div className="flex items-center gap-2">
             <Skeleton className="h-9 w-24 rounded-xl hidden sm:block" />
             <Skeleton className="h-9 w-9 rounded-xl" />

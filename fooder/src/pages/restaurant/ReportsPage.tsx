@@ -32,8 +32,18 @@ import { Tabs } from '../../components/ui/Tabs';
 import {
   DonutBreakdownChart,
   RankedBarListCard,
-  ReportBarChartCard
+  ReportChartExplorer
 } from '../../components/dashboard/DashboardCharts';
+import {
+  buildReportChartDimensions,
+  CHANNEL_COLOR,
+  CHANNEL_LABEL,
+  DIET_COLOR,
+  KOT_STATUS_COLOR,
+  PALETTE_COLORS,
+  PAYMENT_COLOR,
+  STATUS_COLOR
+} from '../../components/reports/reportChartsConfig';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError } from '../../services/api';
@@ -218,53 +228,6 @@ const REPORT_GROUP_LABELS: Array<{ id: ReportGroup; label: string }> = [
 ];
 
 const REPORT_PAGE_SIZES = [10, 25, 50, 100, 250, 500];
-
-const CHANNEL_COLOR: Record<string, string> = {
-  dine_in: '#10b981',
-  takeaway: '#3b82f6',
-  delivery: '#f97316'
-};
-
-const CHANNEL_LABEL: Record<string, string> = {
-  dine_in: 'Dine-In',
-  takeaway: 'Takeaway',
-  delivery: 'Delivery'
-};
-
-const PAYMENT_COLOR: Record<string, string> = {
-  upi: '#10b981',
-  cash: '#3b82f6',
-  card: '#8b5cf6',
-  other: '#f59e0b'
-};
-
-const STATUS_COLOR: Record<string, string> = {
-  paid: '#10b981',
-  billed: '#3b82f6',
-  partially_paid: '#f59e0b',
-  placed: '#6366f1',
-  preparing: '#f97316',
-  ready: '#14b8a6',
-  served: '#0ea5e9',
-  draft: '#94a3b8',
-  cancelled: '#ef4444'
-};
-
-const KOT_STATUS_COLOR: Record<string, string> = {
-  new: '#ef4444',
-  preparing: '#f59e0b',
-  ready: '#10b981',
-  completed: '#3b82f6',
-  cancelled: '#64748b'
-};
-
-const DIET_COLOR: Record<string, string> = {
-  veg: '#16a34a',
-  non_veg: '#dc2626',
-  egg: '#f59e0b'
-};
-
-const PALETTE_COLORS = ['#f97316', '#3b82f6', '#10b981', '#8b5cf6', '#f59e0b', '#ec4899', '#14b8a6'];
 
 function KpiCard({
   label,
@@ -554,6 +517,7 @@ export function ReportsPage() {
   const orderRows: any[] = payload?.rows || [];
   const orderChannels: any[] = payload?.channelBreakdown || [];
   const orderStatuses: any[] = payload?.statusBreakdown || [];
+  const orderPayments: any[] = payload?.paymentBreakdown || [];
 
   const itemRows: any[] = payload?.items || [];
   const categoryRows: any[] = payload?.categories || [];
@@ -588,6 +552,73 @@ export function ReportsPage() {
 
   const auditRows: any[] = payload?.items || [];
   const auditBreakdown: any[] = payload?.actionBreakdown || [];
+
+  const chartExplorerConfig = useMemo(
+    () =>
+      buildReportChartDimensions(tab, {
+        groupBy,
+        salesRows,
+        salesChannels,
+        hourlyRows,
+        orderRows,
+        orderChannels,
+        orderStatuses,
+        orderPayments,
+        itemRows,
+        categoryRows,
+        dietRows,
+        paymentMethods,
+        paymentTrendRows,
+        taxSlabs,
+        taxModes,
+        discountRows,
+        discountByType,
+        cancelledOrderRows,
+        refundByMethod,
+        voidedItemRows,
+        cashierRows,
+        kitchenStations,
+        kitchenStatus,
+        tableRows,
+        floorSummary,
+        customerRows,
+        customerSplit,
+        auditBreakdown,
+        auditRows
+      }),
+    [
+      tab,
+      groupBy,
+      salesRows,
+      salesChannels,
+      hourlyRows,
+      orderRows,
+      orderChannels,
+      orderStatuses,
+      orderPayments,
+      itemRows,
+      categoryRows,
+      dietRows,
+      paymentMethods,
+      paymentTrendRows,
+      taxSlabs,
+      taxModes,
+      discountRows,
+      discountByType,
+      cancelledOrderRows,
+      refundByMethod,
+      voidedItemRows,
+      cashierRows,
+      kitchenStations,
+      kitchenStatus,
+      tableRows,
+      floorSummary,
+      customerRows,
+      customerSplit,
+      auditBreakdown,
+      auditRows
+    ]
+  );
 
   return (
     <AppLayout title={activeReportMeta ? activeReportMeta.title : 'Reports'}>
@@ -1618,81 +1649,22 @@ export function ReportsPage() {
                   )}
                 </>
               ) : (
-                <>
-                  {tab === 'sales' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      <div className="lg:col-span-8 min-w-0">
-                        <ReportBarChartCard
-                          title={`Sales Performance (${groupBy.toUpperCase()})`}
-                          subtitle="Period-wise gross sales and order count"
-                          emptyText="No sales recorded for selected filters."
-                          defaultMode="area"
-                          data={salesRows.map((r) => ({
-                            key: String(r.period),
-                            label: String(r.period),
-                            value: Number(r.gross_sales || 0),
-                            secondaryLabel: `${r.orders} orders · Avg ${formatInr(r.avg_order_value || 0)}`
-                          }))}
-                        />
-                      </div>
-                      <div className="lg:col-span-4 min-w-0">
-                        <DonutBreakdownChart
-                          title="Channel Revenue Split"
-                          subtitle="Dine-In vs Takeaway vs Delivery"
-                          emptyText="No channel revenue in this filter."
-                          segments={salesChannels.map((c) => ({
-                            key: c.order_type,
-                            label: CHANNEL_LABEL[c.order_type] || c.order_type,
-                            value: Number(c.gross_sales || 0),
-                            sublabel: `${c.orders} orders`,
-                            color: CHANNEL_COLOR[c.order_type] || '#64748b'
-                          }))}
-                        />
-                      </div>
-                    </div>
-                  )}
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                  <div className="xl:col-span-8 min-w-0">
+                    <ReportChartExplorer
+                      reportKey={tab}
+                      title={chartExplorerConfig.explorerTitle}
+                      dimensions={chartExplorerConfig.dimensions}
+                    />
+                  </div>
 
-                  {tab === 'hourly' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      <div className="lg:col-span-8 min-w-0">
-                        <ReportBarChartCard
-                          title="Hourly Sales Curve (IST)"
-                          subtitle="Peak rush hours across selected date range"
-                          emptyText="No hourly orders recorded for selected filters."
-                          data={hourlyRows.map((r) => ({
-                            key: String(r.hour),
-                            label: `${Number(r.hour) % 12 || 12}${Number(r.hour) < 12 ? 'a' : 'p'}`,
-                            value: Number(r.gross_sales || 0),
-                            secondaryLabel: `${r.orders} orders · ${r.guests} guests`
-                          }))}
-                        />
-                      </div>
-                      <div className="lg:col-span-4 min-w-0">
-                        <RankedBarListCard
-                          title="Top Rush Hours"
-                          subtitle="Highest revenue time slots"
-                          emptyText="No hourly traffic in selected range."
-                          rows={[...hourlyRows]
-                            .sort((a, b) => Number(b.gross_sales) - Number(a.gross_sales))
-                            .slice(0, 6)
-                            .map((r) => ({
-                              key: String(r.hour),
-                              label: r.hour_label,
-                              amount: Number(r.gross_sales || 0),
-                              countLabel: `${r.orders} ord`
-                            }))}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {tab === 'orders' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div className="xl:col-span-4 min-w-0">
+                    {tab === 'sales' && (
                       <DonutBreakdownChart
-                        title="Sales by Order Channel"
-                        subtitle="Dine-In, Takeaway & Delivery share"
-                        emptyText="No orders in selected filters."
-                        segments={orderChannels.map((c) => ({
+                        title="Channel Revenue Split"
+                        subtitle="Dine-In vs Takeaway vs Delivery"
+                        emptyText="No channel revenue in this filter."
+                        segments={salesChannels.map((c) => ({
                           key: c.order_type,
                           label: CHANNEL_LABEL[c.order_type] || c.order_type,
                           value: Number(c.gross_sales || 0),
@@ -1700,38 +1672,57 @@ export function ReportsPage() {
                           color: CHANNEL_COLOR[c.order_type] || '#64748b'
                         }))}
                       />
-                      <DonutBreakdownChart
-                        title="Orders by Status"
-                        subtitle="Count across order lifecycle states"
-                        emptyText="No orders matching filters."
-                        valueFormatter={countFmt}
-                        segments={orderStatuses.map((s) => ({
-                          key: s.status,
-                          label: String(s.status).replace('_', ' ').toUpperCase(),
-                          value: Number(s.count || 0),
-                          sublabel: formatInr(s.total || 0),
-                          color: STATUS_COLOR[s.status] || '#64748b'
-                        }))}
-                      />
-                    </div>
-                  )}
+                    )}
 
-                  {tab === 'items' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      <div className="lg:col-span-5 min-w-0">
-                        <RankedBarListCard
-                          title="Top 8 Menu Items"
-                          subtitle="Ranked by total sales revenue"
-                          emptyText="No items sold in selected filters."
-                          rows={itemRows.slice(0, 8).map((r) => ({
-                            key: `${r.item_name}-${r.category_name}`,
-                            label: r.item_name,
-                            amount: Number(r.total_sales || 0),
-                            countLabel: `${r.quantity} qty`
+                    {tab === 'hourly' && (
+                      <RankedBarListCard
+                        title="Top Rush Hours"
+                        subtitle="Highest revenue time slots"
+                        emptyText="No hourly traffic in selected range."
+                        rows={[...hourlyRows]
+                          .sort((a, b) => Number(b.gross_sales) - Number(a.gross_sales))
+                          .slice(0, 6)
+                          .map((r) => ({
+                            key: String(r.hour),
+                            label: r.hour_label,
+                            amount: Number(r.gross_sales || 0),
+                            countLabel: `${r.orders} ord`
+                          }))}
+                      />
+                    )}
+
+                    {tab === 'orders' && (
+                      <div className="space-y-4">
+                        <DonutBreakdownChart
+                          title="Payment Method Split"
+                          subtitle="UPI, Cash, Card & Wallet collections across filtered orders"
+                          emptyText="No completed payments in selected filters."
+                          segments={orderPayments.map((pm) => ({
+                            key: pm.payment_method,
+                            label: String(pm.payment_method).toUpperCase(),
+                            value: Number(pm.total_amount || 0),
+                            sublabel: `${pm.orders || 0} ord`,
+                            color: PAYMENT_COLOR[pm.payment_method] || '#64748b'
+                          }))}
+                        />
+                        <DonutBreakdownChart
+                          title="Orders by Status"
+                          subtitle="Count across order lifecycle states"
+                          emptyText="No orders matching filters."
+                          valueFormatter={countFmt}
+                          segments={orderStatuses.map((s) => ({
+                            key: s.status,
+                            label: String(s.status).replace('_', ' ').toUpperCase(),
+                            value: Number(s.count || 0),
+                            sublabel: formatInr(s.total || 0),
+                            color: STATUS_COLOR[s.status] || '#64748b'
                           }))}
                         />
                       </div>
-                      <div className="lg:col-span-4 min-w-0">
+                    )}
+
+                    {tab === 'items' && (
+                      <div className="space-y-4">
                         <RankedBarListCard
                           title="Category Revenue"
                           subtitle="Revenue contribution by menu category"
@@ -1744,8 +1735,6 @@ export function ReportsPage() {
                             countLabel: `${c.quantity} qty`
                           }))}
                         />
-                      </div>
-                      <div className="lg:col-span-3 min-w-0">
                         <DonutBreakdownChart
                           title="Diet Type Mix"
                           subtitle="Veg vs Non-Veg vs Egg"
@@ -1759,309 +1748,148 @@ export function ReportsPage() {
                           }))}
                         />
                       </div>
-                    </div>
-                  )}
+                    )}
 
-                  {tab === 'payments' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      <div className="lg:col-span-7 min-w-0">
-                        <ReportBarChartCard
-                          title="Daily Collections Trend"
-                          subtitle="Total settled payments per day"
-                          emptyText="No payments recorded for selected filters."
-                          defaultMode="area"
-                          data={paymentTrendRows.map((d) => ({
-                            key: String(d.bucket),
-                            label: String(d.bucket),
-                            value: Number(d.gross_sales || 0),
-                            secondaryLabel: `${d.orders} transactions`
-                          }))}
-                        />
-                      </div>
-                      <div className="lg:col-span-5 min-w-0">
-                        <DonutBreakdownChart
-                          title="Collection Split by Method"
-                          subtitle="Cash vs UPI vs Card vs Other"
-                          emptyText="No payment modes matched."
-                          segments={paymentMethods.map((m) => ({
-                            key: m.payment_method,
-                            label: String(m.payment_method).toUpperCase(),
-                            value: Number(m.total_amount || 0),
-                            sublabel: `${m.transactions} tx`,
-                            color: PAYMENT_COLOR[m.payment_method] || '#64748b'
-                          }))}
-                        />
-                      </div>
-                    </div>
-                  )}
+                    {tab === 'payments' && (
+                      <DonutBreakdownChart
+                        title="Collection Split by Method"
+                        subtitle="Cash vs UPI vs Card vs Other"
+                        emptyText="No payment modes matched."
+                        segments={paymentMethods.map((m) => ({
+                          key: m.payment_method,
+                          label: String(m.payment_method).toUpperCase(),
+                          value: Number(m.total_amount || 0),
+                          sublabel: `${m.transactions} tx`,
+                          color: PAYMENT_COLOR[m.payment_method] || '#64748b'
+                        }))}
+                      />
+                    )}
 
-                  {tab === 'taxes' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      <div className="lg:col-span-7 min-w-0">
-                        <ReportBarChartCard
-                          title="GST Collection by Slab (%)"
-                          subtitle="Tax generated across GST percentage tiers"
-                          emptyText="No invoiced GST data in selected filters."
-                          data={taxSlabs.map((r) => ({
-                            key: String(r.tax_rate_percent),
-                            label: `${r.tax_rate_percent}% GST`,
-                            value: Number(r.total_tax || 0),
-                            secondaryLabel: `Taxable ${formatInr(r.taxable_amount || 0)}`
-                          }))}
-                        />
-                      </div>
-                      <div className="lg:col-span-5 min-w-0">
-                        <DonutBreakdownChart
-                          title="Tax Composition (Mode / Slab)"
-                          subtitle="CGST/SGST vs IGST split"
-                          emptyText="No tax invoices recorded."
-                          segments={taxModes.map((m, idx) => ({
-                            key: m.tax_mode,
-                            label: m.tax_mode === 'igst' ? 'IGST (Inter-State)' : 'CGST + SGST',
-                            value: Number(m.total_tax || 0),
-                            sublabel: `${m.invoices} invoices`,
-                            color: PALETTE_COLORS[idx % PALETTE_COLORS.length]
-                          }))}
-                        />
-                      </div>
-                    </div>
-                  )}
+                    {tab === 'taxes' && (
+                      <DonutBreakdownChart
+                        title="Tax Composition (Mode / Slab)"
+                        subtitle="CGST/SGST vs IGST split"
+                        emptyText="No tax invoices recorded."
+                        segments={taxModes.map((m, idx) => ({
+                          key: m.tax_mode,
+                          label: m.tax_mode === 'igst' ? 'IGST (Inter-State)' : 'CGST + SGST',
+                          value: Number(m.total_tax || 0),
+                          sublabel: `${m.invoices} invoices`,
+                          color: PALETTE_COLORS[idx % PALETTE_COLORS.length]
+                        }))}
+                      />
+                    )}
 
-                  {tab === 'discounts' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      <div className="lg:col-span-7 min-w-0">
-                        <ReportBarChartCard
-                          title="Top Discounted Orders"
-                          subtitle="Highest discount value granted per order"
-                          emptyText="No discounted orders in selected filters."
-                          data={[...discountRows]
-                            .sort((a, b) => Number(b.discount_amount) - Number(a.discount_amount))
-                            .slice(0, 12)
-                            .map((r) => ({
-                              key: r.order_number,
-                              label: r.order_number,
-                              value: Number(r.discount_amount || 0),
-                              secondaryLabel: r.discount_reason || r.staff_name || ''
-                            }))}
-                        />
-                      </div>
-                      <div className="lg:col-span-5 min-w-0">
-                        <DonutBreakdownChart
-                          title="Discounts by Type"
-                          subtitle="Percent vs Flat Fixed vs Item-level"
-                          emptyText="No discount breakdown available."
-                          segments={discountByType.map((d, idx) => ({
-                            key: d.discount_type,
-                            label:
-                              d.discount_type === 'percent'
-                                ? 'PERCENT (%)'
-                                : d.discount_type === 'fixed'
-                                ? 'FLAT FIXED (₹)'
-                                : 'ITEM LEVEL',
-                            value: Number(d.total_discount || 0),
-                            sublabel: `${d.orders} orders`,
-                            color: PALETTE_COLORS[idx % PALETTE_COLORS.length]
-                          }))}
-                        />
-                      </div>
-                    </div>
-                  )}
+                    {tab === 'discounts' && (
+                      <DonutBreakdownChart
+                        title="Discounts by Type"
+                        subtitle="Percent vs Flat Fixed vs Item-level"
+                        emptyText="No discount breakdown available."
+                        segments={discountByType.map((d, idx) => ({
+                          key: d.discount_type,
+                          label:
+                            d.discount_type === 'percent'
+                              ? 'PERCENT (%)'
+                              : d.discount_type === 'fixed'
+                              ? 'FLAT FIXED (₹)'
+                              : 'ITEM LEVEL',
+                          value: Number(d.total_discount || 0),
+                          sublabel: `${d.orders} orders`,
+                          color: PALETTE_COLORS[idx % PALETTE_COLORS.length]
+                        }))}
+                      />
+                    )}
 
-                  {tab === 'cancellations' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      <div className="lg:col-span-7 min-w-0">
-                        <ReportBarChartCard
-                          title="Cancelled Orders Impact"
-                          subtitle="Value of cancelled orders"
-                          emptyText="No cancelled orders in selected filters."
-                          data={cancelledOrderRows.slice(0, 12).map((o) => ({
-                            key: o.order_number,
-                            label: o.order_number,
-                            value: Number(o.grand_total || 0),
-                            secondaryLabel: o.cancellation_reason || o.cancelled_by || ''
-                          }))}
-                        />
-                      </div>
-                      <div className="lg:col-span-5 min-w-0">
-                        <DonutBreakdownChart
-                          title="Refunds by Method"
-                          subtitle="Refund channel breakdown"
-                          emptyText="No refunds issued in selected filters."
-                          segments={refundByMethod.map((r) => ({
-                            key: r.refund_method,
-                            label: String(r.refund_method).toUpperCase(),
-                            value: Number(r.total || 0),
-                            sublabel: `${r.count} refund(s)`,
-                            color: PAYMENT_COLOR[r.refund_method] || '#ef4444'
-                          }))}
-                        />
-                      </div>
-                    </div>
-                  )}
+                    {tab === 'cancellations' && (
+                      <DonutBreakdownChart
+                        title="Refunds by Method"
+                        subtitle="Refund channel breakdown"
+                        emptyText="No refunds issued in selected filters."
+                        segments={refundByMethod.map((r) => ({
+                          key: r.refund_method,
+                          label: String(r.refund_method).toUpperCase(),
+                          value: Number(r.total || 0),
+                          sublabel: `${r.count} refund(s)`,
+                          color: PAYMENT_COLOR[r.refund_method] || '#ef4444'
+                        }))}
+                      />
+                    )}
 
-                  {tab === 'cashiers' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      <div className="lg:col-span-7 min-w-0">
-                        <ReportBarChartCard
-                          title="Staff Revenue Leaderboard"
-                          subtitle="Total collections handled by staff member"
-                          emptyText="No staff payments recorded."
-                          data={cashierRows.map((c) => ({
-                            key: c.staff_id || c.cashier_name,
-                            label: c.cashier_name,
-                            value: Number(c.total_collected || 0),
-                            secondaryLabel: `${c.invoice_count} invoices · Avg ${formatInr(c.avg_ticket || 0)}`
-                          }))}
-                        />
-                      </div>
-                      <div className="lg:col-span-5 min-w-0">
-                        <RankedBarListCard
-                          title="Top Staff Collectors"
-                          subtitle="Collections rank"
-                          emptyText="No staff collections in range."
-                          rows={cashierRows.slice(0, 8).map((c) => ({
-                            key: c.staff_id || c.cashier_name,
-                            label: c.cashier_name,
-                            amount: Number(c.total_collected || 0),
-                            countLabel: `${c.payment_count} tx`
-                          }))}
-                        />
-                      </div>
-                    </div>
-                  )}
+                    {tab === 'cashiers' && (
+                      <RankedBarListCard
+                        title="Top Staff Collectors"
+                        subtitle="Collections rank"
+                        emptyText="No staff collections in range."
+                        rows={cashierRows.slice(0, 8).map((c) => ({
+                          key: c.staff_id || c.cashier_name,
+                          label: c.cashier_name,
+                          amount: Number(c.total_collected || 0),
+                          countLabel: `${c.payment_count} tx`
+                        }))}
+                      />
+                    )}
 
-                  {tab === 'kitchen' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      <div className="lg:col-span-7 min-w-0">
-                        <ReportBarChartCard
-                          title="KOT Volume by Kitchen Station"
-                          subtitle="Total KOTs routed per station"
-                          emptyText="No kitchen tickets fired in selected range."
-                          valueType="number"
-                          data={kitchenStations.map((st) => ({
-                            key: st.station_name,
-                            label: st.station_name,
-                            value: Number(st.total_kots || 0),
-                            secondaryLabel: `${st.items_count} items · Avg ${st.avg_prep_minutes}m`
-                          }))}
-                        />
-                      </div>
-                      <div className="lg:col-span-5 min-w-0">
-                        <DonutBreakdownChart
-                          title="KOT Ticket Lifecycle"
-                          subtitle="Count across preparation stages"
-                          emptyText="No KOT statuses found."
-                          valueFormatter={countFmt}
-                          segments={kitchenStatus.map((s) => ({
-                            key: s.status,
-                            label: String(s.status).toUpperCase(),
-                            value: Number(s.count || 0),
-                            color: KOT_STATUS_COLOR[s.status] || '#64748b'
-                          }))}
-                        />
-                      </div>
-                    </div>
-                  )}
+                    {tab === 'kitchen' && (
+                      <DonutBreakdownChart
+                        title="KOT Ticket Lifecycle"
+                        subtitle="Count across preparation stages"
+                        emptyText="No KOT statuses found."
+                        valueFormatter={countFmt}
+                        segments={kitchenStatus.map((s) => ({
+                          key: s.status,
+                          label: String(s.status).toUpperCase(),
+                          value: Number(s.count || 0),
+                          color: KOT_STATUS_COLOR[s.status] || '#64748b'
+                        }))}
+                      />
+                    )}
 
-                  {tab === 'tables' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      <div className="lg:col-span-7 min-w-0">
-                        <ReportBarChartCard
-                          title="Top Performing Tables"
-                          subtitle="Gross revenue per dining table"
-                          emptyText="No dine-in table sales in selected range."
-                          data={tableRows
-                            .filter((t) => Number(t.gross_sales || 0) > 0)
-                            .slice(0, 12)
-                            .map((t) => ({
-                              key: t.id,
-                              label: `Tbl ${t.table_number}`,
-                              value: Number(t.gross_sales || 0),
-                              secondaryLabel: `${t.floor_section} · ${t.orders_count} orders`
-                            }))}
-                        />
-                      </div>
-                      <div className="lg:col-span-5 min-w-0">
-                        <DonutBreakdownChart
-                          title="Revenue by Floor Section"
-                          subtitle="Hall / Patio / Lounge split"
-                          emptyText="No floor sales recorded."
-                          segments={floorSummary.map((fl, idx) => ({
-                            key: fl.floor_section,
-                            label: fl.floor_section,
-                            value: Number(fl.gross_sales || 0),
-                            sublabel: `${fl.orders_count} orders`,
-                            color: PALETTE_COLORS[idx % PALETTE_COLORS.length]
-                          }))}
-                        />
-                      </div>
-                    </div>
-                  )}
+                    {tab === 'tables' && (
+                      <DonutBreakdownChart
+                        title="Revenue by Floor Section"
+                        subtitle="Hall / Patio / Lounge split"
+                        emptyText="No floor sales recorded."
+                        segments={floorSummary.map((fl, idx) => ({
+                          key: fl.floor_section,
+                          label: fl.floor_section,
+                          value: Number(fl.gross_sales || 0),
+                          sublabel: `${fl.orders_count} orders`,
+                          color: PALETTE_COLORS[idx % PALETTE_COLORS.length]
+                        }))}
+                      />
+                    )}
 
-                  {tab === 'customers' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      <div className="lg:col-span-7 min-w-0">
-                        <RankedBarListCard
-                          title="Top Spending Customers"
-                          subtitle="Highest spenders in selected date range"
-                          emptyText="No customer spend recorded."
-                          rows={customerRows.slice(0, 8).map((c) => ({
-                            key: c.customer_key,
-                            label: c.customer_phone && c.customer_phone !== '—' ? `${c.customer_name} (${c.customer_phone})` : c.customer_name,
-                            amount: Number(c.total_spent || 0),
-                            countLabel: `${c.orders_count} ord`
-                          }))}
-                        />
-                      </div>
-                      <div className="lg:col-span-5 min-w-0">
-                        <DonutBreakdownChart
-                          title="Repeat vs Single Visit Spend"
-                          subtitle="Customer retention revenue split"
-                          emptyText="No customer transactions."
-                          segments={customerSplit.map((cs, idx) => ({
-                            key: cs.label,
-                            label: cs.label,
-                            value: Number(cs.value || 0),
-                            sublabel: `${cs.count} guests`,
-                            color: idx === 0 ? '#10b981' : '#3b82f6'
-                          }))}
-                        />
-                      </div>
-                    </div>
-                  )}
+                    {tab === 'customers' && (
+                      <DonutBreakdownChart
+                        title="Repeat vs Single Visit Spend"
+                        subtitle="Customer retention revenue split"
+                        emptyText="No customer transactions."
+                        segments={customerSplit.map((cs, idx) => ({
+                          key: cs.label,
+                          label: cs.label,
+                          value: Number(cs.value || 0),
+                          sublabel: `${cs.count} guests`,
+                          color: idx === 0 ? '#10b981' : '#3b82f6'
+                        }))}
+                      />
+                    )}
 
-                  {tab === 'audit' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      <div className="lg:col-span-7 min-w-0">
-                        <ReportBarChartCard
-                          title="Activity Frequency by Action Type"
-                          subtitle="Most common audit events in selected window"
-                          emptyText="No audit activity matched."
-                          valueType="number"
-                          data={auditBreakdown.map((ab) => ({
-                            key: ab.action,
-                            label: ab.action,
-                            value: Number(ab.count || 0)
-                          }))}
-                        />
-                      </div>
-                      <div className="lg:col-span-5 min-w-0">
-                        <DonutBreakdownChart
-                          title="Audit Event Distribution"
-                          subtitle="Breakdown of top recorded actions"
-                          emptyText="No audit records."
-                          valueFormatter={countFmt}
-                          segments={auditBreakdown.slice(0, 6).map((ab, idx) => ({
-                            key: ab.action,
-                            label: ab.action,
-                            value: Number(ab.count || 0),
-                            color: PALETTE_COLORS[idx % PALETTE_COLORS.length]
-                          }))}
-                        />
-                      </div>
-                    </div>
-                  )}
-                </>
+                    {tab === 'audit' && (
+                      <DonutBreakdownChart
+                        title="Audit Event Distribution"
+                        subtitle="Breakdown of top recorded actions"
+                        emptyText="No audit records."
+                        valueFormatter={countFmt}
+                        segments={auditBreakdown.slice(0, 6).map((ab, idx) => ({
+                          key: ab.action,
+                          label: ab.action,
+                          value: Number(ab.count || 0),
+                          color: PALETTE_COLORS[idx % PALETTE_COLORS.length]
+                        }))}
+                      />
+                    )}
+                  </div>
+                </div>
               )}
             </div>
           </div>
