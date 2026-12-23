@@ -7,7 +7,6 @@ import { ProtectedRoute } from './components/ui/ProtectedRoute';
 import { PersistentFooderShell } from './components/ui/AppLayout';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 
-const LandingPage = routeModules.landing.Component;
 const RegisterPage = routeModules.register.Component;
 const LoginPage = routeModules.login.Component;
 const ForgotResetPasswordPage = routeModules.forgotReset.Component;
@@ -40,20 +39,13 @@ function PublicRouteFallback() {
 
 export function App() {
   return (
-    <ErrorBoundary homePath="/">
+    <ErrorBoundary homePath="/login">
       <AuthProvider>
         <ToastProvider>
           <BrowserRouter>
             <Routes>
               {/* Public routes keep their own compact Suspense fallback */}
-              <Route
-                path="/"
-                element={
-                  <Suspense fallback={<PublicRouteFallback />}>
-                    <LandingPage />
-                  </Suspense>
-                }
-              />
+              <Route path="/" element={<Navigate to="/login" replace />} />
               <Route
                 path="/register"
                 element={
@@ -238,7 +230,7 @@ export function App() {
                 <Route path="change-password" element={<Navigate to="/app/settings?tab=password" replace />} />
               </Route>
 
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<Navigate to="/login" replace />} />
             </Routes>
           </BrowserRouter>
         </ToastProvider>

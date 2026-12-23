@@ -96,7 +96,7 @@ export function SubscriptionPage() {
           />
 
           <div className="rounded-xl bg-slate-100 border border-slate-200 p-4 text-xs text-slate-600">
-            Manual billing mode is currently active. To upgrade or renew your SaaS plan, please contact your platform administrator with your Restaurant Code.
+            Manual billing mode is currently active. To upgrade or renew your subscription plan, please contact your platform administrator with your Restaurant Code.
           </div>
         </div>
       )}
