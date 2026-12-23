@@ -780,10 +780,32 @@ reportsRouter.get('/orders', requirePermission('reports:view'), async (req, res,
         wb.params
       );
 
+      const paySql = f.paymentMethod
+        ? `${wb.sql()} AND p.payment_method = $${wb.params.length + 1}`
+        : wb.sql();
+      const payParams = f.paymentMethod ? [...wb.params, f.paymentMethod] : wb.params;
+
+      const paymentRes = await client.query(
+        `SELECT p.payment_method,
+                COUNT(DISTINCT o.id)::int AS orders,
+                COUNT(p.id)::int AS transactions,
+                COALESCE(SUM(p.amount), 0)::numeric(12,2) AS total_amount
+         FROM payments p
+         JOIN orders o ON o.id = p.order_id AND o.tenant_id = p.tenant_id
+         LEFT JOIN dining_tables dt ON dt.id = o.table_id
+         WHERE p.status = 'completed'
+           AND o.status <> 'cancelled'
+           AND ${paySql}
+         GROUP BY p.payment_method
+         ORDER BY total_amount DESC`,
+        payParams
+      );
+
       return {
         rows: listRes.rows,
         channelBreakdown: channelRes.rows,
-        statusBreakdown: statusRes.rows
+        statusBreakdown: statusRes.rows,
+        paymentBreakdown: paymentRes.rows
       };
     });
 
