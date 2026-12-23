@@ -46,6 +46,77 @@ export function todayDateInputIst(): string {
   return `${y}-${m}-${d}`;
 }
 
+const TIME_HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function parseTimeHHMM(value: string | null | undefined, fallbackMinutes = 240): number {
+  if (!value || !TIME_HHMM_RE.test(value.trim())) return fallbackMinutes;
+  const [h, m] = value.trim().split(':');
+  return Number(h) * 60 + Number(m);
+}
+
+export function formatMinutesHHMM(totalMinutes: number): string {
+  const norm = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(norm / 60)).padStart(2, '0')}:${String(norm % 60).padStart(2, '0')}`;
+}
+
+export function formatTime12hHHMM(hhmm: string | null | undefined): string {
+  const mins = parseTimeHHMM(hhmm, 0);
+  const h24 = Math.floor(mins / 60);
+  const m = mins % 60;
+  const period = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
+}
+
+export function isOvernightSchedule(openingTime: string, closingTime: string): boolean {
+  return parseTimeHHMM(closingTime, 1410) < parseTimeHHMM(openingTime, 540);
+}
+
+export function isCutoffInsideServiceWindow(
+  dayResetTime: string,
+  openingTime: string,
+  closingTime: string
+): boolean {
+  const cutoff = parseTimeHHMM(dayResetTime, 240);
+  const open = parseTimeHHMM(openingTime, 540);
+  const close = parseTimeHHMM(closingTime, 1410);
+  if (open === close) return false;
+  if (close > open) return cutoff > open && cutoff < close;
+  return cutoff > open || cutoff < close;
+}
+
+export function suggestDayResetTime(openingTime: string, closingTime: string): string {
+  const open = parseTimeHHMM(openingTime, 540);
+  const close = parseTimeHHMM(closingTime, 1410);
+  if (open === close) return '04:00';
+  const gap = close < open ? open - close : 1440 - close + open;
+  if (gap <= 0) return '04:00';
+  return formatMinutesHHMM(close + Math.min(60, Math.floor(gap / 2)));
+}
+
+export function computeBusinessDateIst(dayResetTime = '04:00', now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(now);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value || 0);
+  const year = get('year');
+  const month = get('month');
+  const day = get('day');
+  const hour = get('hour') === 24 ? 0 : get('hour');
+  const minute = get('minute');
+  const currentMins = hour * 60 + minute;
+  const cutoff = parseTimeHHMM(dayResetTime, 240);
+  const ms =
+    currentMins < cutoff ? Date.UTC(year, month - 1, day - 1) : Date.UTC(year, month - 1, day);
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
 const ONES = [
   '',
   'One',

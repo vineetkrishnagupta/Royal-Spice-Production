@@ -405,9 +405,9 @@ export function OrdersPage() {
             rows={orders}
             rowKey={(o) => o.id}
             searchable
-            searchPlaceholder="Search order #, table, customer, or mobile..."
+            searchPlaceholder="Search order #, serial #0, table, customer, or mobile..."
             searchAccessor={(o) =>
-              `${o.order_number} ${o.table_number || ''} ${o.customer_name || ''} ${o.customer_phone || ''} ${o.status}`
+              `${o.order_number} ${o.order_serial_number !== undefined && o.order_serial_number !== null ? `#${o.order_serial_number} ${o.order_serial_number}` : ''} ${o.table_number || ''} ${o.customer_name || ''} ${o.customer_phone || ''} ${o.status}`
             }
             initialSortKey="date"
             initialSortDir="desc"
@@ -472,8 +472,18 @@ export function OrdersPage() {
                     onClick={() => navigate(`/app/orders/${o.id}`)}
                     className="text-left group"
                   >
-                    <div className="font-bold text-slate-900 group-hover:text-orange-600 transition-colors">
-                      {o.order_number}
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-bold text-slate-900 group-hover:text-orange-600 transition-colors">
+                        {o.order_number}
+                      </span>
+                      {o.order_serial_number !== undefined && o.order_serial_number !== null && (
+                        <span
+                          className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono font-semibold text-slate-600"
+                          title="Lifetime running order serial (day-independent)"
+                        >
+                          #{o.order_serial_number}
+                        </span>
+                      )}
                     </div>
                     <div className="text-xs text-slate-500 uppercase">
                       {o.order_type?.replace('_', ' ')} {o.table_number ? `· Table ${o.table_number}` : ''}
@@ -641,9 +651,9 @@ export function OrdersPage() {
             rows={kots}
             rowKey={(kt) => kt.id}
             searchable
-            searchPlaceholder="Search KOT #, order #, table, station, or item..."
+            searchPlaceholder="Search KOT #, serial #0, order #, table, station, or item..."
             searchAccessor={(kt) =>
-              `${kt.kot_number} ${kt.order_number || ''} ${kt.table_number || ''} ${kt.station_name || ''} ${(kt.items || [])
+              `${kt.kot_number} ${kt.kot_serial_number !== undefined && kt.kot_serial_number !== null ? `#${kt.kot_serial_number} ${kt.kot_serial_number}` : ''} ${kt.order_number || ''} ${kt.order_serial_number !== undefined && kt.order_serial_number !== null ? `#${kt.order_serial_number}` : ''} ${kt.table_number || ''} ${kt.station_name || ''} ${(kt.items || [])
                 .map((i: any) => i.item_name)
                 .join(' ')}`
             }
@@ -719,6 +729,14 @@ export function OrdersPage() {
                   <div>
                     <div className="flex items-center gap-1.5">
                       <span className="font-bold text-slate-900">{kt.kot_number}</span>
+                      {kt.kot_serial_number !== undefined && kt.kot_serial_number !== null && (
+                        <span
+                          className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono font-semibold text-slate-600"
+                          title="Lifetime running KOT serial (day-independent)"
+                        >
+                          #{kt.kot_serial_number}
+                        </span>
+                      )}
                       {Number(kt.print_count || 1) > 1 && (
                         <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-600">
                           Printed {kt.print_count}x
@@ -743,6 +761,11 @@ export function OrdersPage() {
                       <span className="font-bold text-slate-900 group-hover:text-orange-600 transition-colors">
                         {kt.order_number}
                       </span>
+                      {kt.order_serial_number !== undefined && kt.order_serial_number !== null && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono font-semibold text-slate-600">
+                          #{kt.order_serial_number}
+                        </span>
+                      )}
                       {kt.order_status && (
                         <span
                           className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold capitalize ${

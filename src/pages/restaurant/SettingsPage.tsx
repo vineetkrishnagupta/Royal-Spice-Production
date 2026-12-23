@@ -22,7 +22,8 @@ import {
   EyeOff,
   Wand2,
   Copy,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Clock
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -35,7 +36,15 @@ import { FormSkeleton } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
-import type { PosSettingsConfig } from '../../types/api';
+import type { PosSettingsConfig, TenantSequencePreview } from '../../types/api';
+import {
+  computeBusinessDateIst,
+  formatDateIst,
+  formatTime12hHHMM,
+  isCutoffInsideServiceWindow,
+  isOvernightSchedule,
+  suggestDayResetTime
+} from '../../utils/format';
 import { usePlatformCapabilities } from '../../utils/platform';
 import {
   getCitiesForState,
@@ -80,7 +89,14 @@ const DEFAULT_POS_FORM: PosSettingsConfig = {
   autoPrintBill: true,
   defaultKdsView: 'grid',
   kdsAutoRefreshSeconds: 10,
-  kdsLateWarningMinutes: 15
+  kdsLateWarningMinutes: 15,
+  openingTime: '09:00',
+  closingTime: '23:30',
+  dayResetTime: '04:00',
+  orderDailyStartNumber: 1,
+  orderRunningStartNumber: 0,
+  kotDailyStartNumber: 1,
+  kotRunningStartNumber: 0
 };
 
 export function SettingsPage() {
@@ -141,6 +157,9 @@ export function SettingsPage() {
 
   const [tenant, setTenant] = useState<any>(() => initialProfile?.tenant || null);
   const [settings, setSettings] = useState<any>(() => initialProfile?.settings || {});
+  const [sequenceStatus, setSequenceStatus] = useState<TenantSequencePreview | null>(
+    () => initialProfile?.sequenceStatus || null
+  );
   const [taxRates, setTaxRates] = useState<any[]>(() => initialProfile?.taxRates || []);
   const [branches, setBranches] = useState<any[]>(() => initialProfile?.branches || []);
   const [printers, setPrinters] = useState<any[]>(() => initialProfile?.printers || []);
@@ -181,6 +200,7 @@ export function SettingsPage() {
         loadedSettings.state = resolveIndianStateName(loadedSettings.state) || loadedSettings.state;
       }
       setSettings(loadedSettings);
+      setSequenceStatus(data.sequenceStatus || null);
       setProfileErrors({});
       setTaxRates(data.taxRates || []);
       setBranches(data.branches || []);
@@ -273,18 +293,23 @@ export function SettingsPage() {
     try {
       const nextKotPrefix = (settings.kot_prefix || 'KOT').trim().toUpperCase() || 'KOT';
       const nextOrderPrefix = (settings.order_prefix || 'ORD').trim().toUpperCase() || 'ORD';
-      const [res] = await Promise.all([
-        api.patch<{ posSettings: PosSettingsConfig }>('/restaurant/pos-settings', posForm),
-        api.patch('/restaurant/profile', {
-          kotPrefix: nextKotPrefix,
-          orderPrefix: nextOrderPrefix
-        })
-      ]);
+      const profRes = await api.patch<{ settings: any }>('/restaurant/profile', {
+        kotPrefix: nextKotPrefix,
+        orderPrefix: nextOrderPrefix
+      });
+      const res = await api.patch<{ posSettings: PosSettingsConfig; sequenceStatus?: TenantSequencePreview }>(
+        '/restaurant/pos-settings',
+        posForm
+      );
       if (res?.posSettings) {
         setPosForm(res.posSettings);
       }
+      if (res?.sequenceStatus) {
+        setSequenceStatus(res.sequenceStatus);
+      }
       setSettings((prev: any) => ({
         ...prev,
+        ...(profRes?.settings || {}),
         kot_prefix: nextKotPrefix,
         order_prefix: nextOrderPrefix
       }));
@@ -1553,45 +1578,294 @@ export function SettingsPage() {
                       className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                     />
                   </div>
+                </div>
 
+                {/* Restaurant Timing & Business Day Reset Cutoff */}
+                <div className="border-t border-slate-100 pt-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-orange-600" />
+                        <h4 className="text-sm font-bold text-slate-900">
+                          Restaurant Operating Timing &amp; Daily KOT/Order Reset (IST)
+                        </h4>
+                        {isOvernightSchedule(posForm.openingTime, posForm.closingTime) && (
+                          <span className="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-bold">
+                            Overnight Shift (Closes Next Day)
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Supports late-night venues (e.g. 6:00 PM to 3:00 AM). Daily KOT &amp; Order numbers reset once per business day at the Reset Cutoff time—not mid-shift at 12:00 AM.
+                      </p>
+                    </div>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPosForm({
+                            ...posForm,
+                            openingTime: '18:00',
+                            closingTime: '03:00',
+                            dayResetTime: '04:00'
+                          })
+                        }
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 hover:bg-slate-100 shrink-0"
+                      >
+                        Apply 6 PM – 3 AM Preset
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                        Opening Time
+                      </label>
+                      <input
+                        type="time"
+                        disabled={!canEdit}
+                        value={posForm.openingTime}
+                        onChange={(e) => {
+                          const nextOpen = e.target.value || '09:00';
+                          const nextReset = isCutoffInsideServiceWindow(
+                            posForm.dayResetTime,
+                            nextOpen,
+                            posForm.closingTime
+                          )
+                            ? suggestDayResetTime(nextOpen, posForm.closingTime)
+                            : posForm.dayResetTime;
+                          setPosForm({ ...posForm, openingTime: nextOpen, dayResetTime: nextReset });
+                        }}
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
+                      />
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        {formatTime12hHHMM(posForm.openingTime)} IST
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                        Closing Time
+                      </label>
+                      <input
+                        type="time"
+                        disabled={!canEdit}
+                        value={posForm.closingTime}
+                        onChange={(e) => {
+                          const nextClose = e.target.value || '23:30';
+                          const nextReset = isCutoffInsideServiceWindow(
+                            posForm.dayResetTime,
+                            posForm.openingTime,
+                            nextClose
+                          )
+                            ? suggestDayResetTime(posForm.openingTime, nextClose)
+                            : posForm.dayResetTime;
+                          setPosForm({ ...posForm, closingTime: nextClose, dayResetTime: nextReset });
+                        }}
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
+                      />
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        {formatTime12hHHMM(posForm.closingTime)}
+                        {isOvernightSchedule(posForm.openingTime, posForm.closingTime)
+                          ? ' (Next Calendar Day)'
+                          : ' IST'}
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                        Day Change Reset Time (IST)
+                      </label>
+                      <input
+                        type="time"
+                        disabled={!canEdit}
+                        value={posForm.dayResetTime}
+                        onChange={(e) =>
+                          setPosForm({ ...posForm, dayResetTime: e.target.value || '04:00' })
+                        }
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
+                      />
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        Daily KOT/Order resets at {formatTime12hHHMM(posForm.dayResetTime)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {isCutoffInsideServiceWindow(
+                    posForm.dayResetTime,
+                    posForm.openingTime,
+                    posForm.closingTime
+                  ) && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                      <span>
+                        Reset time ({formatTime12hHHMM(posForm.dayResetTime)}) falls inside open operating hours ({formatTime12hHHMM(posForm.openingTime)} – {formatTime12hHHMM(posForm.closingTime)}). Counters may reset mid-shift.
+                      </span>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPosForm({
+                              ...posForm,
+                              dayResetTime: suggestDayResetTime(posForm.openingTime, posForm.closingTime)
+                            })
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-amber-900 text-white font-semibold hover:bg-amber-800 shrink-0"
+                        >
+                          Use Safe {formatTime12hHHMM(suggestDayResetTime(posForm.openingTime, posForm.closingTime))}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Current Active Business Day:{' '}
+                      <strong className="text-slate-900">
+                        {formatDateIst(`${computeBusinessDateIst(posForm.dayResetTime)}T12:00:00+05:30`)}
+                      </strong>
+                    </span>
+                    <span className="text-slate-500">
+                      Invoice / Bill numbers (<strong className="font-mono text-slate-700">{settings.invoice_prefix || 'INV'}</strong>) never reset daily.
+                    </span>
+                  </div>
+                </div>
+
+                {/* Order & KOT Prefixes + Daily & 0-Based Running Start Numbers */}
+                <div className="border-t border-slate-100 pt-5 space-y-4">
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
-                      KOT Ticket Prefix
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={20}
-                      disabled={!canEdit}
-                      placeholder="KOT"
-                      value={settings.kot_prefix || 'KOT'}
-                      onChange={(e) =>
-                        setSettings({ ...settings, kot_prefix: e.target.value.toUpperCase() })
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono uppercase"
-                    />
-                    <p className="mt-1 text-[11px] text-slate-400">
-                      Generates tickets like {(settings.kot_prefix || 'KOT').trim() || 'KOT'}-0001
+                    <h4 className="text-sm font-bold text-slate-900">
+                      KOT &amp; Order Dual Numbering &amp; Start Numbers
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Each KOT and Order gets a <strong>Main Daily Number</strong> (resets every business day, e.g. from 1) plus a <strong>Running Serial Number</strong> (starts at 0 and never resets when the day changes).
                     </p>
                   </div>
 
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
-                      Order Number Prefix
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={20}
-                      disabled={!canEdit}
-                      placeholder="ORD"
-                      value={settings.order_prefix || 'ORD'}
-                      onChange={(e) =>
-                        setSettings({ ...settings, order_prefix: e.target.value.toUpperCase() })
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono uppercase"
-                    />
-                    <p className="mt-1 text-[11px] text-slate-400">
-                      Generates orders like {(settings.order_prefix || 'ORD').trim() || 'ORD'}-0001
-                    </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                        KOT Ticket Prefix
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={20}
+                        disabled={!canEdit}
+                        placeholder="KOT"
+                        value={settings.kot_prefix || 'KOT'}
+                        onChange={(e) =>
+                          setSettings({ ...settings, kot_prefix: e.target.value.toUpperCase() })
+                        }
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono uppercase"
+                      />
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        Format: {(settings.kot_prefix || 'KOT').trim() || 'KOT'}-{String(posForm.kotDailyStartNumber || 1).padStart(4, '0')}
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                        KOT Daily Start No.
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={999999}
+                        disabled={!canEdit}
+                        value={posForm.kotDailyStartNumber}
+                        onChange={(e) =>
+                          setPosForm({
+                            ...posForm,
+                            kotDailyStartNumber: Math.max(1, Math.min(999999, Math.floor(Number(e.target.value || 1))))
+                          })
+                        }
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
+                      />
+                      <p className="mt-1 text-[11px] text-slate-400">Resets daily (default 1)</p>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                        KOT Running Serial Start No.
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={9999999}
+                        disabled={!canEdit}
+                        value={posForm.kotRunningStartNumber}
+                        onChange={(e) =>
+                          setPosForm({
+                            ...posForm,
+                            kotRunningStartNumber: Math.max(0, Math.min(9999999, Math.floor(Number(e.target.value || 0))))
+                          })
+                        }
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
+                      />
+                      <p className="mt-1 text-[11px] text-slate-400">Never resets (starts at 0)</p>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                        Order Number Prefix
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={20}
+                        disabled={!canEdit}
+                        placeholder="ORD"
+                        value={settings.order_prefix || 'ORD'}
+                        onChange={(e) =>
+                          setSettings({ ...settings, order_prefix: e.target.value.toUpperCase() })
+                        }
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono uppercase"
+                      />
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        Format: {(settings.order_prefix || 'ORD').trim() || 'ORD'}-{String(posForm.orderDailyStartNumber || 1).padStart(4, '0')}
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                        Order Daily Start No.
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={999999}
+                        disabled={!canEdit}
+                        value={posForm.orderDailyStartNumber}
+                        onChange={(e) =>
+                          setPosForm({
+                            ...posForm,
+                            orderDailyStartNumber: Math.max(1, Math.min(999999, Math.floor(Number(e.target.value || 1))))
+                          })
+                        }
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
+                      />
+                      <p className="mt-1 text-[11px] text-slate-400">Resets daily (default 1)</p>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                        Order Running Serial Start No.
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={9999999}
+                        disabled={!canEdit}
+                        value={posForm.orderRunningStartNumber}
+                        onChange={(e) =>
+                          setPosForm({
+                            ...posForm,
+                            orderRunningStartNumber: Math.max(0, Math.min(9999999, Math.floor(Number(e.target.value || 0))))
+                          })
+                        }
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
+                      />
+                      <p className="mt-1 text-[11px] text-slate-400">Never resets (starts at 0)</p>
+                    </div>
                   </div>
                 </div>
 
@@ -1718,10 +1992,38 @@ export function SettingsPage() {
                       {posForm.kdsAutoRefreshSeconds}s · &gt;{posForm.kdsLateWarningMinutes}m
                     </span>
                   </div>
-                  <div className="flex justify-between gap-2 py-1.5">
-                    <span className="text-slate-400">KOT / Order Prefix</span>
+                  <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                    <span className="text-slate-400">Operating Hours</span>
+                    <span className="font-semibold text-slate-900">
+                      {formatTime12hHHMM(posForm.openingTime)} – {formatTime12hHHMM(posForm.closingTime)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                    <span className="text-slate-400">Day Reset Cutoff</span>
+                    <span className="font-semibold text-slate-900">
+                      {formatTime12hHHMM(posForm.dayResetTime)} IST
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                    <span className="text-slate-400">Next Order #</span>
                     <span className="font-semibold font-mono text-slate-900">
-                      {settings.kot_prefix || 'KOT'} · {settings.order_prefix || 'ORD'}
+                      {sequenceStatus
+                        ? `${sequenceStatus.nextOrderNumber} · #${sequenceStatus.nextOrderSerial}`
+                        : `${settings.order_prefix || 'ORD'}-${String(posForm.orderDailyStartNumber).padStart(4, '0')} · #${posForm.orderRunningStartNumber}`}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                    <span className="text-slate-400">Next KOT #</span>
+                    <span className="font-semibold font-mono text-slate-900">
+                      {sequenceStatus
+                        ? `${sequenceStatus.nextKotNumber} · #${sequenceStatus.nextKotSerial}`
+                        : `${settings.kot_prefix || 'KOT'}-${String(posForm.kotDailyStartNumber).padStart(4, '0')} · #${posForm.kotRunningStartNumber}`}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 py-1.5">
+                    <span className="text-slate-400">Next Invoice #</span>
+                    <span className="font-semibold font-mono text-slate-900">
+                      {sequenceStatus?.nextInvoiceNumber || `${settings.invoice_prefix || 'INV'}-00001`}
                     </span>
                   </div>
                 </div>

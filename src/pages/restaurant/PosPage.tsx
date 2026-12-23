@@ -1275,9 +1275,12 @@ export function PosPage() {
   const filteredHoldBills = useMemo(() => {
     const q = tdSearch.trim().toLowerCase();
     if (!q) return holdBills;
+    const serialQ = q.replace(/^#/, '');
     return holdBills.filter(
       (o) =>
         (o.order_number || '').toLowerCase().includes(q) ||
+        (o.order_serial_number != null && `#${o.order_serial_number}` === q) ||
+        (o.order_serial_number != null && String(o.order_serial_number) === serialQ) ||
         (o.table_number || '').toLowerCase().includes(q) ||
         (o.customer_name || '').toLowerCase().includes(q) ||
         (o.customer_phone || '').toLowerCase().includes(q) ||
@@ -1287,12 +1290,15 @@ export function PosPage() {
 
   const filteredTdOrders = useMemo(() => {
     const q = tdSearch.trim().toLowerCase();
+    const serialQ = q.replace(/^#/, '');
     return tdOrders.filter((o) => {
       if (tdFilter === 'takeaway' && o.order_type !== 'takeaway') return false;
       if (tdFilter === 'delivery' && o.order_type !== 'delivery') return false;
       if (q) {
         return (
           (o.order_number || '').toLowerCase().includes(q) ||
+          (o.order_serial_number != null && `#${o.order_serial_number}` === q) ||
+          (o.order_serial_number != null && String(o.order_serial_number) === serialQ) ||
           (o.customer_name || '').toLowerCase().includes(q) ||
           (o.customer_phone || '').toLowerCase().includes(q)
         );
@@ -1337,6 +1343,15 @@ export function PosPage() {
               <span className="font-extrabold text-base text-slate-900 truncate">
                 {selectedOrder ? selectedOrder.order_number : pendingOrderLabel || 'New Order'}
               </span>
+              {selectedOrder?.order_serial_number !== undefined &&
+                selectedOrder?.order_serial_number !== null && (
+                  <span
+                    className="px-1.5 py-0.5 rounded bg-slate-200/80 text-[10px] font-mono font-bold text-slate-700 shrink-0"
+                    title="Lifetime running order serial (day-independent)"
+                  >
+                    #{selectedOrder.order_serial_number}
+                  </span>
+                )}
               {selectedOrder && (
                 <>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-orange-100 text-orange-800 shrink-0">
@@ -2119,7 +2134,13 @@ export function PosPage() {
                                   {t.active_order_id ? (
                                     <>
                                       <div className="flex items-center justify-between gap-2 text-xs font-bold">
-                                        <span className="text-slate-700 truncate">{t.active_order_number}</span>
+                                        <span className="text-slate-700 truncate">
+                                          {t.active_order_number}
+                                          {t.active_order_serial_number !== undefined &&
+                                          t.active_order_serial_number !== null
+                                            ? ` · #${t.active_order_serial_number}`
+                                            : ''}
+                                        </span>
                                         <span
                                           className={`text-sm font-extrabold tabular-nums shrink-0 ${
                                             useAmberSurface ? 'text-slate-900' : 'text-rose-700'
@@ -2291,6 +2312,11 @@ export function PosPage() {
                                     : ao.order_type}
                                 </span>
                                 <span className="text-xs font-extrabold text-slate-900">{ao.order_number}</span>
+                                {ao.order_serial_number !== undefined && ao.order_serial_number !== null && (
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono font-bold text-slate-600">
+                                    #{ao.order_serial_number}
+                                  </span>
+                                )}
                                 {ao.is_payment_held && (
                                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
                                     <PauseCircle className="w-3 h-3" /> On Hold
@@ -2409,6 +2435,11 @@ export function PosPage() {
                               {ao.order_type}
                             </span>
                             <span className="text-xs font-extrabold text-slate-900">{ao.order_number}</span>
+                            {ao.order_serial_number !== undefined && ao.order_serial_number !== null && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono font-bold text-slate-600">
+                                #{ao.order_serial_number}
+                              </span>
+                            )}
                             <span
                               className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold capitalize ${
                                 ORDER_STATUS_STYLE[ao.status] || 'bg-slate-100 text-slate-700'
