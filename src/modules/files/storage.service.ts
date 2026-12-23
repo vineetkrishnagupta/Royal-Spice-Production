@@ -45,7 +45,7 @@ export function verifyFileAccessToken(token: string): { fileId: string; tenantId
 
 export async function storeUploadedImage(opts: {
   tenantId: string;
-  entityType: 'logo' | 'menu_item' | 'other';
+  entityType: 'logo' | 'menu_item' | 'staff_photo' | 'other';
   file: Express.Multer.File;
   maxSizeMb: number;
 }): Promise<{
