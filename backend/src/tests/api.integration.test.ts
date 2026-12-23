@@ -1341,4 +1341,179 @@ describe('Restaurant POS SaaS End-to-End Integration & Acceptance Tests', () => 
       .set('Authorization', `Bearer ${tenantBToken}`);
     expect(crossRes.status).toBe(404);
   });
+
+  it('19. Supports business-day daily reset (from configured Start No.), 0-based continuous KOT/Order serials, and unaffected Invoices', async () => {
+    // Configure overnight restaurant hours (6 PM -> 3 AM, cutoff 4 AM) + default Start Nos on Tenant B
+    const cfgRes = await request(app)
+      .patch('/api/v1/restaurant/pos-settings')
+      .set('Authorization', `Bearer ${tenantBToken}`)
+      .send({
+        openingTime: '18:00',
+        closingTime: '03:00',
+        dayResetTime: '04:00',
+        orderDailyStartNumber: 1,
+        orderRunningStartNumber: 0,
+        kotDailyStartNumber: 1,
+        kotRunningStartNumber: 0
+      });
+    expect(cfgRes.status).toBe(200);
+    expect(cfgRes.body.data.posSettings.openingTime).toBe('18:00');
+    expect(cfgRes.body.data.posSettings.closingTime).toBe('03:00');
+
+    const catBRes = await request(app)
+      .post('/api/v1/menu/categories')
+      .set('Authorization', `Bearer ${tenantBToken}`)
+      .send({ name: 'Late Night Snacks' });
+    expect(catBRes.status).toBe(201);
+
+    const itemBRes = await request(app)
+      .post('/api/v1/menu/items')
+      .set('Authorization', `Bearer ${tenantBToken}`)
+      .send({
+        categoryId: catBRes.body.data.id,
+        name: 'Masala Chai',
+        basePrice: 40,
+        foodType: 'veg',
+        kitchenStation: 'Tea Counter'
+      });
+    expect(itemBRes.status).toBe(201);
+    const bItemId = itemBRes.body.data.id;
+
+    // Day 1 - Order 1 & KOT 1 (Daily starts at 1, Continuous serial starts at 0, Invoice starts at 1)
+    const o1Res = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantBToken}`)
+      .send({
+        orderType: 'takeaway',
+        items: [{ menuItemId: bItemId, quantity: 1 }]
+      });
+    expect(o1Res.status).toBe(201);
+    expect(o1Res.body.data.order_number).toBe('ORD-0001');
+    expect(o1Res.body.data.daily_order_number).toBe(1);
+    expect(o1Res.body.data.order_serial_number).toBe(0);
+
+    const k1Res = await request(app)
+      .post('/api/v1/kot/send')
+      .set('Authorization', `Bearer ${tenantBToken}`)
+      .send({ orderId: o1Res.body.data.id });
+    expect(k1Res.status).toBe(201);
+    expect(k1Res.body.data[0].kot_number).toBe('KOT-0001');
+    expect(k1Res.body.data[0].daily_kot_number).toBe(1);
+    expect(k1Res.body.data[0].kot_serial_number).toBe(0);
+
+    const inv1Res = await request(app)
+      .post('/api/v1/billing/invoices')
+      .set('Authorization', `Bearer ${tenantBToken}`)
+      .send({ orderId: o1Res.body.data.id });
+    expect(inv1Res.status).toBe(201);
+    expect(inv1Res.body.data.invoice_number).toBe('INV-00001');
+
+    // Day 1 - Order 2 & KOT 2
+    const o2Res = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantBToken}`)
+      .send({
+        orderType: 'takeaway',
+        items: [{ menuItemId: bItemId, quantity: 1 }]
+      });
+    expect(o2Res.status).toBe(201);
+    expect(o2Res.body.data.order_number).toBe('ORD-0002');
+    expect(o2Res.body.data.daily_order_number).toBe(2);
+    expect(o2Res.body.data.order_serial_number).toBe(1);
+
+    const k2Res = await request(app)
+      .post('/api/v1/kot/send')
+      .set('Authorization', `Bearer ${tenantBToken}`)
+      .send({ orderId: o2Res.body.data.id });
+    expect(k2Res.status).toBe(201);
+    expect(k2Res.body.data[0].kot_number).toBe('KOT-0002');
+    expect(k2Res.body.data[0].daily_kot_number).toBe(2);
+    expect(k2Res.body.data[0].kot_serial_number).toBe(1);
+
+    // Simulate business day change (prior business date rolls forward to active IST business day)
+    await pool.query(
+      `UPDATE orders SET business_date = '2020-01-01'::date WHERE tenant_id = $1`,
+      [tenantBId]
+    );
+    await pool.query(
+      `UPDATE kot_tickets SET business_date = '2020-01-01'::date WHERE tenant_id = $1`,
+      [tenantBId]
+    );
+    await pool.query(
+      `UPDATE restaurant_settings
+       SET order_seq_business_date = '2020-01-01'::date,
+           kot_seq_business_date = '2020-01-01'::date
+       WHERE tenant_id = $1`,
+      [tenantBId]
+    );
+
+    // New Business Day - Daily KOT & Order reset to 1, while 0-based Serial keeps incrementing (2), and Invoice continues (INV-0002)!
+    const o3Res = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantBToken}`)
+      .send({
+        orderType: 'takeaway',
+        items: [{ menuItemId: bItemId, quantity: 1 }]
+      });
+    expect(o3Res.status).toBe(201);
+    expect(o3Res.body.data.order_number).toBe('ORD-0001');
+    expect(o3Res.body.data.daily_order_number).toBe(1);
+    expect(o3Res.body.data.order_serial_number).toBe(2);
+
+    const k3Res = await request(app)
+      .post('/api/v1/kot/send')
+      .set('Authorization', `Bearer ${tenantBToken}`)
+      .send({ orderId: o3Res.body.data.id });
+    expect(k3Res.status).toBe(201);
+    expect(k3Res.body.data[0].kot_number).toBe('KOT-0001');
+    expect(k3Res.body.data[0].daily_kot_number).toBe(1);
+    expect(k3Res.body.data[0].kot_serial_number).toBe(2);
+
+    const inv2Res = await request(app)
+      .post('/api/v1/billing/invoices')
+      .set('Authorization', `Bearer ${tenantBToken}`)
+      .send({ orderId: o3Res.body.data.id });
+    expect(inv2Res.status).toBe(201);
+    expect(inv2Res.body.data.invoice_number).toBe('INV-00002');
+
+    // Custom Start No. via POS Settings updates next Order/KOT numbers cleanly
+    const startCfgRes = await request(app)
+      .patch('/api/v1/restaurant/pos-settings')
+      .set('Authorization', `Bearer ${tenantBToken}`)
+      .send({
+        openingTime: '18:00',
+        closingTime: '03:00',
+        dayResetTime: '04:00',
+        orderDailyStartNumber: 101,
+        orderRunningStartNumber: 1000,
+        kotDailyStartNumber: 501,
+        kotRunningStartNumber: 2000
+      });
+    expect(startCfgRes.status).toBe(200);
+    expect(startCfgRes.body.data.sequenceStatus.nextOrderDailyNumber).toBe(101);
+    expect(startCfgRes.body.data.sequenceStatus.nextOrderSerial).toBe(1000);
+    expect(startCfgRes.body.data.sequenceStatus.nextKotDailyNumber).toBe(501);
+    expect(startCfgRes.body.data.sequenceStatus.nextKotSerial).toBe(2000);
+
+    const o4Res = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tenantBToken}`)
+      .send({
+        orderType: 'takeaway',
+        items: [{ menuItemId: bItemId, quantity: 1 }]
+      });
+    expect(o4Res.status).toBe(201);
+    expect(o4Res.body.data.order_number).toBe('ORD-0101');
+    expect(o4Res.body.data.daily_order_number).toBe(101);
+    expect(o4Res.body.data.order_serial_number).toBe(1000);
+
+    const k4Res = await request(app)
+      .post('/api/v1/kot/send')
+      .set('Authorization', `Bearer ${tenantBToken}`)
+      .send({ orderId: o4Res.body.data.id });
+    expect(k4Res.status).toBe(201);
+    expect(k4Res.body.data[0].kot_number).toBe('KOT-0501');
+    expect(k4Res.body.data[0].daily_kot_number).toBe(501);
+    expect(k4Res.body.data[0].kot_serial_number).toBe(2000);
+  });
 });

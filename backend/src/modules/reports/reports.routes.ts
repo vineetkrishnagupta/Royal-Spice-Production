@@ -735,7 +735,7 @@ reportsRouter.get('/orders', requirePermission('reports:view'), async (req, res,
 
     const data = await withReqTenant(req, async (client) => {
       const listRes = await client.query(
-        `SELECT o.id, o.order_number, o.order_type, o.status, o.tax_mode,
+        `SELECT o.id, o.order_number, o.daily_order_number, o.order_serial_number, o.order_type, o.status, o.tax_mode,
                 dt.table_number, dt.floor_section, o.customer_name, o.customer_phone,
                 COALESCE(u.full_name, 'Staff') AS cashier_name,
                 o.guest_count, o.subtotal, o.discount_amount, o.taxable_amount,
@@ -1161,7 +1161,7 @@ reportsRouter.get('/discounts', requirePermission('reports:view'), async (req, r
 
     const data = await withReqTenant(req, async (client) => {
       const r = await client.query(
-        `SELECT o.id, o.order_number, o.order_type, o.customer_name,
+        `SELECT o.id, o.order_number, o.order_serial_number, o.order_type, o.customer_name,
                 o.discount_type, o.discount_value, o.discount_reason,
                 o.item_discount_total, o.bill_discount_total, o.discount_amount, o.grand_total,
                 COALESCE(u.full_name, 'Staff') AS staff_name, o.created_at
@@ -1254,7 +1254,7 @@ reportsRouter.get('/cancellations', requirePermission('reports:view'), async (re
     const data = await withReqTenant(req, async (client) => {
       const [cancelledOrders, refunds, voidedItems, refundByMethod] = await Promise.all([
         client.query(
-          `SELECT o.id, o.order_number, o.order_type, o.grand_total, o.cancellation_reason,
+          `SELECT o.id, o.order_number, o.order_serial_number, o.order_type, o.grand_total, o.cancellation_reason,
                   o.created_at, COALESCE(u.full_name, 'Staff') AS cancelled_by
            FROM orders o
            LEFT JOIN app_users u ON u.id = o.cancelled_by_user_id
@@ -1473,8 +1473,8 @@ reportsRouter.get('/kitchen', requirePermission('reports:view'), async (req, res
           wb.params
         ),
         client.query(
-          `SELECT kt.id, kt.kot_number, kt.station_name, kt.status, kt.print_count, kt.created_at,
-                  o.order_number, o.order_type, dt.table_number,
+          `SELECT kt.id, kt.kot_number, kt.daily_kot_number, kt.kot_serial_number, kt.station_name, kt.status, kt.print_count, kt.created_at,
+                  o.order_number, o.order_serial_number, o.order_type, dt.table_number,
                   COALESCE(u.full_name, 'Staff') AS created_by,
                   ROUND(GREATEST(0, EXTRACT(EPOCH FROM (kt.updated_at - kt.created_at)) / 60.0)::numeric, 1)::float8 AS elapsed_minutes,
                   COALESCE((SELECT SUM(ki.quantity)::int FROM kot_items ki WHERE ki.kot_ticket_id = kt.id AND ki.status <> 'cancelled'), 0) AS items_count

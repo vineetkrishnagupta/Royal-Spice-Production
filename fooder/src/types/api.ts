@@ -82,6 +82,27 @@ export interface PosSettingsConfig {
   defaultKdsView: 'grid' | 'board';
   kdsAutoRefreshSeconds: 5 | 10 | 15 | 30;
   kdsLateWarningMinutes: number;
+  openingTime: string;
+  closingTime: string;
+  dayResetTime: string;
+  orderDailyStartNumber: number;
+  orderRunningStartNumber: number;
+  kotDailyStartNumber: number;
+  kotRunningStartNumber: number;
+}
+
+export interface TenantSequencePreview {
+  businessDate: string;
+  openingTime: string;
+  closingTime: string;
+  dayResetTime: string;
+  nextOrderNumber: string;
+  nextOrderDailyNumber: number;
+  nextOrderSerial: number;
+  nextKotNumber: string;
+  nextKotDailyNumber: number;
+  nextKotSerial: number;
+  nextInvoiceNumber: string;
 }
 
 export interface BillingSettingsConfig {

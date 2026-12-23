@@ -737,11 +737,21 @@ export function PrintPreviewModal({
           )}
           <div className="space-y-0.5 text-[11px] border-b border-dashed border-black pb-1.5">
             <div className="flex justify-between font-bold">
-              <span>KOT: {data.kot_number}</span>
+              <span>
+                KOT: {data.kot_number}
+                {data.kot_serial_number !== undefined && data.kot_serial_number !== null
+                  ? ` (#${data.kot_serial_number})`
+                  : ''}
+              </span>
               <span className="uppercase">{data.order_type?.replace('_', ' ')}</span>
             </div>
             <div className="flex justify-between">
-              <span>Order: {data.order_number}</span>
+              <span>
+                Order: {data.order_number}
+                {data.order_serial_number !== undefined && data.order_serial_number !== null
+                  ? ` (#${data.order_serial_number})`
+                  : ''}
+              </span>
               <span>{data.table_number ? `Table: ${data.table_number}` : ''}</span>
             </div>
             <div>Station: {data.station_name}</div>
@@ -779,8 +789,13 @@ export function PrintPreviewModal({
       {docType === 'token' && (
         <div className="text-center space-y-2 py-2">
           <div className="text-xs font-bold uppercase">ORDER TOKEN</div>
-          <div className="text-3xl font-extrabold border-2 border-black py-2">
-            {data.order_number}
+          <div className="border-2 border-black py-2 px-2">
+            <div className="text-3xl font-extrabold">{data.order_number}</div>
+            {data.order_serial_number !== undefined && data.order_serial_number !== null && (
+              <div className="text-xs font-mono font-bold mt-0.5">
+                Running Serial: #{data.order_serial_number}
+              </div>
+            )}
           </div>
           <div className="text-xs uppercase">{data.order_type?.replace('_', ' ')}</div>
           {data.table_number && <div className="text-xs font-bold">Table: {data.table_number}</div>}

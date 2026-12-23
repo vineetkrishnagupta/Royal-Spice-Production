@@ -1357,7 +1357,21 @@ export function ReportsPage() {
                       defaultPageSize={25}
                       pageSizeOptions={REPORT_PAGE_SIZES}
                       columns={[
-                        { key: 'ord', header: 'Order #', sortValue: (r) => r.order_number, render: (r) => <strong>{r.order_number}</strong> },
+                        {
+                          key: 'ord',
+                          header: 'Order #',
+                          sortValue: (r) => r.order_number,
+                          render: (r) => (
+                            <span className="inline-flex items-center gap-1.5">
+                              <strong>{r.order_number}</strong>
+                              {r.order_serial_number != null && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px] font-semibold text-slate-600">
+                                  #{r.order_serial_number}
+                                </span>
+                              )}
+                            </span>
+                          )
+                        },
                         { key: 'ch', header: 'Channel', sortValue: (r) => r.order_type, render: (r) => <span className="uppercase text-xs font-semibold">{String(r.order_type).replace('_', ' ')}</span> },
                         { key: 'status', header: 'Status', sortValue: (r) => r.status, render: (r) => <span className="uppercase text-xs font-semibold">{String(r.status).replace('_', ' ')}</span> },
                         { key: 'tbl', header: 'Table / Section', render: (r) => (r.table_number ? `${r.table_number} (${r.floor_section})` : '—') },
@@ -1456,11 +1470,25 @@ export function ReportsPage() {
                       title="Discount Ledger"
                       loading={loading}
                       rows={discountRows}
-                      rowKey={(r) => r.order_number}
+                      rowKey={(r) => r.id}
                       defaultPageSize={25}
                       pageSizeOptions={REPORT_PAGE_SIZES}
                       columns={[
-                        { key: 'ord', header: 'Order #', sortValue: (r) => r.order_number, render: (r) => <strong>{r.order_number}</strong> },
+                        {
+                          key: 'ord',
+                          header: 'Order #',
+                          sortValue: (r) => r.order_number,
+                          render: (r) => (
+                            <span className="inline-flex items-center gap-1.5">
+                              <strong>{r.order_number}</strong>
+                              {r.order_serial_number != null && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px] font-semibold text-slate-600">
+                                  #{r.order_serial_number}
+                                </span>
+                              )}
+                            </span>
+                          )
+                        },
                         { key: 'ch', header: 'Channel', render: (r) => <span className="uppercase text-xs">{String(r.order_type || '').replace('_', ' ')}</span> },
                         { key: 'cust', header: 'Customer', render: (r) => r.customer_name || 'Walk-in' },
                         { key: 'staff', header: 'Staff', render: (r) => r.staff_name || '—' },
@@ -1478,11 +1506,25 @@ export function ReportsPage() {
                         title="Cancelled Orders"
                         loading={loading}
                         rows={cancelledOrderRows}
-                        rowKey={(r) => r.order_number}
+                        rowKey={(r) => r.id}
                         defaultPageSize={25}
                         pageSizeOptions={REPORT_PAGE_SIZES}
                         columns={[
-                          { key: 'ord', header: 'Order #', sortValue: (r) => r.order_number, render: (r) => <strong>{r.order_number}</strong> },
+                          {
+                            key: 'ord',
+                            header: 'Order #',
+                            sortValue: (r) => r.order_number,
+                            render: (r) => (
+                              <span className="inline-flex items-center gap-1.5">
+                                <strong>{r.order_number}</strong>
+                                {r.order_serial_number != null && (
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px] font-semibold text-slate-600">
+                                    #{r.order_serial_number}
+                                  </span>
+                                )}
+                              </span>
+                            )
+                          },
                           { key: 'type', header: 'Channel', render: (r) => <span className="uppercase text-xs">{String(r.order_type).replace('_', ' ')}</span> },
                           { key: 'reason', header: 'Reason', render: (r) => r.cancellation_reason || '—' },
                           { key: 'by', header: 'Cancelled By', render: (r) => r.cancelled_by || '—' },
@@ -1573,8 +1615,36 @@ export function ReportsPage() {
                         defaultPageSize={25}
                         pageSizeOptions={REPORT_PAGE_SIZES}
                         columns={[
-                          { key: 'kot', header: 'KOT #', sortValue: (r) => r.kot_number, render: (r) => <strong>{r.kot_number}</strong> },
-                          { key: 'ord', header: 'Order #', sortValue: (r) => r.order_number, render: (r) => r.order_number },
+                          {
+                            key: 'kot',
+                            header: 'KOT #',
+                            sortValue: (r) => r.kot_number,
+                            render: (r) => (
+                              <span className="inline-flex items-center gap-1.5">
+                                <strong>{r.kot_number}</strong>
+                                {r.kot_serial_number != null && (
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px] font-semibold text-slate-600">
+                                    #{r.kot_serial_number}
+                                  </span>
+                                )}
+                              </span>
+                            )
+                          },
+                          {
+                            key: 'ord',
+                            header: 'Order #',
+                            sortValue: (r) => r.order_number,
+                            render: (r) => (
+                              <span className="inline-flex items-center gap-1.5">
+                                <span>{r.order_number}</span>
+                                {r.order_serial_number != null && (
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px] font-semibold text-slate-600">
+                                    #{r.order_serial_number}
+                                  </span>
+                                )}
+                              </span>
+                            )
+                          },
                           { key: 'st', header: 'Station', render: (r) => r.station_name },
                           { key: 'tbl', header: 'Table / Type', render: (r) => (r.table_number ? `Table ${r.table_number}` : String(r.order_type).toUpperCase()) },
                           { key: 'status', header: 'Stage', sortValue: (r) => r.status, render: (r) => <span className="uppercase text-xs font-bold">{r.status}</span> },

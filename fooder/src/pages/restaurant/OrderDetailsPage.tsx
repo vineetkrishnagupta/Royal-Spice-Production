@@ -306,6 +306,14 @@ export function OrderDetailsPage() {
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">{order.order_number}</h2>
+                    {order.order_serial_number !== undefined && order.order_serial_number !== null && (
+                      <span
+                        className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 font-mono text-xs font-bold text-slate-700"
+                        title="Lifetime running order serial (day-independent)"
+                      >
+                        Serial #{order.order_serial_number}
+                      </span>
+                    )}
                     <span
                       className={`px-2.5 py-0.5 rounded-full text-xs font-bold capitalize ${
                         ORDER_STATUS_STYLE[order.status] || 'bg-slate-100 text-slate-700'
@@ -854,6 +862,14 @@ export function OrderDetailsPage() {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <span className="font-bold text-slate-900 text-sm">{kt.kot_number}</span>
+                            {kt.kot_serial_number !== undefined && kt.kot_serial_number !== null && (
+                              <span
+                                className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono text-[10px] font-bold text-slate-600"
+                                title="Lifetime running KOT serial"
+                              >
+                                #{kt.kot_serial_number}
+                              </span>
+                            )}
                             <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 text-[10px] font-bold uppercase">
                               {kt.status}
                             </span>

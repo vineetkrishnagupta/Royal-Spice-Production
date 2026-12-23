@@ -156,9 +156,14 @@ export function KitchenDisplayPage() {
       if (orderTypeFilter !== 'all' && t.order_type !== orderTypeFilter) return false;
       if (stationFilter && t.station_name !== stationFilter) return false;
       if (q) {
+        const cleanQ = q.replace(/^#/, '');
         const hitHeader =
           (t.kot_number || '').toLowerCase().includes(q) ||
+          (t.kot_serial_number != null && `#${t.kot_serial_number}` === q) ||
+          (t.kot_serial_number != null && String(t.kot_serial_number) === cleanQ) ||
           (t.order_number || '').toLowerCase().includes(q) ||
+          (t.order_serial_number != null && `#${t.order_serial_number}` === q) ||
+          (t.order_serial_number != null && String(t.order_serial_number) === cleanQ) ||
           (t.station_name || '').toLowerCase().includes(q) ||
           (t.table_number || '').toLowerCase().includes(q) ||
           (t.customer_name || '').toLowerCase().includes(q);
@@ -505,11 +510,25 @@ export function KitchenDisplayPage() {
                               {/* Card Top Row: KOT # / Order # & Timer / Reprint */}
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
-                                  <div className="font-extrabold text-base text-slate-900 truncate">
-                                    {t.kot_number}
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="font-extrabold text-base text-slate-900 truncate">
+                                      {t.kot_number}
+                                    </span>
+                                    {t.kot_serial_number !== undefined && t.kot_serial_number !== null && (
+                                      <span
+                                        className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono font-bold text-slate-600 shrink-0"
+                                        title="Lifetime running KOT serial"
+                                      >
+                                        #{t.kot_serial_number}
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="text-[11px] font-semibold text-slate-500 truncate">
-                                    {t.order_number} · {t.station_name}
+                                    {t.order_number}
+                                    {t.order_serial_number !== undefined && t.order_serial_number !== null
+                                      ? ` (#${t.order_serial_number})`
+                                      : ''}{' '}
+                                    · {t.station_name}
                                   </div>
                                 </div>
                                 <div className="flex items-center gap-1.5 shrink-0">
@@ -672,9 +691,23 @@ export function KitchenDisplayPage() {
                 <div>
                   <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
                     <div className="min-w-0">
-                      <div className="font-extrabold text-base text-slate-900 truncate">{t.kot_number}</div>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-extrabold text-base text-slate-900 truncate">{t.kot_number}</span>
+                        {t.kot_serial_number !== undefined && t.kot_serial_number !== null && (
+                          <span
+                            className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono font-bold text-slate-600 shrink-0"
+                            title="Lifetime running KOT serial"
+                          >
+                            #{t.kot_serial_number}
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs font-semibold text-slate-600 uppercase truncate">
-                        {t.order_number} · {t.order_type?.replace('_', ' ')} {t.table_number ? `· Table ${t.table_number}` : ''}
+                        {t.order_number}
+                        {t.order_serial_number !== undefined && t.order_serial_number !== null
+                          ? ` (#${t.order_serial_number})`
+                          : ''}{' '}
+                        · {t.order_type?.replace('_', ' ')} {t.table_number ? `· Table ${t.table_number}` : ''}
                       </div>
                       <div className="text-[11px] text-slate-400 mt-0.5 truncate">
                         {t.station_name} · {formatDateTimeIst(t.created_at)}

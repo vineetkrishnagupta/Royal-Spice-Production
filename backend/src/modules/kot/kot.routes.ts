@@ -76,8 +76,16 @@ kotRouter.get('/', requirePermission('kot:view', 'pos:view'), async (req, res, n
       }
 
       if (search) {
+        const cleanSerial = search.replace(/^#/, '');
         params.push(`%${search}%`);
         const p = `$${params.length}`;
+        const serialClause = /^\d+$/.test(cleanSerial)
+          ? (() => {
+              params.push(Number(cleanSerial));
+              const sp = `$${params.length}`;
+              return `OR kt.kot_serial_number = ${sp} OR kt.daily_kot_number = ${sp} OR o.order_serial_number = ${sp}`;
+            })()
+          : '';
         where += `
           AND (
             kt.kot_number ILIKE ${p}
@@ -85,6 +93,7 @@ kotRouter.get('/', requirePermission('kot:view', 'pos:view'), async (req, res, n
             OR kt.station_name ILIKE ${p}
             OR COALESCE(dt.table_number, '') ILIKE ${p}
             OR COALESCE(o.customer_name, '') ILIKE ${p}
+            ${serialClause}
             OR EXISTS (
               SELECT 1 FROM kot_items ki2
               WHERE ki2.kot_ticket_id = kt.id
@@ -103,9 +112,12 @@ kotRouter.get('/', requirePermission('kot:view', 'pos:view'), async (req, res, n
         : '';
 
       const r = await client.query(
-        `SELECT kt.id, kt.kot_number, kt.order_id, kt.station_name, kt.printer_id, kt.status,
+        `SELECT kt.id, kt.kot_number, kt.daily_kot_number, kt.kot_serial_number,
+                TO_CHAR(kt.business_date, 'YYYY-MM-DD') AS business_date,
+                kt.order_id, kt.station_name, kt.printer_id, kt.status,
                 kt.print_count, kt.notes, kt.created_at, kt.updated_at,
-                o.order_number, o.order_type, o.status AS order_status, o.order_notes, o.customer_name,
+                o.order_number, o.daily_order_number, o.order_serial_number,
+                o.order_type, o.status AS order_status, o.order_notes, o.customer_name,
                 dt.table_number, dt.floor_section,
                 p.name AS printer_name, p.paper_width AS printer_paper_width,
                 COALESCE(
@@ -128,7 +140,7 @@ kotRouter.get('/', requirePermission('kot:view', 'pos:view'), async (req, res, n
          LEFT JOIN printers p ON p.id = kt.printer_id
          LEFT JOIN kot_items ki ON ki.kot_ticket_id = kt.id
          WHERE ${where}
-         GROUP BY kt.id, o.order_number, o.order_type, o.status, o.order_notes, o.customer_name,
+         GROUP BY kt.id, o.order_number, o.daily_order_number, o.order_serial_number, o.order_type, o.status, o.order_notes, o.customer_name,
                   dt.table_number, dt.floor_section, p.name, p.paper_width
          ORDER BY kt.created_at ${orderDir}
          ${limitClause}`,
@@ -289,8 +301,10 @@ kotRouter.post(
         });
 
         const full = await client.query(
-          `SELECT kt.id, kt.kot_number, kt.order_id, kt.station_name, kt.status, kt.print_count, kt.notes, kt.created_at,
-                  o.order_number, o.order_type, dt.table_number, p.paper_width AS printer_paper_width,
+          `SELECT kt.id, kt.kot_number, kt.daily_kot_number, kt.kot_serial_number,
+                  TO_CHAR(kt.business_date, 'YYYY-MM-DD') AS business_date,
+                  kt.order_id, kt.station_name, kt.status, kt.print_count, kt.notes, kt.created_at,
+                  o.order_number, o.daily_order_number, o.order_serial_number, o.order_type, dt.table_number, p.paper_width AS printer_paper_width,
                   COALESCE(
                     json_agg(
                       json_build_object(
@@ -310,7 +324,7 @@ kotRouter.post(
            LEFT JOIN printers p ON p.id = kt.printer_id
            LEFT JOIN kot_items ki ON ki.kot_ticket_id = kt.id
            WHERE kt.id = $1 AND kt.tenant_id = $2
-           GROUP BY kt.id, o.order_number, o.order_type, dt.table_number, p.paper_width`,
+           GROUP BY kt.id, o.order_number, o.daily_order_number, o.order_serial_number, o.order_type, dt.table_number, p.paper_width`,
           [req.params.ticketId, req.auth!.tenantId]
         );
         return { ...full.rows[0], isReprint: true };

@@ -13,6 +13,7 @@ import { validateBody } from '../../middleware/validate.js';
 import { writeAuditLog } from '../../utils/audit.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
 import { parsePagination } from '../../utils/pagination.js';
+import { allocateOrderSequence } from '../../utils/sequences.js';
 import { resolveOrUpsertOrderCustomer } from '../customers/customer.service.js';
 import { recalculateAndSaveOrder } from './orders.recalc.js';
 
@@ -431,8 +432,15 @@ ordersRouter.get('/', requirePermission('pos:view', 'billing:view', 'reports:vie
         where += ` AND (o.created_at AT TIME ZONE 'Asia/Kolkata')::date <= $${params.length}::date`;
       }
       if (search) {
+        const cleanSerialSearch = search.replace(/^#/, '');
         params.push(`%${search}%`);
-        where += ` AND (o.order_number ILIKE $${params.length} OR o.customer_name ILIKE $${params.length} OR o.customer_phone ILIKE $${params.length})`;
+        const likeParam = `$${params.length}`;
+        if (/^\d+$/.test(cleanSerialSearch)) {
+          params.push(Number(cleanSerialSearch));
+          where += ` AND (o.order_number ILIKE ${likeParam} OR o.order_serial_number = $${params.length} OR o.daily_order_number = $${params.length} OR o.customer_name ILIKE ${likeParam} OR o.customer_phone ILIKE ${likeParam})`;
+        } else {
+          where += ` AND (o.order_number ILIKE ${likeParam} OR o.customer_name ILIKE ${likeParam} OR o.customer_phone ILIKE ${likeParam})`;
+        }
       }
 
       const cntRes = await client.query<{
@@ -599,21 +607,8 @@ ordersRouter.post(
           branchId = tbl.branch_id;
         }
 
-        const settingsRes = await client.query<{
-          order_prefix: string;
-          next_order_seq: number;
-          gst_mode: 'cgst_sgst' | 'igst';
-        }>(
-          `SELECT order_prefix, next_order_seq, gst_mode
-           FROM restaurant_settings WHERE tenant_id = $1 FOR UPDATE`,
-          [req.auth!.tenantId]
-        );
-        const settings = settingsRes.rows[0];
-        const seq = settings.next_order_seq;
-        const orderNumber = `${settings.order_prefix}-${String(seq).padStart(4, '0')}`;
-        await client.query(`UPDATE restaurant_settings SET next_order_seq = next_order_seq + 1 WHERE tenant_id = $1`, [
-          req.auth!.tenantId
-        ]);
+        const seqAlloc = await allocateOrderSequence(client, req.auth!.tenantId!);
+        const { businessDate, dailyOrderNumber, orderSerialNumber, orderNumber, gstMode } = seqAlloc;
 
         const resolvedCustomer = await resolveOrUpsertOrderCustomer(client, {
           tenantId: req.auth!.tenantId!,
@@ -626,14 +621,18 @@ ordersRouter.post(
 
         const orderRes = await client.query<{ id: string }>(
           `INSERT INTO orders (
-            tenant_id, branch_id, order_number, order_type, status, table_id,
+            tenant_id, branch_id, business_date, daily_order_number, order_serial_number,
+            order_number, order_type, status, table_id,
             customer_id, customer_name, customer_phone, customer_gstin, delivery_address,
             guest_count, order_notes, tax_mode, created_by_user_id, updated_by_user_id
-          ) VALUES ($1, $2, $3, $4, 'draft', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)
+          ) VALUES ($1, $2, $3::date, $4, $5, $6, $7, 'draft', $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
           RETURNING id`,
           [
             req.auth!.tenantId,
             branchId,
+            businessDate,
+            dailyOrderNumber,
+            orderSerialNumber,
             orderNumber,
             b.orderType,
             b.tableId ?? null,
@@ -644,7 +643,7 @@ ordersRouter.post(
             resolvedCustomer.deliveryAddress,
             b.guestCount,
             b.orderNotes ?? null,
-            b.taxMode ?? settings.gst_mode,
+            b.taxMode ?? gstMode,
             req.auth!.userId
           ]
         );
@@ -682,7 +681,12 @@ ordersRouter.post(
           action: 'ORDER_CREATED',
           entityType: 'order',
           entityId: orderId,
-          summary: `Created ${b.orderType} order ${orderNumber}`,
+          summary: `Created ${b.orderType} order ${orderNumber} (Serial #${orderSerialNumber})`,
+          metadata: {
+            businessDate,
+            dailyOrderNumber,
+            orderSerialNumber
+          },
           ipAddress: req.ip
         });
 

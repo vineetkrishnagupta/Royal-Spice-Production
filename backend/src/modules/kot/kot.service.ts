@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { writeAuditLog } from '../../utils/audit.js';
 import { ConflictError, NotFoundError } from '../../utils/errors.js';
+import { allocateKotSequences } from '../../utils/sequences.js';
 
 export interface SendPendingKotInput {
   tenantId: string;
@@ -72,18 +73,14 @@ export async function sendPendingKotForOrder(
     byStation.set(station, list);
   }
 
-  const settingsRes = await client.query<{ kot_prefix: string; next_kot_seq: number }>(
-    `SELECT kot_prefix, next_kot_seq FROM restaurant_settings WHERE tenant_id = $1 FOR UPDATE`,
-    [input.tenantId]
-  );
-  let seq = settingsRes.rows[0].next_kot_seq;
-  const kotPrefix = settingsRes.rows[0].kot_prefix;
+  const stationEntries = Array.from(byStation.entries());
+  const allocatedKots = await allocateKotSequences(client, input.tenantId, stationEntries.length);
 
   const createdTicketIds: string[] = [];
 
-  for (const [station, stationItems] of byStation.entries()) {
-    const kotNumber = `${kotPrefix}-${String(seq).padStart(4, '0')}`;
-    seq += 1;
+  for (let idx = 0; idx < stationEntries.length; idx += 1) {
+    const [station, stationItems] = stationEntries[idx];
+    const { businessDate, dailyKotNumber, kotSerialNumber, kotNumber } = allocatedKots[idx];
 
     const printerRes = await client.query<{ id: string }>(
       `SELECT id FROM printers
@@ -96,12 +93,16 @@ export async function sendPendingKotForOrder(
 
     const ktRes = await client.query<{ id: string }>(
       `INSERT INTO kot_tickets (
-        tenant_id, branch_id, order_id, kot_number, station_name, printer_id, status, notes, created_by_user_id
-      ) VALUES ($1, $2, $3, $4, $5, $6, 'new', $7, $8) RETURNING id`,
+        tenant_id, branch_id, order_id, business_date, daily_kot_number, kot_serial_number,
+        kot_number, station_name, printer_id, status, notes, created_by_user_id
+      ) VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, 'new', $10, $11) RETURNING id`,
       [
         input.tenantId,
         ord.branch_id,
         ord.id,
+        businessDate,
+        dailyKotNumber,
+        kotSerialNumber,
         kotNumber,
         station,
         printerRes.rows[0]?.id ?? null,
@@ -145,10 +146,13 @@ export async function sendPendingKotForOrder(
       action: 'KOT_CREATED',
       entityType: 'kot_ticket',
       entityId: ticketId,
-      summary: `Generated KOT ${kotNumber} (${station}) for order ${ord.order_number}`,
+      summary: `Generated KOT ${kotNumber} (Serial #${kotSerialNumber}, ${station}) for order ${ord.order_number}`,
       metadata: {
         orderId: ord.id,
         kotNumber,
+        businessDate,
+        dailyKotNumber,
+        kotSerialNumber,
         stationName: station,
         itemsCount: stationItems.length,
         items: stationItems.map((i) => `${i.item_name_snapshot} x${i.quantity - i.kot_sent_qty}`)
@@ -156,11 +160,6 @@ export async function sendPendingKotForOrder(
       ipAddress: input.ipAddress
     });
   }
-
-  await client.query(`UPDATE restaurant_settings SET next_kot_seq = $1 WHERE tenant_id = $2`, [
-    seq,
-    input.tenantId
-  ]);
 
   if (ord.status === 'draft') {
     await client.query(
@@ -170,8 +169,10 @@ export async function sendPendingKotForOrder(
   }
 
   const fullTickets = await client.query(
-    `SELECT kt.id, kt.kot_number, kt.order_id, kt.station_name, kt.status, kt.print_count, kt.notes, kt.created_at,
-            o.order_number, o.order_type, dt.table_number,
+    `SELECT kt.id, kt.kot_number, kt.daily_kot_number, kt.kot_serial_number,
+            TO_CHAR(kt.business_date, 'YYYY-MM-DD') AS business_date,
+            kt.order_id, kt.station_name, kt.status, kt.print_count, kt.notes, kt.created_at,
+            o.order_number, o.daily_order_number, o.order_serial_number, o.order_type, dt.table_number,
             p.paper_width AS printer_paper_width,
             COALESCE(
               json_agg(
@@ -192,7 +193,7 @@ export async function sendPendingKotForOrder(
      LEFT JOIN printers p ON p.id = kt.printer_id
      LEFT JOIN kot_items ki ON ki.kot_ticket_id = kt.id
      WHERE kt.id = ANY($1::uuid[]) AND kt.tenant_id = $2
-     GROUP BY kt.id, o.order_number, o.order_type, dt.table_number, p.paper_width`,
+     GROUP BY kt.id, o.order_number, o.daily_order_number, o.order_serial_number, o.order_type, dt.table_number, p.paper_width`,
     [createdTicketIds, input.tenantId]
   );
 
