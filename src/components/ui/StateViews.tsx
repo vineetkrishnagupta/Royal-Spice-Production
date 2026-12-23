@@ -601,19 +601,21 @@ export function AppShellSkeleton({ pathname = '/app/dashboard' }: { pathname?: s
   return (
     <div aria-busy="true" aria-label="Loading application" className="min-h-screen lg:h-[100dvh] lg:overflow-hidden flex bg-slate-50">
       {!hideSidebar && (
-        <aside className="hidden lg:flex w-64 bg-slate-900 flex-col justify-between p-4 shrink-0">
-          <div className="space-y-4">
-            <Skeleton className="h-9 w-full rounded-xl bg-slate-800" />
-            <Skeleton className="h-11 w-full rounded-xl bg-slate-800/80" />
-            <div className="space-y-2 pt-1">
-              {Array.from({ length: 8 }).map((_, idx) => (
-                <Skeleton key={idx} className="h-10 w-full rounded-xl bg-slate-800/80" />
-              ))}
+        <aside className="hidden lg:flex w-64 bg-[#030305] border-r border-white/[0.08] flex-col justify-between p-2.5 shrink-0">
+          <div className="space-y-2.5">
+            <Skeleton className="h-9 w-full rounded-xl bg-white/[0.08]" />
+            <div className="rounded-2xl border border-white/[0.1] bg-[#08080a] p-3 space-y-2.5">
+              <Skeleton className="h-10 w-full rounded-lg bg-white/[0.07]" />
+              <div className="space-y-1.5 pt-1 border-t border-white/[0.08]">
+                {Array.from({ length: 8 }).map((_, idx) => (
+                  <Skeleton key={idx} className="h-9 w-full rounded-xl bg-white/[0.07]" />
+                ))}
+              </div>
             </div>
           </div>
-          <div className="space-y-2 pt-3 border-t border-slate-800">
-            <Skeleton className="h-16 w-full rounded-xl bg-slate-800/80" />
-            <Skeleton className="h-10 w-full rounded-xl bg-slate-800/60" />
+          <div className="space-y-2 pt-2">
+            <Skeleton className="h-16 w-full rounded-xl bg-white/[0.07]" />
+            <Skeleton className="h-10 w-full rounded-xl bg-white/[0.05]" />
           </div>
         </aside>
       )}

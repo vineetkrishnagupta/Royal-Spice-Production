@@ -1,10 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ChefHat, Eye, History, Printer, Receipt, RefreshCw, RotateCcw } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChefHat,
+  Clock,
+  Eye,
+  History,
+  Printer,
+  Receipt,
+  RefreshCw,
+  RotateCcw,
+  ShoppingBag,
+  UtensilsCrossed,
+  Wallet
+} from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { DataTable } from '../../components/ui/DataTable';
 import { DateRangePicker, type DateRangeValue } from '../../components/ui/DateRangePicker';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
+import { SummaryKpiCard, SummaryKpiSkeletonGrid } from '../../components/ui/SummaryKpiCard';
 import { Tabs } from '../../components/ui/Tabs';
 import { ORDER_STATUS_STYLE, RefundModal } from '../../components/orders/RefundModal';
 import { useToast } from '../../components/ui/ToastContext';
@@ -21,6 +35,81 @@ const KOT_STATUS_STYLE: Record<string, string> = {
   cancelled: 'bg-slate-200 text-slate-600'
 };
 
+interface OrdersSummary {
+  totalOrders: number;
+  openOrders: number;
+  billedOrders: number;
+  partiallyPaidOrders: number;
+  holdOrders: number;
+  paidOrders: number;
+  cancelledOrders: number;
+  dineInOrders: number;
+  takeawayOrders: number;
+  deliveryOrders: number;
+  totalAmount: number;
+  paidAmount: number;
+  dueAmount: number;
+}
+
+function deriveOrdersSummary(rows: any[], raw?: Partial<OrdersSummary> | null): OrdersSummary {
+  if (raw && typeof raw.totalOrders === 'number' && typeof raw.dineInOrders === 'number') {
+    return {
+      totalOrders: Number(raw.totalOrders || 0),
+      openOrders: Number(raw.openOrders || 0),
+      billedOrders: Number(raw.billedOrders || 0),
+      partiallyPaidOrders: Number(raw.partiallyPaidOrders || 0),
+      holdOrders: Number(raw.holdOrders || 0),
+      paidOrders: Number(raw.paidOrders || 0),
+      cancelledOrders: Number(raw.cancelledOrders || 0),
+      dineInOrders: Number(raw.dineInOrders || 0),
+      takeawayOrders: Number(raw.takeawayOrders || 0),
+      deliveryOrders: Number(raw.deliveryOrders || 0),
+      totalAmount: Number(raw.totalAmount || 0),
+      paidAmount: Number(raw.paidAmount || 0),
+      dueAmount: Number(raw.dueAmount || 0)
+    };
+  }
+  return rows.reduce<OrdersSummary>(
+    (acc, o) => {
+      acc.totalOrders += 1;
+      if (o.status !== 'paid' && o.status !== 'cancelled') acc.openOrders += 1;
+      if (o.status === 'billed') acc.billedOrders += 1;
+      if (o.status === 'partially_paid') acc.partiallyPaidOrders += 1;
+      if (o.is_payment_held && ['billed', 'partially_paid'].includes(o.status) && Number(o.due_amount || 0) > 0) {
+        acc.holdOrders += 1;
+      }
+      if (o.status === 'paid') acc.paidOrders += 1;
+      if (o.status === 'cancelled') acc.cancelledOrders += 1;
+      if (o.order_type === 'dine_in') acc.dineInOrders += 1;
+      if (o.order_type === 'takeaway') acc.takeawayOrders += 1;
+      if (o.order_type === 'delivery') acc.deliveryOrders += 1;
+      if (o.status !== 'cancelled') {
+        acc.totalAmount += Number(o.grand_total || 0);
+        acc.paidAmount += Number(o.paid_amount || 0);
+      }
+      if (o.status !== 'paid' && o.status !== 'cancelled') {
+        acc.dueAmount += Math.max(0, Number(o.due_amount || 0));
+      }
+      return acc;
+    },
+    {
+      totalOrders: 0,
+      openOrders: 0,
+      billedOrders: 0,
+      partiallyPaidOrders: 0,
+      holdOrders: 0,
+      paidOrders: 0,
+      cancelledOrders: 0,
+      dineInOrders: 0,
+      takeawayOrders: 0,
+      deliveryOrders: 0,
+      totalAmount: 0,
+      paidAmount: 0,
+      dueAmount: 0
+    }
+  );
+}
+
 export function OrdersPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -36,8 +125,12 @@ export function OrdersPage() {
   };
 
   // Orders & Bills state
-  const [orders, setOrders] = useState<any[]>(() => api.peek<{ items: any[] }>('/orders?limit=500')?.items || []);
-  const [loading, setLoading] = useState(() => !api.peek<{ items: any[] }>('/orders?limit=500'));
+  const initialOrdersPeek = api.peek<{ items: any[]; summary?: Partial<OrdersSummary> }>('/orders?limit=500');
+  const [orders, setOrders] = useState<any[]>(() => initialOrdersPeek?.items || []);
+  const [ordersSummary, setOrdersSummary] = useState<OrdersSummary>(() =>
+    deriveOrdersSummary(initialOrdersPeek?.items || [], initialOrdersPeek?.summary)
+  );
+  const [loading, setLoading] = useState(() => !initialOrdersPeek);
   const [billingBusyId, setBillingBusyId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -77,20 +170,26 @@ export function OrdersPage() {
       if (ordersDateRange.to) qs.set('to', ordersDateRange.to);
 
       const key = `/orders?${qs.toString()}`;
-      const cached = !forceRefresh ? api.peek<{ items: any[] }>(key) : null;
+      const cached = !forceRefresh
+        ? api.peek<{ items: any[]; summary?: Partial<OrdersSummary> }>(key)
+        : null;
       if (cached) {
-        setOrders(cached.items || []);
+        const rows = cached.items || [];
+        setOrders(rows);
+        setOrdersSummary(deriveOrdersSummary(rows, cached.summary));
         setLoading(false);
       } else if (!forceRefresh) {
         setLoading(true);
       }
       if (forceRefresh) setRefreshing(true);
       try {
-        const res = await api.get<{ items: any[] }>(
+        const res = await api.get<{ items: any[]; summary?: Partial<OrdersSummary> }>(
           key,
           forceRefresh ? { forceRefresh: true } : undefined
         );
-        setOrders(res.items || []);
+        const rows = res.items || [];
+        setOrders(rows);
+        setOrdersSummary(deriveOrdersSummary(rows, res.summary));
       } catch (err) {
         showToast(err instanceof ApiError ? err.message : 'Failed to load orders', 'error');
       } finally {
@@ -144,6 +243,58 @@ export function OrdersPage() {
     () => Array.from(new Set(kots.map((k) => k.station_name).filter(Boolean))).sort(),
     [kots]
   );
+
+  const kotSummary = useMemo(() => {
+    let dineIn = 0;
+    let takeaway = 0;
+    let delivery = 0;
+    let newCount = 0;
+    let preparingCount = 0;
+    let readyCount = 0;
+    let completedCount = 0;
+    let cancelledCount = 0;
+    let totalItemQty = 0;
+    let reprintCount = 0;
+    const orderIds = new Set<string>();
+    const stationNames = new Set<string>();
+
+    for (const kt of kots) {
+      if (kt.order_type === 'dine_in') dineIn += 1;
+      else if (kt.order_type === 'takeaway') takeaway += 1;
+      else if (kt.order_type === 'delivery') delivery += 1;
+
+      if (kt.status === 'new') newCount += 1;
+      else if (kt.status === 'preparing') preparingCount += 1;
+      else if (kt.status === 'ready') readyCount += 1;
+      else if (kt.status === 'completed') completedCount += 1;
+      else if (kt.status === 'cancelled') cancelledCount += 1;
+
+      if (kt.order_id) orderIds.add(kt.order_id);
+      if (kt.station_name) stationNames.add(kt.station_name);
+      reprintCount += Math.max(0, Number(kt.print_count || 1) - 1);
+
+      for (const it of kt.items || []) {
+        totalItemQty += Number(it.quantity || 0);
+      }
+    }
+
+    return {
+      totalKots: kots.length,
+      dineIn,
+      takeaway,
+      delivery,
+      newCount,
+      preparingCount,
+      readyCount,
+      activeCount: newCount + preparingCount + readyCount,
+      completedCount,
+      cancelledCount,
+      totalItemQty,
+      reprintCount,
+      stationCount: stationNames.size,
+      uniqueOrderCount: orderIds.size
+    };
+  }, [kots]);
 
   const handleGenerateAndPrintBill = async (orderId: string) => {
     if (billingBusyId) return;
@@ -202,7 +353,7 @@ export function OrdersPage() {
             {
               id: 'orders',
               label: 'Orders & Bills',
-              count: orders.length,
+              count: ordersSummary.totalOrders || orders.length,
               icon: <Receipt className="w-4 h-4" />
             },
             {
@@ -215,7 +366,39 @@ export function OrdersPage() {
         />
 
         {activeTab === 'orders' ? (
-          <DataTable
+          <div className="space-y-4">
+            {loading && orders.length === 0 ? (
+              <SummaryKpiSkeletonGrid />
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <SummaryKpiCard
+                  label="Total Orders"
+                  value={ordersSummary.totalOrders}
+                  subtext={`Dine-In ${ordersSummary.dineInOrders} · Takeaway ${ordersSummary.takeawayOrders} · Delivery ${ordersSummary.deliveryOrders}`}
+                  icon={<ShoppingBag className="w-4 h-4 text-orange-600" />}
+                />
+                <SummaryKpiCard
+                  label="Open & Active"
+                  value={ordersSummary.openOrders}
+                  subtext={`Billed ${ordersSummary.billedOrders} · Hold ${ordersSummary.holdOrders} · Cancelled ${ordersSummary.cancelledOrders}`}
+                  icon={<Clock className="w-4 h-4 text-amber-600" />}
+                />
+                <SummaryKpiCard
+                  label="Collected Revenue"
+                  value={formatInr(ordersSummary.paidAmount)}
+                  subtext={`Paid: ${ordersSummary.paidOrders} · Partial: ${ordersSummary.partiallyPaidOrders}`}
+                  icon={<Wallet className="w-4 h-4 text-emerald-600" />}
+                />
+                <SummaryKpiCard
+                  label="Billed Total & Due"
+                  value={formatInr(ordersSummary.totalAmount)}
+                  subtext={`Pending due: ${formatInr(ordersSummary.dueAmount)}`}
+                  icon={<Receipt className="w-4 h-4 text-blue-600" />}
+                />
+              </div>
+            )}
+
+            <DataTable
             title="Orders & Billing History"
             subtitle="Inspect full order details & activity timeline, filter by date range, reprint bills, and issue refunds"
             loading={loading}
@@ -417,8 +600,41 @@ export function OrdersPage() {
               }
             ]}
           />
+          </div>
         ) : (
-          <DataTable
+          <div className="space-y-4">
+            {kotsLoading && kots.length === 0 ? (
+              <SummaryKpiSkeletonGrid />
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <SummaryKpiCard
+                  label="Total KOT Tickets"
+                  value={kotSummary.totalKots}
+                  subtext={`Dine-In ${kotSummary.dineIn} · Takeaway ${kotSummary.takeaway} · Delivery ${kotSummary.delivery}`}
+                  icon={<ChefHat className="w-4 h-4 text-orange-600" />}
+                />
+                <SummaryKpiCard
+                  label="Active Kitchen Queue"
+                  value={kotSummary.activeCount}
+                  subtext={`New ${kotSummary.newCount} · Preparing ${kotSummary.preparingCount} · Ready ${kotSummary.readyCount}`}
+                  icon={<Clock className="w-4 h-4 text-amber-600" />}
+                />
+                <SummaryKpiCard
+                  label="Completed Tickets"
+                  value={kotSummary.completedCount}
+                  subtext={`Cancelled: ${kotSummary.cancelledCount} · Stations: ${kotSummary.stationCount}`}
+                  icon={<CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+                />
+                <SummaryKpiCard
+                  label="Total Dish Qty Fired"
+                  value={kotSummary.totalItemQty}
+                  subtext={`Orders: ${kotSummary.uniqueOrderCount} · Reprints: ${kotSummary.reprintCount}`}
+                  icon={<UtensilsCrossed className="w-4 h-4 text-blue-600" />}
+                />
+              </div>
+            )}
+
+            <DataTable
             title="Kitchen Ticket (KOT) History"
             subtitle="Complete historical log of all KOTs fired across orders (active, completed, and cancelled)"
             loading={kotsLoading}
@@ -616,6 +832,7 @@ export function OrdersPage() {
               }
             ]}
           />
+          </div>
         )}
       </div>
 

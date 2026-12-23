@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Plus,
@@ -14,12 +14,14 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRightLeft,
-  Power
+  Power,
+  Tag
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
+import { SummaryKpiCard, SummaryKpiSkeletonGrid } from '../../components/ui/SummaryKpiCard';
 import { Tabs } from '../../components/ui/Tabs';
 import { Modal } from '../../components/ui/Modal';
 import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
@@ -422,6 +424,58 @@ export function MenuManagementPage() {
     return true;
   });
 
+  const activeCategoryCount = useMemo(
+    () => categories.filter((c) => c.is_active !== false).length,
+    [categories]
+  );
+
+  const menuItemStats = useMemo(() => {
+    let veg = 0;
+    let nonVeg = 0;
+    let egg = 0;
+    let available = 0;
+    let outOfStock = 0;
+    let inactive = 0;
+    let taxIncl = 0;
+    let taxExcl = 0;
+    let withVariants = 0;
+    let totalBasePrice = 0;
+    const stations = new Set<string>();
+
+    for (const it of filteredItems) {
+      if (it.food_type === 'veg') veg += 1;
+      else if (it.food_type === 'non_veg') nonVeg += 1;
+      else if (it.food_type === 'egg') egg += 1;
+
+      if (it.is_available) available += 1;
+      else outOfStock += 1;
+      if (it.is_active === false) inactive += 1;
+
+      if (it.tax_inclusive) taxIncl += 1;
+      else taxExcl += 1;
+
+      if (Array.isArray(it.variants) && it.variants.length > 0) withVariants += 1;
+      totalBasePrice += Number(it.base_price || 0);
+      if (it.kitchen_station) stations.add(it.kitchen_station);
+    }
+
+    const total = filteredItems.length;
+    return {
+      total,
+      veg,
+      nonVeg,
+      egg,
+      available,
+      outOfStock,
+      inactive,
+      taxIncl,
+      taxExcl,
+      withVariants,
+      avgPrice: total > 0 ? totalBasePrice / total : 0,
+      stationCount: stations.size
+    };
+  }, [filteredItems]);
+
   return (
     <AppLayout title="Menu">
       <div className="space-y-6">
@@ -490,11 +544,42 @@ export function MenuManagementPage() {
         />
 
         {loading ? (
-          <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
-            <TableSkeleton columns={6} rows={6} />
+          <div className="space-y-4">
+            {tab === 'items' && <SummaryKpiSkeletonGrid />}
+            <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
+              <TableSkeleton columns={6} rows={6} />
+            </div>
           </div>
         ) : tab === 'items' ? (
-          <DataTable
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <SummaryKpiCard
+                label="Total Menu Items"
+                value={menuItemStats.total}
+                subtext={`Veg ${menuItemStats.veg} · Non-Veg ${menuItemStats.nonVeg} · Egg ${menuItemStats.egg}`}
+                icon={<UtensilsCrossed className="w-4 h-4 text-orange-600" />}
+              />
+              <SummaryKpiCard
+                label="In Stock & POS"
+                value={menuItemStats.available}
+                subtext={`Out of Stock ${menuItemStats.outOfStock} · Hidden ${menuItemStats.inactive}`}
+                icon={<CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+              />
+              <SummaryKpiCard
+                label="Categories & Kitchen"
+                value={categories.length}
+                subtext={`Active Cats ${activeCategoryCount} · Stations ${menuItemStats.stationCount} · Modifiers ${modifiers.length}`}
+                icon={<FolderOpen className="w-4 h-4 text-blue-600" />}
+              />
+              <SummaryKpiCard
+                label="Avg Price & GST"
+                value={formatInr(menuItemStats.avgPrice)}
+                subtext={`Incl. GST ${menuItemStats.taxIncl} · Excl. GST ${menuItemStats.taxExcl} · Variants ${menuItemStats.withVariants}`}
+                icon={<Tag className="w-4 h-4 text-amber-600" />}
+              />
+            </div>
+
+            <DataTable
             title="Menu Items"
             subtitle={`Store GST Pricing Rule: ${
               storeGstMode === 'included'
@@ -685,6 +770,7 @@ export function MenuManagementPage() {
               }
             ]}
           />
+          </div>
         ) : tab === 'categories' ? (
           <DataTable
             title="Menu Categories"

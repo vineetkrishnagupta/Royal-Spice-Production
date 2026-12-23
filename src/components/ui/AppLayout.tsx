@@ -104,7 +104,7 @@ interface NavItem {
   to: string;
   icon: React.ReactNode;
   permission?: string[];
-  group?: 'Operations' | 'Menu & Team' | 'Reports & System';
+  group?: 'Main Operations' | 'Management' | 'Analytics & System';
 }
 
 interface ShellSlotsSnapshot {
@@ -359,17 +359,17 @@ function AppLayoutShellView({
   const isKotScreen = location.pathname === '/app/kitchen';
   const isPosOrKotScreen = isPosScreen || isKotScreen;
 
-  // Sidebar items arranged in daily operational flow with unified user-friendly labels
+  // Sidebar items grouped into Main Operations, Management & Analytics/System
   const restaurantNav: NavItem[] = [
-    { group: 'Operations', label: 'Dashboard', to: '/app/dashboard', icon: <LayoutDashboard className="w-5 h-5" />, permission: ['dashboard:view'] },
-    { group: 'Operations', label: 'Orders & Bills', to: '/app/orders', icon: <ClipboardList className="w-5 h-5" />, permission: ['pos:view', 'billing:view'] },
-    { group: 'Operations', label: 'Tables', to: '/app/tables', icon: <Grid2x2 className="w-5 h-5" />, permission: ['tables:view', 'tables:manage'] },
-    { group: 'Operations', label: 'Customers', to: '/app/customers', icon: <Contact className="w-5 h-5" />, permission: ['customers:view', 'customers:manage'] },
-    { group: 'Menu & Team', label: 'Menu', to: '/app/menu', icon: <UtensilsCrossed className="w-5 h-5" />, permission: ['menu:view', 'menu:manage'] },
-    { group: 'Menu & Team', label: 'Staff', to: '/app/staff', icon: <Users className="w-5 h-5" />, permission: ['staff:view', 'staff:manage'] },
-    { group: 'Reports & System', label: 'Reports', to: '/app/reports', icon: <BarChart3 className="w-5 h-5" />, permission: ['reports:view'] },
-    { group: 'Reports & System', label: 'Settings', to: '/app/settings', icon: <Settings className="w-5 h-5" /> },
-    { group: 'Reports & System', label: 'Subscription', to: '/app/subscription', icon: <CreditCard className="w-5 h-5" />, permission: ['subscription:view'] }
+    { group: 'Main Operations', label: 'Dashboard', to: '/app/dashboard', icon: <LayoutDashboard className="w-[18px] h-[18px]" strokeWidth={1.75} />, permission: ['dashboard:view'] },
+    { group: 'Main Operations', label: 'Orders & Bills', to: '/app/orders', icon: <ClipboardList className="w-[18px] h-[18px]" strokeWidth={1.75} />, permission: ['pos:view', 'billing:view'] },
+    { group: 'Main Operations', label: 'Tables', to: '/app/tables', icon: <Grid2x2 className="w-[18px] h-[18px]" strokeWidth={1.75} />, permission: ['tables:view', 'tables:manage'] },
+    { group: 'Main Operations', label: 'Menu', to: '/app/menu', icon: <UtensilsCrossed className="w-[18px] h-[18px]" strokeWidth={1.75} />, permission: ['menu:view', 'menu:manage'] },
+    { group: 'Main Operations', label: 'Customers', to: '/app/customers', icon: <Users className="w-[18px] h-[18px]" strokeWidth={1.75} />, permission: ['customers:view', 'customers:manage'] },
+    { group: 'Management', label: 'Staff', to: '/app/staff', icon: <Users className="w-[18px] h-[18px]" strokeWidth={1.75} />, permission: ['staff:view', 'staff:manage'] },
+    { group: 'Analytics & System', label: 'Reports', to: '/app/reports', icon: <BarChart3 className="w-[18px] h-[18px]" strokeWidth={1.75} />, permission: ['reports:view'] },
+    { group: 'Analytics & System', label: 'Settings', to: '/app/settings', icon: <Settings className="w-[18px] h-[18px]" strokeWidth={1.75} /> },
+    { group: 'Analytics & System', label: 'Subscription', to: '/app/subscription', icon: <CreditCard className="w-[18px] h-[18px]" strokeWidth={1.75} />, permission: ['subscription:view'] }
   ];
 
   const navItems = restaurantNav.filter(
@@ -562,53 +562,62 @@ function AppLayoutShellView({
   const sidebarTheme =
     theme.sidebar === 'light'
       ? {
-          aside: 'bg-white text-slate-800 border-r border-slate-200',
-          header: 'border-slate-200',
+          aside: 'bg-slate-100/70 text-slate-800 border-r border-slate-200',
+          header: 'border-transparent',
           headerTitle: 'text-slate-900',
-          closeBtn: 'text-slate-500 hover:text-slate-900',
-          codeWrap: 'border-slate-200 bg-slate-50',
+          closeBtn: 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/60',
+          navCard: 'rounded-2xl border border-slate-200 bg-white shadow-2xs',
+          codeWrap: 'border-slate-200/80',
+          divider: 'border-slate-200/80',
           codeLabel: 'text-slate-400',
-          codeValue: 'text-orange-700',
+          groupLabel: 'text-slate-400',
+          codeValue: 'text-slate-900',
           navActive: 'bg-orange-600 text-white shadow-sm',
           navInactive: 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
-          footerBorder: 'border-slate-200',
-          planCard: 'bg-slate-50 border border-slate-200 hover:bg-slate-100 text-slate-900',
+          footerBorder: 'border-transparent',
+          planCard: 'bg-white border border-slate-200 hover:bg-slate-50 text-slate-900 shadow-2xs',
           planSub: 'text-slate-500',
           planBadge: 'bg-orange-100 text-orange-700',
           signOutBtn: 'text-slate-600 hover:bg-red-50 hover:text-red-700'
         }
       : theme.sidebar === 'brand'
       ? {
-          aside: 'bg-orange-900 text-orange-50',
-          header: 'border-orange-800',
+          aside: 'bg-orange-950 text-orange-50 border-r border-orange-900/60',
+          header: 'border-transparent',
           headerTitle: 'text-white',
-          closeBtn: 'text-orange-200 hover:text-white',
-          codeWrap: 'border-orange-800/80 bg-orange-950/40',
-          codeLabel: 'text-orange-200',
+          closeBtn: 'text-orange-200 hover:text-white hover:bg-white/10',
+          navCard: 'rounded-2xl border border-orange-800/70 bg-orange-900/45',
+          codeWrap: 'border-orange-800/60',
+          divider: 'border-orange-800/60',
+          codeLabel: 'text-orange-200/80',
+          groupLabel: 'text-orange-200/80',
           codeValue: 'text-white',
           navActive: 'bg-orange-500 text-white shadow-sm',
-          navInactive: 'text-orange-100/90 hover:bg-orange-800/80 hover:text-white',
-          footerBorder: 'border-orange-800',
-          planCard: 'bg-orange-950/50 border border-orange-800/80 hover:bg-orange-800/70 text-white',
+          navInactive: 'text-orange-100/90 hover:bg-orange-800/70 hover:text-white',
+          footerBorder: 'border-transparent',
+          planCard: 'bg-orange-900/50 border border-orange-800/70 hover:bg-orange-800/70 text-white',
           planSub: 'text-orange-200',
           planBadge: 'bg-orange-500/30 text-orange-100',
           signOutBtn: 'text-orange-100 hover:bg-red-500/20 hover:text-red-100'
         }
       : {
-          aside: 'bg-slate-900 text-slate-100',
-          header: 'border-slate-800',
+          aside: 'bg-[#030305] text-zinc-100 border-r border-white/[0.08]',
+          header: 'border-transparent',
           headerTitle: 'text-white',
-          closeBtn: 'text-slate-400 hover:text-white',
-          codeWrap: 'border-slate-800 bg-slate-800/50',
-          codeLabel: 'text-slate-400',
-          codeValue: 'text-orange-300',
+          closeBtn: 'text-zinc-400 hover:text-white hover:bg-white/[0.07]',
+          navCard: 'rounded-2xl border border-white/[0.1] bg-[#08080a]',
+          codeWrap: 'border-white/[0.08]',
+          divider: 'border-white/[0.08]',
+          codeLabel: 'text-zinc-400',
+          groupLabel: 'text-zinc-400',
+          codeValue: 'text-white',
           navActive: 'bg-orange-600 text-white shadow-sm',
-          navInactive: 'text-slate-300 hover:bg-slate-800 hover:text-white',
-          footerBorder: 'border-slate-800',
-          planCard: 'bg-slate-800/70 border border-slate-700/70 hover:bg-slate-800 text-white',
-          planSub: 'text-slate-400',
+          navInactive: 'text-zinc-200 hover:bg-white/[0.06] hover:text-white',
+          footerBorder: 'border-transparent',
+          planCard: 'bg-[#08080a] border border-white/[0.1] hover:bg-white/[0.04] text-white',
+          planSub: 'text-zinc-400',
           planBadge: 'bg-orange-500/20 text-orange-300',
-          signOutBtn: 'text-slate-300 hover:bg-red-600/20 hover:text-red-300'
+          signOutBtn: 'text-zinc-300 hover:bg-red-500/15 hover:text-red-300'
         };
 
   const nextThemeMode =
@@ -649,7 +658,7 @@ function AppLayoutShellView({
             {/* Top System Branding */}
             <div
               className={`shrink-0 flex items-center justify-between gap-2 ${
-                sidebarCollapsed ? 'lg:justify-center lg:px-2 px-4 sm:px-5' : 'px-4 sm:px-5'
+                sidebarCollapsed ? 'lg:justify-center lg:px-2 px-4 sm:px-5' : 'px-4'
               } py-3.5 border-b ${sidebarTheme.header}`}
             >
               <Link
@@ -681,7 +690,7 @@ function AppLayoutShellView({
                 </button>
                 <button
                   type="button"
-                  className={`lg:hidden shrink-0 p-1 ${sidebarTheme.closeBtn}`}
+                  className={`lg:hidden shrink-0 p-1 rounded-lg ${sidebarTheme.closeBtn}`}
                   onClick={() => setSidebarOpen(false)}
                   aria-label="Close menu"
                 >
@@ -690,68 +699,80 @@ function AppLayoutShellView({
               </div>
             </div>
 
-            {session?.tenant && (
-              <div
-                className={`shrink-0 px-5 py-2.5 border-b ${sidebarTheme.codeWrap} ${
-                  sidebarCollapsed ? 'lg:hidden' : ''
-                }`}
-              >
-                <div className={`text-[11px] uppercase tracking-wider ${sidebarTheme.codeLabel}`}>Restaurant Code</div>
-                <div className={`text-xs font-mono mt-0.5 font-semibold truncate ${sidebarTheme.codeValue}`}>
-                  {session.tenant.slug}
+            {/* Framed Navigation Card matching obsidian inset layout */}
+            <div
+              className={`flex-1 min-h-0 flex flex-col overflow-hidden ${
+                sidebarCollapsed ? 'lg:mx-1.5 mx-2.5' : 'mx-2.5'
+              } mb-2 ${sidebarTheme.navCard}`}
+            >
+              {session?.tenant && (
+                <div
+                  className={`shrink-0 px-4 py-3 ${sidebarCollapsed ? 'lg:hidden' : ''}`}
+                >
+                  <div className={`text-[10.5px] font-semibold uppercase tracking-[0.07em] ${sidebarTheme.codeLabel}`}>
+                    Restaurant Code
+                  </div>
+                  <div className={`text-sm font-semibold mt-1 truncate ${sidebarTheme.codeValue}`}>
+                    {session.tenant.slug}
+                  </div>
+                  <div className={`mt-3 border-t ${sidebarTheme.codeWrap}`} />
                 </div>
-              </div>
-            )}
+              )}
 
-            <nav className={`flex-1 min-h-0 ${sidebarCollapsed ? 'lg:px-2 px-3' : 'px-3'} py-3 space-y-1 overflow-y-auto`}>
-              {navItems.map((item, idx) => {
-                const prevGroup = idx > 0 ? navItems[idx - 1].group : undefined;
-                const isNewGroup = Boolean(item.group && item.group !== prevGroup);
-                return (
-                  <React.Fragment key={item.to}>
-                    {isNewGroup && (
-                      <>
-                        {idx > 0 && (
+              <nav
+                className={`flex-1 min-h-0 ${
+                  sidebarCollapsed ? 'lg:px-1.5 px-2.5 py-2' : 'px-2.5 pb-3 pt-1'
+                } space-y-0.5 overflow-y-auto`}
+              >
+                {navItems.map((item, idx) => {
+                  const prevGroup = idx > 0 ? navItems[idx - 1].group : undefined;
+                  const isNewGroup = Boolean(item.group && item.group !== prevGroup);
+                  return (
+                    <React.Fragment key={item.to}>
+                      {isNewGroup && (
+                        <>
+                          {idx > 0 && (
+                            <div
+                              className={`my-2.5 border-t ${sidebarTheme.divider} ${
+                                sidebarCollapsed ? 'mx-1' : 'mx-1.5'
+                              }`}
+                            />
+                          )}
                           <div
-                            className={`my-2 border-t ${sidebarTheme.header} ${
-                              sidebarCollapsed ? 'mx-1' : 'mx-2'
-                            }`}
-                          />
-                        )}
-                        <div
-                          className={`px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider opacity-75 ${
-                            sidebarTheme.codeLabel
-                          } ${sidebarCollapsed ? 'lg:hidden' : ''}`}
-                        >
-                          {item.group}
-                        </div>
-                      </>
-                    )}
-                    <NavLink
-                      to={item.to}
-                      title={item.label}
-                      onClick={() => setSidebarOpen(false)}
-                      onMouseEnter={() => prefetchFooderRoute(item.to)}
-                      onFocus={() => prefetchFooderRoute(item.to)}
-                      className={({ isActive }) =>
-                        `flex items-center ${
-                          sidebarCollapsed ? 'lg:justify-center lg:px-0 px-3.5' : 'gap-3 px-3.5'
-                        } py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                          isActive
-                            ? sidebarTheme.navActive
-                            : sidebarTheme.navInactive
-                        }`
-                      }
-                    >
-                      <span className="shrink-0">{item.icon}</span>
-                      <span className={`truncate ${sidebarCollapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
-                    </NavLink>
-                  </React.Fragment>
-                );
-              })}
-            </nav>
+                            className={`px-2 pt-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.07em] ${
+                              sidebarTheme.groupLabel
+                            } ${sidebarCollapsed ? 'lg:hidden' : ''}`}
+                          >
+                            {item.group}
+                          </div>
+                        </>
+                      )}
+                      <NavLink
+                        to={item.to}
+                        title={item.label}
+                        onClick={() => setSidebarOpen(false)}
+                        onMouseEnter={() => prefetchFooderRoute(item.to)}
+                        onFocus={() => prefetchFooderRoute(item.to)}
+                        className={({ isActive }) =>
+                          `flex items-center ${
+                            sidebarCollapsed ? 'lg:justify-center lg:px-0 px-3' : 'gap-3 px-3'
+                          } py-2.5 rounded-xl text-sm transition-colors ${
+                            isActive
+                              ? `font-semibold ${sidebarTheme.navActive}`
+                              : `font-medium ${sidebarTheme.navInactive}`
+                          }`
+                        }
+                      >
+                        <span className="shrink-0">{item.icon}</span>
+                        <span className={`truncate ${sidebarCollapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
+                      </NavLink>
+                    </React.Fragment>
+                  );
+                })}
+              </nav>
+            </div>
 
-            <div className={`shrink-0 p-3 border-t space-y-2 ${sidebarTheme.footerBorder}`}>
+            <div className={`shrink-0 px-2.5 pb-2.5 pt-0.5 space-y-2 border-t ${sidebarTheme.footerBorder}`}>
               {sub && (() => {
                 const planContent = (
                   <>

@@ -21,6 +21,7 @@ const MenuManagementPage = routeModules.menu.Component;
 const MenuItemFormPage = routeModules.menuForm.Component;
 const TablesPage = routeModules.tables.Component;
 const CustomersPage = routeModules.customers.Component;
+const CustomerDetailsPage = routeModules.customerDetails.Component;
 const StaffPage = routeModules.staff.Component;
 const ReportsPage = routeModules.reports.Component;
 const SettingsPage = routeModules.settings.Component;
@@ -172,6 +173,14 @@ export function App() {
                   element={
                     <ProtectedRoute permissions={['customers:view', 'customers:manage']}>
                       <CustomersPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="customers/:customerId"
+                  element={
+                    <ProtectedRoute permissions={['customers:view', 'customers:manage']}>
+                      <CustomerDetailsPage />
                     </ProtectedRoute>
                   }
                 />

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   CheckCircle2,
@@ -8,7 +8,6 @@ import {
   Edit2,
   Eye,
   FileSpreadsheet,
-  MapPin,
   Phone,
   Plus,
   Power,
@@ -17,14 +16,14 @@ import {
   Trash2,
   Upload,
   UserCheck,
-  Users
+  Users,
+  Wallet
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { Modal } from '../../components/ui/Modal';
-import { ORDER_STATUS_STYLE } from '../../components/orders/RefundModal';
 import { Skeleton, TableSkeleton } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
@@ -41,24 +40,39 @@ import {
 const QUICK_TAGS = ['VIP', 'Regular', 'Corporate', 'Family', 'Less Spicy'];
 
 export function CustomersPage() {
+  const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const { showToast } = useToast();
   const canManage = hasPermission('customers:manage');
+  const canRecordPayment = hasPermission('billing:record_payment');
 
   const [loading, setLoading] = useState(() => !api.peek('/customers?limit=500'));
   const [customers, setCustomers] = useState<any[]>(
     () => api.peek<{ items: any[] }>('/customers?limit=500')?.items || []
   );
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
-  const [summary, setSummary] = useState(
+  const [summary, setSummary] = useState<{
+    totalCustomers: number;
+    activeCustomers: number;
+    repeatCustomers: number;
+    totalRevenue: number;
+    totalDue?: number;
+  }>(
     () =>
-      api.peek<{ summary?: { totalCustomers: number; activeCustomers: number; repeatCustomers: number; totalRevenue: number } }>(
-        '/customers?limit=500'
-      )?.summary || {
+      api.peek<{
+        summary?: {
+          totalCustomers: number;
+          activeCustomers: number;
+          repeatCustomers: number;
+          totalRevenue: number;
+          totalDue?: number;
+        };
+      }>('/customers?limit=500')?.summary || {
         totalCustomers: 0,
         activeCustomers: 0,
         repeatCustomers: 0,
-        totalRevenue: 0
+        totalRevenue: 0,
+        totalDue: 0
       }
   );
 
@@ -77,10 +91,6 @@ export function CustomersPage() {
     notes: '',
     isActive: true
   });
-
-  // Customer Order History Modal
-  const [detailCustomer, setDetailCustomer] = useState<any>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
 
   // Archive Confirmation Modal
   const [archiveTarget, setArchiveTarget] = useState<any>(null);
@@ -255,19 +265,6 @@ export function CustomersPage() {
     }
   };
 
-  const openHistoryModal = async (c: any) => {
-    setDetailCustomer({ ...c, orders: [] });
-    setDetailLoading(true);
-    try {
-      const full = await api.get<any>(`/customers/${c.id}`);
-      setDetailCustomer(full);
-    } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Failed to load customer history', 'error');
-    } finally {
-      setDetailLoading(false);
-    }
-  };
-
   const handleDownloadCsv = async () => {
     try {
       await api.downloadCsv('/customers/export', 'customers.csv');
@@ -391,7 +388,11 @@ export function CustomersPage() {
               <div className="text-2xl font-extrabold text-slate-900 mt-1.5 tabular-nums">
                 {formatInr(summary.totalRevenue)}
               </div>
-              <div className="text-xs text-slate-500 mt-0.5">Tracked across orders</div>
+              <div className="text-xs text-slate-500 mt-0.5">
+                {Number(summary.totalDue || 0) > 0
+                  ? `Hold Balance Due: ${formatInr(summary.totalDue)}`
+                  : 'Tracked across orders'}
+              </div>
             </div>
           </div>
         )}
@@ -472,7 +473,7 @@ export function CustomersPage() {
                 render: (c) => (
                   <button
                     type="button"
-                    onClick={() => openHistoryModal(c)}
+                    onClick={() => navigate(`/app/customers/${c.id}`)}
                     className="text-left group"
                   >
                     <div className="font-bold text-slate-900 group-hover:text-orange-600 transition-colors">
@@ -543,14 +544,31 @@ export function CustomersPage() {
               },
               {
                 key: 'spent',
-                header: 'Total Spent',
+                header: 'Spend & Due',
                 align: 'right',
                 sortValue: (c) => Number(c.total_spent || 0),
-                render: (c) => (
-                  <span className="font-bold text-slate-900 tabular-nums">
-                    {formatInr(c.total_spent || 0)}
-                  </span>
-                )
+                render: (c) => {
+                  const due = Number(c.total_due || 0);
+                  const hasHoldOrders = Number(c.hold_orders || 0) > 0;
+                  return (
+                    <div className="tabular-nums">
+                      <div className="font-bold text-slate-900">
+                        {formatInr(c.total_spent || 0)}
+                      </div>
+                      {due > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate(`/app/customers/${c.id}?tab=${hasHoldOrders ? 'hold' : 'orders'}`)
+                          }
+                          className="text-[11px] font-bold text-rose-600 hover:underline mt-0.5"
+                        >
+                          {hasHoldOrders ? 'Hold Due' : 'Due'}: {formatInr(due)}
+                        </button>
+                      )}
+                    </div>
+                  );
+                }
               },
               {
                 key: 'status',
@@ -575,10 +593,18 @@ export function CustomersPage() {
                     label={`Actions for ${c.name}`}
                     items={[
                       {
-                        key: 'history',
-                        label: 'View Order History',
+                        key: 'view',
+                        label: 'View Full Profile & Activity',
                         icon: <Eye className="w-3.5 h-3.5" />,
-                        onClick: () => openHistoryModal(c)
+                        onClick: () => navigate(`/app/customers/${c.id}`)
+                      },
+                      {
+                        key: 'hold',
+                        label: 'View Hold Orders',
+                        icon: <Wallet className="w-3.5 h-3.5" />,
+                        variant: 'primary',
+                        hidden: !(canRecordPayment && Number(c.hold_orders || 0) > 0),
+                        onClick: () => navigate(`/app/customers/${c.id}?tab=hold`)
                       },
                       ...(canManage
                         ? [
@@ -787,122 +813,6 @@ export function CustomersPage() {
             </button>
           </div>
         </form>
-      </Modal>
-
-      {/* Customer Profile & Order History Modal */}
-      <Modal
-        isOpen={Boolean(detailCustomer)}
-        onClose={() => setDetailCustomer(null)}
-        title={`Customer Profile — ${detailCustomer?.name || ''}`}
-        size="lg"
-      >
-        {detailCustomer && (
-          <div className="space-y-4 text-xs">
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <div className="text-[11px] font-bold uppercase text-slate-400">Contact</div>
-                <div className="font-bold text-sm text-slate-900 mt-0.5">{detailCustomer.name}</div>
-                <div className="text-slate-700 mt-0.5">{detailCustomer.phone}</div>
-                {detailCustomer.email && <div className="text-slate-500">{detailCustomer.email}</div>}
-                {detailCustomer.gstin && (
-                  <div className="font-mono text-slate-600 mt-0.5">GSTIN: {detailCustomer.gstin}</div>
-                )}
-              </div>
-              <div>
-                <div className="text-[11px] font-bold uppercase text-slate-400">Address & Notes</div>
-                <div className="text-slate-700 mt-0.5 flex items-start gap-1">
-                  {detailCustomer.address ? (
-                    <>
-                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                      <span>{detailCustomer.address}</span>
-                    </>
-                  ) : (
-                    <span className="text-slate-400">No address saved</span>
-                  )}
-                </div>
-                {detailCustomer.notes && (
-                  <div className="text-slate-600 italic mt-1">Note: {detailCustomer.notes}</div>
-                )}
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-lg border border-slate-200 bg-white p-2.5">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">Orders</div>
-                  <div className="text-base font-extrabold text-slate-900 tabular-nums mt-0.5">
-                    {Number(detailCustomer.total_orders || 0)}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-2.5">
-                  <div className="text-[10px] font-bold uppercase text-emerald-700">Total Spent</div>
-                  <div className="text-base font-extrabold text-emerald-800 tabular-nums mt-0.5">
-                    {formatInr(detailCustomer.total_spent || 0)}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 overflow-hidden">
-              <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 font-bold text-slate-700 flex items-center justify-between">
-                <span>Recent Order History</span>
-                <span className="text-[11px] font-normal text-slate-500">
-                  Last {detailCustomer.orders?.length || 0} order(s)
-                </span>
-              </div>
-              {detailLoading ? (
-                <div className="p-6 text-center text-slate-400">Loading order history...</div>
-              ) : !detailCustomer.orders || detailCustomer.orders.length === 0 ? (
-                <div className="p-6 text-center text-slate-400">No linked orders found for this customer yet.</div>
-              ) : (
-                <div className="overflow-x-auto max-h-72 overflow-y-auto">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
-                      <tr>
-                        <th className="px-3 py-2 font-semibold">Order #</th>
-                        <th className="px-3 py-2 font-semibold">Type</th>
-                        <th className="px-3 py-2 font-semibold">Status</th>
-                        <th className="px-3 py-2 font-semibold text-right">Amount</th>
-                        <th className="px-3 py-2 font-semibold">Date (IST)</th>
-                        <th className="px-3 py-2 font-semibold text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {detailCustomer.orders.map((o: any) => (
-                        <tr key={o.id}>
-                          <td className="px-3 py-2.5 font-bold text-slate-900">{o.order_number}</td>
-                          <td className="px-3 py-2.5 uppercase text-slate-600">
-                            {o.order_type?.replace('_', ' ')}
-                            {o.table_number ? ` · T${o.table_number}` : ''}
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold capitalize ${
-                                ORDER_STATUS_STYLE[o.status] || 'bg-slate-100 text-slate-700'
-                              }`}
-                            >
-                              {o.status?.replace('_', ' ')}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5 text-right font-bold tabular-nums">
-                            {formatInr(o.grand_total)}
-                          </td>
-                          <td className="px-3 py-2.5 text-slate-500">{formatDateTimeIst(o.created_at)}</td>
-                          <td className="px-3 py-2.5 text-right">
-                            <Link
-                              to={`/app/orders/${o.id}`}
-                              onClick={() => setDetailCustomer(null)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
-                            >
-                              View
-                            </Link>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
       </Modal>
 
       {/* Bulk Upload CSV Modal */}
