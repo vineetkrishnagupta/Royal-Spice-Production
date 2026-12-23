@@ -20,6 +20,8 @@ import {
   optionalPinCodeSchema
 } from '../../utils/validators.js';
 import { storeUploadedImage } from '../files/storage.service.js';
+import { computeBusinessDate } from '../../utils/businessDay.js';
+import { getTenantSequencePreview } from '../../utils/sequences.js';
 import { normalizePosSettings, PosSettingsSchema } from './posSettings.js';
 import { recalculateAndSaveOrder } from '../orders/orders.recalc.js';
 
@@ -60,6 +62,7 @@ restaurantRouter.get('/profile', requirePermission('settings:view', 'pos:view', 
         tenant: tenantRes.rows[0],
         settings: settingsRes.rows[0],
         posSettings: normalizePosSettings(settingsRes.rows[0]?.pos_settings),
+        sequenceStatus: await getTenantSequencePreview(client, req.auth!.tenantId!),
         branches: branchesRes.rows,
         taxRates: taxRatesRes.rows,
         printers: printersRes.rows
@@ -831,12 +834,113 @@ restaurantRouter.patch(
     try {
       const nextPosSettings = normalizePosSettings(req.body);
       const updated = await withReqTenant(req, async (client) => {
+        const curRes = await client.query<{
+          pos_settings: unknown;
+          timezone: string | null;
+          order_seq_business_date: string | null;
+          order_daily_seq: number;
+          next_order_serial: number;
+          kot_seq_business_date: string | null;
+          kot_daily_seq: number;
+          next_kot_serial: number;
+        }>(
+          `SELECT pos_settings,
+                  timezone,
+                  TO_CHAR(order_seq_business_date, 'YYYY-MM-DD') AS order_seq_business_date,
+                  order_daily_seq,
+                  next_order_serial,
+                  TO_CHAR(kot_seq_business_date, 'YYYY-MM-DD') AS kot_seq_business_date,
+                  kot_daily_seq,
+                  next_kot_serial
+           FROM restaurant_settings
+           WHERE tenant_id = $1
+           FOR UPDATE`,
+          [req.auth!.tenantId]
+        );
+
+        const cur = curRes.rows[0];
+        const prevPosSettings = normalizePosSettings(cur?.pos_settings);
+        const tz = cur?.timezone || 'Asia/Kolkata';
+        const activeBizDate = computeBusinessDate(new Date(), nextPosSettings.dayResetTime, tz);
+
+        const [ordAgg, kotAgg] = await Promise.all([
+          client.query<{ max_day: number | null; max_serial: number | null }>(
+            `SELECT
+               MAX(daily_order_number) FILTER (WHERE business_date = $2::date)::int AS max_day,
+               MAX(order_serial_number)::int AS max_serial
+             FROM orders
+             WHERE tenant_id = $1`,
+            [req.auth!.tenantId, activeBizDate]
+          ),
+          client.query<{ max_day: number | null; max_serial: number | null }>(
+            `SELECT
+               MAX(daily_kot_number) FILTER (WHERE business_date = $2::date)::int AS max_day,
+               MAX(kot_serial_number)::int AS max_serial
+             FROM kot_tickets
+             WHERE tenant_id = $1`,
+            [req.auth!.tenantId, activeBizDate]
+          )
+        ]);
+
+        let nextOrderBizDate = cur?.order_seq_business_date ?? null;
+        let nextOrderDaily = Number(cur?.order_daily_seq ?? nextPosSettings.orderDailyStartNumber);
+        if (nextPosSettings.orderDailyStartNumber !== prevPosSettings.orderDailyStartNumber) {
+          const minDayOrd = ordAgg.rows[0]?.max_day !== null && ordAgg.rows[0]?.max_day !== undefined
+            ? Number(ordAgg.rows[0].max_day) + 1
+            : 0;
+          nextOrderBizDate = activeBizDate;
+          nextOrderDaily = Math.max(minDayOrd, nextPosSettings.orderDailyStartNumber);
+        }
+
+        let nextOrderSerial = Number(cur?.next_order_serial ?? 0);
+        if (nextPosSettings.orderRunningStartNumber !== prevPosSettings.orderRunningStartNumber) {
+          const minOrdSerial = ordAgg.rows[0]?.max_serial !== null && ordAgg.rows[0]?.max_serial !== undefined
+            ? Number(ordAgg.rows[0].max_serial) + 1
+            : 0;
+          nextOrderSerial = Math.max(minOrdSerial, nextPosSettings.orderRunningStartNumber);
+        }
+
+        let nextKotBizDate = cur?.kot_seq_business_date ?? null;
+        let nextKotDaily = Number(cur?.kot_daily_seq ?? nextPosSettings.kotDailyStartNumber);
+        if (nextPosSettings.kotDailyStartNumber !== prevPosSettings.kotDailyStartNumber) {
+          const minDayKot = kotAgg.rows[0]?.max_day !== null && kotAgg.rows[0]?.max_day !== undefined
+            ? Number(kotAgg.rows[0].max_day) + 1
+            : 0;
+          nextKotBizDate = activeBizDate;
+          nextKotDaily = Math.max(minDayKot, nextPosSettings.kotDailyStartNumber);
+        }
+
+        let nextKotSerial = Number(cur?.next_kot_serial ?? 0);
+        if (nextPosSettings.kotRunningStartNumber !== prevPosSettings.kotRunningStartNumber) {
+          const minKotSerial = kotAgg.rows[0]?.max_serial !== null && kotAgg.rows[0]?.max_serial !== undefined
+            ? Number(kotAgg.rows[0].max_serial) + 1
+            : 0;
+          nextKotSerial = Math.max(minKotSerial, nextPosSettings.kotRunningStartNumber);
+        }
+
         const r = await client.query<{ pos_settings: unknown }>(
           `UPDATE restaurant_settings
-           SET pos_settings = $1::jsonb
-           WHERE tenant_id = $2
+           SET pos_settings = $1::jsonb,
+               order_seq_business_date = $2::date,
+               order_daily_seq = $3,
+               next_order_seq = $3,
+               next_order_serial = $4,
+               kot_seq_business_date = $5::date,
+               kot_daily_seq = $6,
+               next_kot_seq = $6,
+               next_kot_serial = $7
+           WHERE tenant_id = $8
            RETURNING pos_settings`,
-          [JSON.stringify(nextPosSettings), req.auth!.tenantId]
+          [
+            JSON.stringify(nextPosSettings),
+            nextOrderBizDate,
+            nextOrderDaily,
+            nextOrderSerial,
+            nextKotBizDate,
+            nextKotDaily,
+            nextKotSerial,
+            req.auth!.tenantId
+          ]
         );
 
         await writeAuditLog(client, {
@@ -846,15 +950,18 @@ restaurantRouter.patch(
           actorScope: 'tenant_user',
           action: 'RESTAURANT_POS_SETTINGS_UPDATED',
           entityType: 'restaurant_settings',
-          summary: `Updated POS workflow and KDS display settings`,
+          summary: `Updated POS workflow, business timing (${nextPosSettings.openingTime}-${nextPosSettings.closingTime}, reset ${nextPosSettings.dayResetTime}), and start numbers`,
           metadata: nextPosSettings as unknown as Record<string, unknown>,
           ipAddress: req.ip
         });
 
-        return normalizePosSettings(r.rows[0]?.pos_settings ?? nextPosSettings);
+        return {
+          posSettings: normalizePosSettings(r.rows[0]?.pos_settings ?? nextPosSettings),
+          sequenceStatus: await getTenantSequencePreview(client, req.auth!.tenantId!)
+        };
       });
 
-      res.json({ success: true, data: { posSettings: updated } });
+      res.json({ success: true, data: updated });
     } catch (err) {
       next(err);
     }

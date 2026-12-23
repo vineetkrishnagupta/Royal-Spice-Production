@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TIME_HHMM_RE } from '../../utils/businessDay.js';
 
 export interface PosSettingsConfig {
   defaultOrderType: 'dine_in' | 'takeaway' | 'delivery';
@@ -17,6 +18,13 @@ export interface PosSettingsConfig {
   defaultKdsView: 'grid' | 'board';
   kdsAutoRefreshSeconds: 5 | 10 | 15 | 30;
   kdsLateWarningMinutes: number;
+  openingTime: string;
+  closingTime: string;
+  dayResetTime: string;
+  orderDailyStartNumber: number;
+  orderRunningStartNumber: number;
+  kotDailyStartNumber: number;
+  kotRunningStartNumber: number;
 }
 
 export const DEFAULT_POS_SETTINGS: PosSettingsConfig = {
@@ -35,7 +43,14 @@ export const DEFAULT_POS_SETTINGS: PosSettingsConfig = {
   autoPrintBill: true,
   defaultKdsView: 'grid',
   kdsAutoRefreshSeconds: 10,
-  kdsLateWarningMinutes: 15
+  kdsLateWarningMinutes: 15,
+  openingTime: '09:00',
+  closingTime: '23:30',
+  dayResetTime: '04:00',
+  orderDailyStartNumber: 1,
+  orderRunningStartNumber: 0,
+  kotDailyStartNumber: 1,
+  kotRunningStartNumber: 0
 };
 
 export const PosSettingsSchema = z.object({
@@ -56,7 +71,14 @@ export const PosSettingsSchema = z.object({
   kdsAutoRefreshSeconds: z
     .union([z.literal(5), z.literal(10), z.literal(15), z.literal(30)])
     .default(10),
-  kdsLateWarningMinutes: z.coerce.number().int().min(5).max(120).default(15)
+  kdsLateWarningMinutes: z.coerce.number().int().min(5).max(120).default(15),
+  openingTime: z.string().trim().regex(TIME_HHMM_RE, 'Use HH:MM (24h) format').default('09:00'),
+  closingTime: z.string().trim().regex(TIME_HHMM_RE, 'Use HH:MM (24h) format').default('23:30'),
+  dayResetTime: z.string().trim().regex(TIME_HHMM_RE, 'Use HH:MM (24h) format').default('04:00'),
+  orderDailyStartNumber: z.coerce.number().int().min(1).max(999999).default(1),
+  orderRunningStartNumber: z.coerce.number().int().min(0).max(9999999).default(0),
+  kotDailyStartNumber: z.coerce.number().int().min(1).max(999999).default(1),
+  kotRunningStartNumber: z.coerce.number().int().min(0).max(9999999).default(0)
 });
 
 export function normalizePosSettings(raw: unknown): PosSettingsConfig {
