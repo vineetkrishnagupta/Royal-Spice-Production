@@ -90,3 +90,44 @@ export const optionalEmailSchema = z.preprocess(
   normalizeOptionalString,
   z.string().trim().email('Enter a valid email address').max(160).nullable().optional()
 );
+
+export const INDIAN_AADHAAR_RE = /^\d{12}$/;
+export const INDIAN_PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+export const INDIAN_IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+export const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValidAadhaar(value: string): boolean {
+  return INDIAN_AADHAAR_RE.test(value.replace(/[\s-]+/g, ''));
+}
+
+export function isValidPan(value: string): boolean {
+  return INDIAN_PAN_RE.test(value.trim().toUpperCase());
+}
+
+export function isValidIfsc(value: string): boolean {
+  return INDIAN_IFSC_RE.test(value.trim().toUpperCase());
+}
+
+export const optionalAadhaarSchema = z.preprocess((val) => {
+  const norm = normalizeOptionalString(val);
+  return typeof norm === 'string' ? norm.replace(/[\s-]+/g, '') : norm;
+}, z.string().refine(isValidAadhaar, 'Aadhaar number must be 12 digits').nullable().optional());
+
+export const optionalPanSchema = z.preprocess((val) => {
+  const norm = normalizeOptionalString(val);
+  return typeof norm === 'string' ? norm.toUpperCase() : norm;
+}, z.string().refine(isValidPan, 'PAN must be 10 valid characters (e.g. ABCDE1234F)').nullable().optional());
+
+export const optionalIfscSchema = z.preprocess((val) => {
+  const norm = normalizeOptionalString(val);
+  return typeof norm === 'string' ? norm.toUpperCase() : norm;
+}, z.string().refine(isValidIfsc, 'IFSC must be 11 valid characters (e.g. HDFC0001234)').nullable().optional());
+
+export const optionalDateIsoSchema = z.preprocess(
+  normalizeOptionalString,
+  z
+    .string()
+    .regex(ISO_DATE_RE, 'Date must be in YYYY-MM-DD format')
+    .nullable()
+    .optional()
+);

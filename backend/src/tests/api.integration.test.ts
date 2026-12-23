@@ -625,24 +625,29 @@ describe('Restaurant POS SaaS End-to-End Integration & Acceptance Tests', () => 
     expect(impSkip.body.data.skipped).toBe(1);
     expect(impSkip.body.data.updated).toBe(0);
 
-    // Updating existing staff when updateExisting=true
+    // Updating existing staff (including biodata fields) when updateExisting=true
     const impUpdate = await request(app)
       .post('/api/v1/staff/users/import-csv?updateExisting=true')
       .set('Authorization', `Bearer ${tenantAToken}`)
       .send({
-        csvText: 'username,full_name,mobile,email,role,password,is_active,branch_code\ncashier_csv,Csv Cashier Updated,9876500099,updated@alpha.example,captain,,true,'
+        csvText: [
+          'username,full_name,mobile,email,role,password,is_active,branch_code,employee_code,gender,date_of_birth,designation,department,monthly_salary,pan_number',
+          'cashier_csv,Csv Cashier Updated,9876500099,updated@alpha.example,captain,,true,,EMP-CSV-1,male,1995-08-20,Floor Captain,Service,21000,ABCDE5678G'
+        ].join('\n')
       });
     expect(impUpdate.status).toBe(200);
     expect(impUpdate.body.data.updated).toBe(1);
     expect(impUpdate.body.data.created).toBe(0);
 
-    // Exporting staff CSV includes updated details without leaking passwords or hashes
+    // Exporting staff CSV includes updated biodata details without leaking passwords or hashes
     const expRes = await request(app)
       .get('/api/v1/staff/users/export')
       .set('Authorization', `Bearer ${tenantAToken}`);
     expect(expRes.status).toBe(200);
     expect(expRes.headers['content-type']).toContain('text/csv');
     expect(expRes.text).toContain('cashier_csv,Csv Cashier Updated,9876500099,updated@alpha.example,captain,,true,');
+    expect(expRes.text).toContain('EMP-CSV-1');
+    expect(expRes.text).toContain('ABCDE5678G');
     expect(expRes.text).not.toContain('Staff@123');
     expect(expRes.text).not.toContain('$2b$');
 
@@ -1214,5 +1219,126 @@ describe('Restaurant POS SaaS End-to-End Integration & Acceptance Tests', () => 
     expect(detailAfter.body.data.activityLogs.some((l: any) => l.action === 'CUSTOMER_HOLDS_SETTLED')).toBe(
       true
     );
+  });
+
+  it('18. Staff biodata creation (required vs optional), profile view, photo upload/delete & tenant isolation work cleanly', async () => {
+    const rolesRes = await request(app)
+      .get('/api/v1/staff/roles')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(rolesRes.status).toBe(200);
+    expect(Array.isArray(rolesRes.body.data.branches)).toBe(true);
+    const cashierRole = rolesRes.body.data.roles.find((r: any) => r.slug === 'cashier');
+    expect(cashierRole).toBeTruthy();
+
+    // Create staff with core required fields + full optional biodata
+    const createRes = await request(app)
+      .post('/api/v1/staff/users')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        fullName: 'Vikram Rathore',
+        username: 'vikram_biodata',
+        password: 'StaffPass@123',
+        roleId: cashierRole.id,
+        mobile: '9888777666',
+        email: 'vikram@alpha.example',
+        employeeCode: 'EMP-018',
+        gender: 'male',
+        dateOfBirth: '1996-05-14',
+        bloodGroup: 'B+',
+        fatherOrSpouseName: 'Rajendra Rathore',
+        maritalStatus: 'single',
+        aadhaarNumber: '123456789012',
+        panNumber: 'ABCDE1234F',
+        address: '42 Station Road',
+        state: 'Rajasthan',
+        city: 'Jaipur',
+        pinCode: '302001',
+        designation: 'Senior Cashier',
+        department: 'Billing & Counter',
+        joiningDate: '2026-01-10',
+        employmentType: 'full_time',
+        shiftTiming: '10:00 AM - 08:00 PM',
+        monthlySalary: 22000,
+        bankAccountHolder: 'Vikram Rathore',
+        bankName: 'HDFC Bank',
+        bankAccountNumber: '50100123456789',
+        bankIfsc: 'HDFC0001234',
+        emergencyContactName: 'Sunita Rathore',
+        emergencyContactRelation: 'Mother',
+        emergencyContactPhone: '9888777665',
+        qualifications: 'B.Com',
+        experienceSummary: '3 years POS billing',
+        notes: 'Night shift backup'
+      });
+    expect(createRes.status).toBe(201);
+    const staffId = createRes.body.data.id;
+    expect(createRes.body.data.employee_code).toBe('EMP-018');
+    expect(createRes.body.data.aadhaar_number).toBe('123456789012');
+
+    // Upload cropped 1:1 profile photo
+    const photoRes = await request(app)
+      .post(`/api/v1/staff/users/${staffId}/photo`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .attach('photo', TINY_PNG, 'staff-avatar.png');
+    expect(photoRes.status).toBe(201);
+    expect(photoRes.body.data.photo_url).toBeTruthy();
+
+    // Inspect Staff View profile API
+    const viewRes = await request(app)
+      .get(`/api/v1/staff/users/${staffId}`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(viewRes.status).toBe(200);
+    expect(viewRes.body.data.full_name).toBe('Vikram Rathore');
+    expect(viewRes.body.data.photo_url).toBe(photoRes.body.data.photo_url);
+    expect(viewRes.body.data.restaurant).toBeTruthy();
+    expect(viewRes.body.data.summary).toBeTruthy();
+    expect(viewRes.body.data.pan_number).toBe('ABCDE1234F');
+    expect(viewRes.body.data.monthly_salary).toBe('22000.00');
+
+    // Update & clear an optional field cleanly
+    const patchRes = await request(app)
+      .patch(`/api/v1/staff/users/${staffId}`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        designation: 'Lead Cashier',
+        notes: null
+      });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.data.designation).toBe('Lead Cashier');
+    expect(patchRes.body.data.notes).toBeNull();
+
+    // Remove photo cleanly
+    const delPhotoRes = await request(app)
+      .delete(`/api/v1/staff/users/${staffId}/photo`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(delPhotoRes.status).toBe(200);
+    expect(delPhotoRes.body.data.photo_url).toBeNull();
+
+    // Server-paginated & filtered sub-endpoints for staff activity, orders, and payments
+    const actRes = await request(app)
+      .get(`/api/v1/staff/users/${staffId}/activity?page=1&limit=10&action=STAFF_PHOTO_UPDATED`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(actRes.status).toBe(200);
+    expect(actRes.body.data.items.length).toBeGreaterThanOrEqual(1);
+    expect(actRes.body.data.total).toBeGreaterThanOrEqual(1);
+    expect(Array.isArray(actRes.body.data.availableActions)).toBe(true);
+
+    const ordRes = await request(app)
+      .get(`/api/v1/staff/users/${staffId}/orders?page=1&limit=10`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(ordRes.status).toBe(200);
+    expect(Array.isArray(ordRes.body.data.items)).toBe(true);
+
+    const payRes = await request(app)
+      .get(`/api/v1/staff/users/${staffId}/payments?page=1&limit=10`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(payRes.status).toBe(200);
+    expect(Array.isArray(payRes.body.data.items)).toBe(true);
+
+    // Tenant B cannot inspect Tenant A's staff profile
+    const crossRes = await request(app)
+      .get(`/api/v1/staff/users/${staffId}`)
+      .set('Authorization', `Bearer ${tenantBToken}`);
+    expect(crossRes.status).toBe(404);
   });
 });

@@ -19,6 +19,16 @@ export interface DataColumn<T> {
   render: (row: T) => React.ReactNode;
 }
 
+export interface ServerPaginationConfig {
+  total: number;
+  page: number;
+  pageSize: number;
+  search?: string;
+  onPageChange: (nextPage: number) => void;
+  onPageSizeChange: (nextSize: number) => void;
+  onSearchChange?: (nextQuery: string) => void;
+}
+
 interface DataTableProps<T> {
   columns: DataColumn<T>[];
   rows: T[];
@@ -37,6 +47,7 @@ interface DataTableProps<T> {
   initialSortKey?: string;
   initialSortDir?: 'asc' | 'desc';
   onRowClick?: (row: T) => void;
+  serverSide?: ServerPaginationConfig;
 }
 
 export function DataTable<T>({
@@ -56,7 +67,8 @@ export function DataTable<T>({
   pageSizeOptions = [10, 25, 50, 100, 250, 500],
   initialSortKey,
   initialSortDir = 'asc',
-  onRowClick
+  onRowClick,
+  serverSide
 }: DataTableProps<T>) {
   const [query, setQuery] = useState('');
   const [sortKey, setSortKey] = useState<string | null>(initialSortKey ?? null);
@@ -64,16 +76,19 @@ export function DataTable<T>({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(defaultPageSize);
 
+  const activeQuery = serverSide?.onSearchChange ? serverSide.search ?? '' : query;
+  const activePageSize = serverSide ? serverSide.pageSize : pageSize;
+
   const filteredRows = useMemo(() => {
-    if (!searchable || !query.trim()) return rows;
-    const q = query.trim().toLowerCase();
+    if (serverSide?.onSearchChange || !searchable || !activeQuery.trim()) return rows;
+    const q = activeQuery.trim().toLowerCase();
     return rows.filter((row) => {
       if (searchAccessor) {
         return searchAccessor(row).toLowerCase().includes(q);
       }
       return JSON.stringify(row).toLowerCase().includes(q);
     });
-  }, [rows, searchable, query, searchAccessor]);
+  }, [serverSide?.onSearchChange, rows, searchable, activeQuery, searchAccessor]);
 
   const sortedRows = useMemo(() => {
     if (!sortKey) return filteredRows;
@@ -101,14 +116,15 @@ export function DataTable<T>({
     });
   }, [filteredRows, sortKey, sortDir, columns]);
 
-  const totalItems = sortedRows.length;
-  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-  const safePage = Math.min(page, totalPages);
+  const totalItems = serverSide ? serverSide.total : sortedRows.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / activePageSize));
+  const safePage = Math.min(serverSide ? serverSide.page : page, totalPages);
 
   const pagedRows = useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    return sortedRows.slice(start, start + pageSize);
-  }, [sortedRows, safePage, pageSize]);
+    if (serverSide) return sortedRows;
+    const start = (safePage - 1) * activePageSize;
+    return sortedRows.slice(start, start + activePageSize);
+  }, [serverSide, sortedRows, safePage, activePageSize]);
 
   const handleSort = (col: DataColumn<T>) => {
     if (!col.sortValue) return;
@@ -118,12 +134,12 @@ export function DataTable<T>({
       setSortKey(col.key);
       setSortDir('asc');
     }
-    setPage(1);
+    if (!serverSide) setPage(1);
   };
 
   const hasToolbar = Boolean(title || subtitle || searchable || toolbarRight);
-  const startEntry = totalItems === 0 ? 0 : (safePage - 1) * pageSize + 1;
-  const endEntry = Math.min(totalItems, safePage * pageSize);
+  const startEntry = totalItems === 0 ? 0 : (safePage - 1) * activePageSize + 1;
+  const endEntry = Math.min(totalItems, safePage * activePageSize);
 
   return (
     <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
@@ -142,20 +158,31 @@ export function DataTable<T>({
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
-                  value={query}
+                  value={activeQuery}
                   onChange={(e) => {
-                    setQuery(e.target.value);
-                    setPage(1);
+                    const nextVal = e.target.value;
+                    if (serverSide?.onSearchChange) {
+                      serverSide.onSearchChange(nextVal);
+                      serverSide.onPageChange(1);
+                    } else {
+                      setQuery(nextVal);
+                      setPage(1);
+                    }
                   }}
                   placeholder={searchPlaceholder}
                   className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm focus:border-orange-500 focus:outline-none"
                 />
-                {query && (
+                {activeQuery && (
                   <button
                     type="button"
                     onClick={() => {
-                      setQuery('');
-                      setPage(1);
+                      if (serverSide?.onSearchChange) {
+                        serverSide.onSearchChange('');
+                        serverSide.onPageChange(1);
+                      } else {
+                        setQuery('');
+                        setPage(1);
+                      }
                     }}
                     className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
                     aria-label="Clear search"
@@ -171,12 +198,12 @@ export function DataTable<T>({
       )}
 
       {loading ? (
-        <TableSkeleton columns={columns.length} rows={Math.min(pageSize, 6)} />
+        <TableSkeleton columns={columns.length} rows={Math.min(activePageSize, 6)} />
       ) : pagedRows.length === 0 ? (
         <div className="p-4">
           <EmptyState
-            title={query ? 'No matching records' : emptyTitle}
-            description={query ? `No results match "${query}". Try clearing the search.` : emptyDescription}
+            title={activeQuery ? 'No matching records' : emptyTitle}
+            description={activeQuery ? `No results match "${activeQuery}". Try clearing the search.` : emptyDescription}
           />
         </div>
       ) : (
@@ -274,10 +301,16 @@ export function DataTable<T>({
               <div className="flex items-center gap-1.5">
                 <span className="text-slate-400">Rows:</span>
                 <select
-                  value={pageSize}
+                  value={activePageSize}
                   onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setPage(1);
+                    const nextSz = Number(e.target.value);
+                    if (serverSide) {
+                      serverSide.onPageSizeChange(nextSz);
+                      serverSide.onPageChange(1);
+                    } else {
+                      setPageSize(nextSz);
+                      setPage(1);
+                    }
                   }}
                   className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700"
                 >
@@ -295,7 +328,11 @@ export function DataTable<T>({
                 <button
                   type="button"
                   disabled={safePage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  onClick={() => {
+                    const prev = Math.max(1, safePage - 1);
+                    if (serverSide) serverSide.onPageChange(prev);
+                    else setPage(prev);
+                  }}
                   className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40"
                   aria-label="Previous page"
                 >
@@ -307,7 +344,11 @@ export function DataTable<T>({
                 <button
                   type="button"
                   disabled={safePage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  onClick={() => {
+                    const next = Math.min(totalPages, safePage + 1);
+                    if (serverSide) serverSide.onPageChange(next);
+                    else setPage(next);
+                  }}
                   className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40"
                   aria-label="Next page"
                 >

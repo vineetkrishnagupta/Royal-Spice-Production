@@ -16,9 +16,10 @@ export interface RowActionItem {
 interface RowActionsMenuProps {
   items: RowActionItem[];
   label?: string;
+  triggerClassName?: string;
 }
 
-export function RowActionsMenu({ items, label = 'Row actions' }: RowActionsMenuProps) {
+export function RowActionsMenu({ items, label = 'Row actions', triggerClassName }: RowActionsMenuProps) {
   const visibleItems = items.filter((item) => !item.hidden);
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top?: number; bottom?: number; right: number }>({ right: 16 });
@@ -90,11 +91,17 @@ export function RowActionsMenu({ items, label = 'Row actions' }: RowActionsMenuP
           e.stopPropagation();
           setOpen((prev) => !prev);
         }}
-        className={`w-8 h-8 rounded-lg border inline-flex items-center justify-center transition-colors ${
-          open
-            ? 'border-orange-300 bg-orange-50 text-orange-700'
-            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-        }`}
+        className={
+          triggerClassName
+            ? `${triggerClassName} inline-flex items-center justify-center transition-colors ${
+                open ? 'border-orange-300 bg-orange-50 text-orange-700' : ''
+              }`
+            : `w-8 h-8 rounded-lg border inline-flex items-center justify-center transition-colors ${
+                open
+                  ? 'border-orange-300 bg-orange-50 text-orange-700'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`
+        }
       >
         <MoreHorizontal className="w-4 h-4" />
       </button>

@@ -45,6 +45,11 @@ export const routeModules = {
     'CustomerDetailsPage'
   ),
   staff: lazyNamed(() => import('../pages/restaurant/StaffPage'), 'StaffPage'),
+  staffForm: lazyNamed(() => import('../pages/restaurant/StaffFormPage'), 'StaffFormPage'),
+  staffDetails: lazyNamed(
+    () => import('../pages/restaurant/StaffDetailsPage'),
+    'StaffDetailsPage'
+  ),
   reports: lazyNamed(() => import('../pages/restaurant/ReportsPage'), 'ReportsPage'),
   settings: lazyNamed(() => import('../pages/restaurant/SettingsPage'), 'SettingsPage'),
   subscription: lazyNamed(
@@ -66,6 +71,8 @@ export function preloadFooderChunk(target: string): void {
   else if (path === '/app/customers') void routeModules.customers.preload();
   else if (path.startsWith('/app/customers/')) void routeModules.customerDetails.preload();
   else if (path === '/app/staff') void routeModules.staff.preload();
+  else if (path === '/app/staff/new' || path.endsWith('/edit')) void routeModules.staffForm.preload();
+  else if (path.startsWith('/app/staff/')) void routeModules.staffDetails.preload();
   else if (path === '/app/reports') void routeModules.reports.preload();
   else if (path === '/app/settings') void routeModules.settings.preload();
   else if (path === '/app/subscription') void routeModules.subscription.preload();
