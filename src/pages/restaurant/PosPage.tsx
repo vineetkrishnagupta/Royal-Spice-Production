@@ -80,7 +80,7 @@ function getInitialPosWorkspace() {
   const heldOrds = api.peek<{ items: any[] }>('/orders?heldOnly=true&limit=100');
   const takeawayRes = api.peek<{ items: any[]; total?: number }>('/orders?orderType=takeaway&limit=100');
   const deliveryRes = api.peek<{ items: any[]; total?: number }>('/orders?orderType=delivery&limit=100');
-  const custs = api.peek<{ items: any[] }>('/customers?status=active&limit=100');
+  const custs = api.peek<{ items: any[]; total?: number }>('/customers?status=active&limit=40');
 
   const takeawayItems = takeawayRes?.items || [];
   const deliveryItems = deliveryRes?.items || [];
@@ -103,7 +103,8 @@ function getInitialPosWorkspace() {
       takeawayOrders: takeawayCount,
       deliveryOrders: deliveryCount
     },
-    customers: custs?.items || []
+    customers: custs?.items || [],
+    totalCustomers: Number(custs?.total ?? custs?.items?.length ?? 0)
   };
 }
 
@@ -160,6 +161,7 @@ export function PosPage() {
   const [tdFilter, setTdFilter] = useState<'all' | 'takeaway' | 'delivery' | 'hold'>('all');
   const [tdSearch, setTdSearch] = useState('');
   const [customers, setCustomers] = useState<any[]>(initialWarm.customers);
+  const [totalCustomers, setTotalCustomers] = useState<number>(initialWarm.totalCustomers);
 
   const [committedOrder, setCommittedOrderState] = useState<any>(null);
   const [pendingOps, setPendingOps] = useState<PosPendingOp[]>([]);
@@ -289,7 +291,10 @@ export function PosPage() {
         api.get<{ items: any[] }>('/orders?heldOnly=true&limit=100', liveOpts).catch(() => ({ items: [] })),
         api.get<{ items: any[]; total?: number }>('/orders?orderType=takeaway&limit=100', liveOpts),
         api.get<{ items: any[]; total?: number }>('/orders?orderType=delivery&limit=100', liveOpts),
-        api.get<{ items: any[] }>('/customers?status=active&limit=100', staticOpts).catch(() => ({ items: [] }))
+        api.get<{ items: any[]; total?: number }>('/customers?status=active&limit=40', staticOpts).catch(() => ({
+          items: [],
+          total: 0
+        }))
       ]);
       setCategories(cats);
       setMenuItems(items);
@@ -310,6 +315,7 @@ export function PosPage() {
         deliveryOrders: deliveryCount
       });
       setCustomers(custs.items || []);
+      setTotalCustomers(Number(custs.total ?? custs.items?.length ?? 0));
 
       if (preserveOrderId) {
         try {
@@ -536,14 +542,18 @@ export function PosPage() {
       } else if (
         (e.key === 'F9' || (e.altKey && e.code === 'KeyK')) &&
         committedOrder &&
-        !isOrderSyncing
+        !isOrderSyncing &&
+        hasPermission('kot:send') &&
+        !['paid', 'cancelled', 'partially_paid'].includes(committedOrder.status)
       ) {
         e.preventDefault();
         handleSendKot();
       } else if (
         (e.key === 'F10' || (e.altKey && e.code === 'KeyP')) &&
         committedOrder &&
-        !isOrderSyncing
+        !isOrderSyncing &&
+        hasPermission('billing:generate_invoice') &&
+        !['paid', 'cancelled', 'partially_paid'].includes(committedOrder.status)
       ) {
         e.preventDefault();
         handleOpenBilling();
@@ -1068,16 +1078,35 @@ export function PosPage() {
   };
 
   const handleOpenBilling = async () => {
-    if (!committedOrder || busy || isOrderSyncing) return;
+    if (
+      !committedOrder ||
+      busy ||
+      isOrderSyncing ||
+      !hasPermission('billing:generate_invoice') ||
+      ['paid', 'cancelled', 'partially_paid'].includes(committedOrder.status)
+    ) {
+      return;
+    }
     setBusy(true);
     try {
       const invVersion = (committedOrder.invoices || []).length + 1;
       const invKey = `inv-${committedOrder.id}-v${invVersion}`;
+      const canAutoKot = hasPermission('kot:send') || hasPermission('pos:create_order');
       const inv = await api.post<any>(
         '/billing/invoices',
-        { orderId: committedOrder.id, idempotencyKey: invKey },
+        {
+          orderId: committedOrder.id,
+          idempotencyKey: invKey,
+          sendPendingKot: canAutoKot
+        },
         { 'Idempotency-Key': invKey }
       );
+      if (Array.isArray(inv.generatedKotTickets) && inv.generatedKotTickets.length > 0) {
+        showToast(
+          `Sent ${inv.generatedKotTickets.length} KOT ticket(s) & bill ${inv.invoice_number} ready`,
+          'success'
+        );
+      }
       setActiveInvoice(inv);
       setPayModalOpen(true);
       await loadWorkspace(committedOrder.id);
@@ -1137,7 +1166,17 @@ export function PosPage() {
     if (collectingOrderId) return;
     setCollectingOrderId(orderId);
     try {
-      const inv = await api.post<any>('/billing/invoices', { orderId });
+      const canAutoKot = hasPermission('kot:send') || hasPermission('pos:create_order');
+      const inv = await api.post<any>('/billing/invoices', {
+        orderId,
+        sendPendingKot: canAutoKot
+      });
+      if (Array.isArray(inv.generatedKotTickets) && inv.generatedKotTickets.length > 0) {
+        showToast(`Sent ${inv.generatedKotTickets.length} pending KOT ticket(s) to kitchen`, 'success');
+        if (posView === 'menu' && committedOrder?.id === orderId) {
+          await loadWorkspace(orderId);
+        }
+      }
       setActiveInvoice(inv);
       setPayModalOpen(true);
     } catch (err) {
@@ -2983,6 +3022,7 @@ export function PosPage() {
         orderNumber={selectedOrder?.order_number}
         orderType={selectedOrder?.order_type || orderType}
         customers={customers}
+        totalCustomers={totalCustomers}
         customerSearch={customerSearch}
         setCustomerSearch={setCustomerSearch}
         custForm={custForm}

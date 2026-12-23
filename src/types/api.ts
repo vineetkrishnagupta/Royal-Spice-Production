@@ -110,6 +110,7 @@ export interface SessionData {
   scope: 'super_admin' | 'tenant_user';
   tenantId: string | null;
   branchId: string | null;
+  branchName?: string | null;
   mustChangePassword: boolean;
   tenant: {
     id: string;

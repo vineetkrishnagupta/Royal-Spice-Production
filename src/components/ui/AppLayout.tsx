@@ -22,7 +22,6 @@ import {
   Contact,
   BarChart3,
   Settings,
-  Store,
   CreditCard,
   KeyRound,
   Palette,
@@ -391,7 +390,9 @@ function AppLayoutShellView({
 
   const systemName = publicConfig?.branding?.name || publicConfig?.app.name || 'VyaparBite POS';
   const fooderName = session?.tenant?.displayName || session?.tenant?.name || systemName;
-  const fooderAddress = session?.tenant?.address || null;
+  const fooderAddress = session?.tenant?.address?.trim() || null;
+  const outletName = session?.branchName?.trim() || null;
+  const showHeaderAddress = Boolean(fooderAddress && fooderAddress !== outletName);
   const hasSidebar = !isPosOrKotScreen && navItems.length > 0;
 
   useEffect(() => {
@@ -880,22 +881,32 @@ function AppLayoutShellView({
               </div>
             ) : (
               <div
-                className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 sm:px-2.5 py-1 min-w-0 max-w-full"
-                title={fooderAddress ? `${fooderName} — ${fooderAddress}` : fooderName}
+                className="min-w-0 flex flex-col text-left leading-tight py-0.5 max-w-full"
+                title={[fooderName, outletName, fooderAddress].filter(Boolean).join(' · ')}
               >
-                <span className="w-7 h-7 rounded-lg bg-orange-50 border border-orange-200 flex items-center justify-center text-orange-600 shrink-0">
-                  <Store className="w-4 h-4" />
+                <span className="text-sm sm:text-base font-bold text-slate-900 truncate max-w-full">
+                  Hello, {fooderName}
                 </span>
-                <div className="min-w-0 flex flex-col text-left leading-tight">
-                  <span className="text-xs font-bold text-slate-900 truncate max-w-[140px] sm:max-w-[240px]">
-                    {fooderName}
-                  </span>
-                  {fooderAddress && (
-                    <span className="text-[11px] text-slate-500 truncate max-w-[140px] sm:max-w-[240px]">
-                      {fooderAddress}
-                    </span>
-                  )}
-                </div>
+                {(outletName || showHeaderAddress) && (
+                  <div className="mt-0.5 flex items-center gap-1.5 min-w-0 max-w-full text-[11px] sm:text-xs text-slate-500">
+                    {outletName && (
+                      <span className="font-semibold text-slate-600 truncate max-w-[115px] sm:max-w-[200px] shrink-0">
+                        {outletName}
+                      </span>
+                    )}
+                    {outletName && showHeaderAddress && (
+                      <span className="text-slate-400 shrink-0" aria-hidden="true">
+                        ·
+                      </span>
+                    )}
+                    {showHeaderAddress && (
+                      <span className="inline-flex items-center gap-1 min-w-0 font-medium text-slate-500">
+                        <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span className="truncate">{fooderAddress}</span>
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
