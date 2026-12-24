@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { useToast } from '../ui/ToastContext';
+import { useAuth } from '../../app/AuthContext';
 import { api, ApiError, generateIdempotencyKey } from '../../services/api';
 import { formatInr } from '../../utils/format';
 
@@ -70,6 +71,7 @@ function getReferencePlaceholder(method: 'cash' | 'upi' | 'card' | 'other') {
 interface RecordPaymentModalProps {
   invoice: any;
   enableSplitPayments?: boolean;
+  allowPartialPayments?: boolean;
   allowHold?: boolean;
   hasActiveTable?: boolean;
   defaultPaymentMethod?: 'cash' | 'upi' | 'card' | 'other';
@@ -81,7 +83,8 @@ interface RecordPaymentModalProps {
 
 export function RecordPaymentModal({
   invoice,
-  enableSplitPayments = true,
+  enableSplitPayments,
+  allowPartialPayments,
   allowHold = true,
   hasActiveTable,
   defaultPaymentMethod = 'upi',
@@ -90,9 +93,19 @@ export function RecordPaymentModal({
   onSuccess,
   onHold
 }: RecordPaymentModalProps) {
+  const { session, publicConfig } = useAuth();
   const { showToast } = useToast();
   const [submitting, setSubmitting] = useState(false);
   const [idempKey, setIdempKey] = useState('');
+
+  const canPartialPay =
+    allowPartialPayments ??
+    (session?.tenant?.billingSettings?.allowPartialPayments !== false &&
+      publicConfig?.features.enablePartialPayments !== false);
+  const canSplitPay =
+    (enableSplitPayments ?? true) &&
+    session?.tenant?.billingSettings?.allowSplitPayments !== false &&
+    publicConfig?.features.enableSplitPayments !== false;
 
   // Single fast touch payment vs Split vs Hold Pay Later
   const [payMode, setPayMode] = useState<'single' | 'split' | 'hold'>('single');
@@ -113,9 +126,13 @@ export function RecordPaymentModal({
   const grandTotal = Number(invoice?.grand_total ?? 0);
   const dueAmount = Number(invoice?.due_amount ?? invoice?.grand_total ?? 0);
   const alreadyPaid = Math.max(0, grandTotal - dueAmount);
-  const canHoldPay = allowHold && !invoice?.is_payment_held && dueAmount > 0.01;
+  const canHoldPay = allowHold && canPartialPay && !invoice?.is_payment_held && dueAmount > 0.01;
   const effectivePayMode: 'single' | 'split' | 'hold' =
-    !canHoldPay && payMode === 'hold' ? 'single' : payMode;
+    !canHoldPay && payMode === 'hold'
+      ? 'single'
+      : !canSplitPay && payMode === 'split'
+      ? 'single'
+      : payMode;
   const isDineInTableAttached = Boolean(
     invoice?.order_type === 'dine_in' &&
       (hasActiveTable !== undefined ? hasActiveTable : Boolean(invoice?.table_number_snapshot))
@@ -168,10 +185,18 @@ export function RecordPaymentModal({
   const currentPayTotal = effectivePayMode === 'split' ? splitTotal : cashMetrics.settledAmount;
   const isPartialAttempt =
     effectivePayMode !== 'hold' && currentPayTotal > 0 && dueAmount - currentPayTotal > 0.01;
+  const isBlockedPartial = !canPartialPay && isPartialAttempt;
   const remainingAfterPay = Math.max(0, dueAmount - currentPayTotal);
 
   const handleSubmit = async (shouldPrint: boolean) => {
     if (!invoice || submitting || effectivePayMode === 'hold') return;
+    if (isBlockedPartial) {
+      showToast(
+        `Full invoice settlement (${formatInr(dueAmount)}) is required; partial payments are disabled.`,
+        'error'
+      );
+      return;
+    }
 
     const payloadPayments =
       effectivePayMode === 'split'
@@ -323,10 +348,10 @@ export function RecordPaymentModal({
           </div>
 
           {/* Mode Segmented Switcher (Single | Split | Optional Hold Payment) */}
-          {(enableSplitPayments || canHoldPay) && (
+          {(canSplitPay || canHoldPay) && (
             <div
               className={`grid gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200 ${
-                enableSplitPayments && canHoldPay ? 'grid-cols-3' : 'grid-cols-2'
+                canSplitPay && canHoldPay ? 'grid-cols-3' : 'grid-cols-2'
               }`}
             >
               <button
@@ -342,7 +367,7 @@ export function RecordPaymentModal({
                 <span>Single Pay</span>
               </button>
 
-              {enableSplitPayments && (
+              {canSplitPay && (
                 <button
                   type="button"
                   onClick={() => setPayMode('split')}
@@ -397,11 +422,13 @@ export function RecordPaymentModal({
                         type="button"
                         onClick={() => {
                           setSingleMethod(pm.value);
-                          if (!singleAmount || Number(singleAmount) <= 0) {
+                          if (!canPartialPay && pm.value !== 'cash') {
+                            setSingleAmount(dueAmount.toFixed(2));
+                          } else if (!singleAmount || Number(singleAmount) <= 0) {
                             setSingleAmount(dueAmount.toFixed(2));
                           }
                         }}
-                        className={`min-h-[52px] px-3 py-2.5 rounded-xl border-2 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] focus:outline-none ${
+                        className={`min-h-[48px] px-2.5 py-2.5 rounded-xl border-2 font-bold text-xs sm:text-[13px] whitespace-nowrap flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] focus:outline-none ${
                           active
                             ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
                             : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
@@ -464,18 +491,32 @@ export function RecordPaymentModal({
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
                     {singleMethod === 'cash' ? 'Cash Tendered' : 'Payment Amount'}
                   </label>
-                  <div className="flex items-center rounded-xl border border-slate-300 bg-white focus-within:border-slate-900 focus-within:ring-2 focus-within:ring-slate-900/10 overflow-hidden">
+                  <div
+                    className={`flex items-center rounded-xl border overflow-hidden ${
+                      !canPartialPay && singleMethod !== 'cash'
+                        ? 'border-slate-200 bg-slate-50'
+                        : 'border-slate-300 bg-white focus-within:border-slate-900 focus-within:ring-2 focus-within:ring-slate-900/10'
+                    }`}
+                  >
                     <span className="pl-3.5 text-slate-400 font-bold text-sm shrink-0">₹</span>
                     <input
                       type="number"
                       required
-                      min="0.01"
+                      min={!canPartialPay ? dueAmount.toFixed(2) : '0.01'}
                       step="0.01"
+                      readOnly={!canPartialPay && singleMethod !== 'cash'}
                       value={singleAmount}
                       onChange={(e) => setSingleAmount(e.target.value)}
-                      className="w-full min-w-0 min-h-[44px] bg-transparent px-2.5 py-2 text-base font-extrabold text-slate-900 tabular-nums focus:outline-none"
+                      className={`w-full min-w-0 min-h-[44px] bg-transparent px-2.5 py-2 text-base font-extrabold text-slate-900 tabular-nums focus:outline-none ${
+                        !canPartialPay && singleMethod !== 'cash' ? 'cursor-not-allowed text-slate-700' : ''
+                      }`}
                     />
                   </div>
+                  {!canPartialPay && singleMethod !== 'cash' && (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Full invoice settlement required
+                    </p>
+                  )}
                 </div>
                 <div className="min-w-0">
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
@@ -763,8 +804,8 @@ export function RecordPaymentModal({
             </div>
           )}
 
-          {/* Partial Payment Table Rule & Optional Hold/Free Toggle (when entering partial payment) */}
-          {isPartialAttempt && (
+          {/* Partial Payment Table Rule & Optional Hold/Free Toggle (when partial payments are enabled) */}
+          {canPartialPay && isPartialAttempt && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2.5 text-xs">
               <div className="flex items-start justify-between gap-2 text-amber-950">
                 <span className="font-bold">
@@ -804,6 +845,13 @@ export function RecordPaymentModal({
             </div>
           )}
 
+          {/* Full settlement required notice when partial payments are disabled */}
+          {isBlockedPartial && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 font-medium">
+              Full payment of <strong>{formatInr(dueAmount)}</strong> is required. Partial payments are disabled in restaurant settings.
+            </div>
+          )}
+
           {/* Touch Footer Actions */}
           {effectivePayMode === 'hold' ? (
             <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
@@ -833,7 +881,7 @@ export function RecordPaymentModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 border-t border-slate-100">
               <button
                 type="button"
-                disabled={submitting}
+                disabled={submitting || isBlockedPartial || currentPayTotal <= 0}
                 onClick={() => handleSubmit(false)}
                 className="min-h-[48px] px-4 py-3 rounded-xl border-2 border-emerald-600 bg-emerald-50 text-emerald-800 font-bold text-sm hover:bg-emerald-100 disabled:opacity-50 inline-flex items-center justify-center gap-2 transition-colors"
               >
@@ -841,21 +889,21 @@ export function RecordPaymentModal({
                 <span>
                   {submitting
                     ? 'Settling...'
-                    : isPartialAttempt
+                    : canPartialPay && isPartialAttempt
                     ? 'Record Partial Pay'
                     : 'Pay & Next Order'}
                 </span>
               </button>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || isBlockedPartial || currentPayTotal <= 0}
                 className="min-h-[48px] px-4 py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm hover:bg-emerald-700 disabled:opacity-50 inline-flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
                 <Printer className="w-4 h-4 shrink-0" />
                 <span>
                   {submitting
                     ? 'Settling...'
-                    : isPartialAttempt
+                    : canPartialPay && isPartialAttempt
                     ? 'Partial Pay & Print'
                     : 'Pay & Print Receipt'}
                 </span>

@@ -11,10 +11,12 @@ import {
   RefreshCw,
   RotateCcw,
   ShoppingBag,
+  Trash2,
   UtensilsCrossed,
   Wallet
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { DateRangePicker, type DateRangeValue } from '../../components/ui/DateRangePicker';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
@@ -156,6 +158,8 @@ export function OrdersPage() {
     data: null
   });
   const [refundTarget, setRefundTarget] = useState<any>(null);
+  const [deleteDraftTarget, setDeleteDraftTarget] = useState<any>(null);
+  const [deletingDraft, setDeletingDraft] = useState(false);
 
   const loadOrders = useCallback(
     async (forceRefresh = false) => {
@@ -339,6 +343,21 @@ export function OrdersPage() {
       setRefundTarget(inv);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Could not load invoice', 'error');
+    }
+  };
+
+  const handleConfirmDeleteDraft = async () => {
+    if (!deleteDraftTarget || deletingDraft) return;
+    setDeletingDraft(true);
+    try {
+      await api.delete(`/orders/${deleteDraftTarget.id}`);
+      showToast(`Deleted draft ${deleteDraftTarget.order_number}`, 'success');
+      setDeleteDraftTarget(null);
+      loadOrders(true);
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Could not delete draft', 'error');
+    } finally {
+      setDeletingDraft(false);
     }
   };
 
@@ -603,6 +622,20 @@ export function OrdersPage() {
                           Number(o.paid_amount) > 0
                         ),
                         onClick: () => openRefund(o.active_invoice_id)
+                      },
+                      {
+                        key: 'delete-draft',
+                        label: 'Delete Draft',
+                        icon: <Trash2 className="w-3.5 h-3.5" />,
+                        variant: 'danger',
+                        dividerBefore: true,
+                        hidden: !(
+                          o.status === 'draft' &&
+                          !o.active_invoice_id &&
+                          Number(o.paid_amount || 0) === 0 &&
+                          hasPermission('pos:update_order', 'pos:cancel_order')
+                        ),
+                        onClick: () => setDeleteDraftTarget(o)
                       }
                     ]}
                   />
@@ -871,6 +904,22 @@ export function OrdersPage() {
         invoice={refundTarget}
         onClose={() => setRefundTarget(null)}
         onSuccess={() => loadOrders(true)}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteDraftTarget)}
+        onClose={() => !deletingDraft && setDeleteDraftTarget(null)}
+        onConfirm={handleConfirmDeleteDraft}
+        loading={deletingDraft}
+        title="Delete Unsent Draft Order"
+        confirmLabel="Yes, Delete Draft"
+        description={
+          deleteDraftTarget ? (
+            <>
+              Are you sure you want to delete draft order <strong>{deleteDraftTarget.order_number}</strong>?
+            </>
+          ) : null
+        }
       />
     </AppLayout>
   );

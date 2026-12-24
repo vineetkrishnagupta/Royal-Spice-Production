@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
+import { runInSavepoint } from '../../db/pool.js';
 import { loadAppConfig } from '../../config/config.js';
 import {
   authenticate,
@@ -913,127 +914,135 @@ menuRouter.post(
           const itemName = pickCsvField(raw, ['name', 'item_name', 'dish', 'dish_name']);
 
           try {
-            const categoryName = pickCsvField(raw, ['category', 'category_name']);
-            const priceStr = pickCsvField(raw, ['price', 'base_price', 'rate']);
-            const foodTypeStr = pickCsvField(raw, ['food_type', 'type', 'dietary']);
-            const gstStr = pickCsvField(raw, ['gst_percent', 'tax_percent', 'gst', 'tax_rate']);
-            const taxInclusiveStr = pickCsvField(raw, ['tax_inclusive', 'inclusive']);
-            const sku = pickCsvField(raw, ['sku', 'item_code', 'code']).slice(0, 60);
-            const kitchenStation =
-              pickCsvField(raw, ['kitchen_station', 'station', 'counter']).slice(0, 80) || 'Main Kitchen';
-            const description = pickCsvField(raw, ['description', 'desc']) || null;
-            const availableStr = pickCsvField(raw, ['available', 'is_available', 'in_stock']);
+            await runInSavepoint(client, 'csv_row', async () => {
+              const categoryName = pickCsvField(raw, ['category', 'category_name']);
+              const priceStr = pickCsvField(raw, ['price', 'base_price', 'rate']);
+              const foodTypeStr = pickCsvField(raw, ['food_type', 'type', 'dietary']);
+              const gstStr = pickCsvField(raw, ['gst_percent', 'tax_percent', 'gst', 'tax_rate']);
+              const taxInclusiveStr = pickCsvField(raw, ['tax_inclusive', 'inclusive']);
+              const sku = pickCsvField(raw, ['sku', 'item_code', 'code']).slice(0, 60);
+              const kitchenStation =
+                pickCsvField(raw, ['kitchen_station', 'station', 'counter']).slice(0, 80) || 'Main Kitchen';
+              const description = pickCsvField(raw, ['description', 'desc']) || null;
+              const availableStr = pickCsvField(raw, ['available', 'is_available', 'in_stock']);
 
-            if (!itemName || itemName.length > 150) {
-              throw new Error('Item name is required (max 150 characters)');
-            }
-            if (!categoryName || categoryName.length > 120) {
-              throw new Error('Category name is required (max 120 characters)');
-            }
-
-            const basePrice = Number(priceStr);
-            if (priceStr === '' || !Number.isFinite(basePrice) || basePrice < 0) {
-              throw new Error(`Invalid price "${priceStr}"`);
-            }
-
-            const foodType = normalizeFoodTypeCsv(foodTypeStr);
-            const taxInclusive = parseBoolCsv(taxInclusiveStr, false);
-            const isAvailable = parseBoolCsv(availableStr, true);
-
-            let taxRateId = defaultTaxRateId;
-            if (gstStr !== '') {
-              const gstNum = Number(gstStr.replace('%', '').trim());
-              if (!Number.isFinite(gstNum) || !taxByPercent.has(gstNum)) {
-                throw new Error(`GST slab "${gstStr}" is not configured in Settings -> GST Slabs`);
+              if (!itemName || itemName.length > 150) {
+                throw new Error('Item name is required (max 150 characters)');
               }
-              taxRateId = taxByPercent.get(gstNum)!;
-            }
-
-            // Ensure category exists (or create it automatically)
-            const catKey = categoryName.toLowerCase();
-            let categoryId = categoryByLowerName.get(catKey);
-            if (!categoryId) {
-              const createdCat = await client.query<{ id: string }>(
-                `INSERT INTO categories (tenant_id, name, sort_order, is_active)
-                 VALUES ($1, $2, 0, TRUE) RETURNING id`,
-                [req.auth!.tenantId, categoryName]
-              );
-              categoryId = createdCat.rows[0].id;
-              categoryByLowerName.set(catKey, categoryId);
-              categoriesCreated++;
-            }
-
-            const existingId =
-              (sku ? existingBySku.get(sku.toLowerCase()) : undefined) ??
-              existingByNameCat.get(`${itemName.toLowerCase()}::${categoryId}`);
-
-            if (existingId) {
-              if (!updateExisting) {
-                skipped++;
-                continue;
+              if (!categoryName || categoryName.length > 120) {
+                throw new Error('Category name is required (max 120 characters)');
               }
-              await client.query(
-                `UPDATE menu_items
-                 SET category_id = $1,
-                     name = $2,
-                     description = COALESCE($3, description),
-                     sku = COALESCE($4, sku),
-                     base_price = $5,
-                     tax_rate_id = $6,
-                     tax_inclusive = $7,
-                     food_type = $8,
-                     kitchen_station = $9,
-                     is_available = $10
-                 WHERE id = $11 AND tenant_id = $12`,
-                [
-                  categoryId,
-                  itemName,
-                  description,
-                  sku || null,
-                  basePrice.toFixed(2),
-                  taxRateId,
-                  taxInclusive,
-                  foodType,
-                  kitchenStation,
-                  isAvailable,
-                  existingId,
-                  req.auth!.tenantId
-                ]
-              );
-              updated++;
-            } else {
-              const ins = await client.query<{ id: string }>(
-                `INSERT INTO menu_items (
-                  tenant_id, category_id, name, description, sku, base_price, tax_rate_id,
-                  tax_inclusive, food_type, kitchen_station, is_available, is_active, sort_order
-                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, TRUE, 0) RETURNING id`,
-                [
-                  req.auth!.tenantId,
-                  categoryId,
-                  itemName,
-                  description,
-                  sku || null,
-                  basePrice.toFixed(2),
-                  taxRateId,
-                  taxInclusive,
-                  foodType,
-                  kitchenStation,
-                  isAvailable
-                ]
-              );
-              const newId = ins.rows[0].id;
-              if (sku) existingBySku.set(sku.toLowerCase(), newId);
-              existingByNameCat.set(`${itemName.toLowerCase()}::${categoryId}`, newId);
-              created++;
-            }
-            if (kitchenStation && kitchenStation.toLowerCase() !== 'main kitchen') {
-              await client.query(
-                `INSERT INTO kitchen_stations (tenant_id, name, is_default, is_active, sort_order)
-                 VALUES ($1, $2, FALSE, TRUE, 10)
-                 ON CONFLICT (tenant_id, LOWER(name)) DO NOTHING`,
-                [req.auth!.tenantId, kitchenStation]
-              );
-            }
+
+              const basePrice = Number(priceStr);
+              if (priceStr === '' || !Number.isFinite(basePrice) || basePrice < 0) {
+                throw new Error(`Invalid price "${priceStr}"`);
+              }
+
+              const foodType = normalizeFoodTypeCsv(foodTypeStr);
+              const taxInclusive = parseBoolCsv(taxInclusiveStr, false);
+              const isAvailable = parseBoolCsv(availableStr, true);
+
+              let taxRateId = defaultTaxRateId;
+              if (gstStr !== '') {
+                const gstNum = Number(gstStr.replace('%', '').trim());
+                if (!Number.isFinite(gstNum) || !taxByPercent.has(gstNum)) {
+                  throw new Error(`GST slab "${gstStr}" is not configured in Settings -> GST Slabs`);
+                }
+                taxRateId = taxByPercent.get(gstNum)!;
+              }
+
+              // Ensure category exists (or create it inside this row savepoint)
+              const catKey = categoryName.toLowerCase();
+              let categoryId = categoryByLowerName.get(catKey);
+              let newlyCreatedCategoryId: string | null = null;
+              if (!categoryId) {
+                const createdCat = await client.query<{ id: string }>(
+                  `INSERT INTO categories (tenant_id, name, sort_order, is_active)
+                   VALUES ($1, $2, 0, TRUE) RETURNING id`,
+                  [req.auth!.tenantId, categoryName]
+                );
+                categoryId = createdCat.rows[0].id;
+                newlyCreatedCategoryId = categoryId;
+              }
+
+              const existingId =
+                (sku ? existingBySku.get(sku.toLowerCase()) : undefined) ??
+                existingByNameCat.get(`${itemName.toLowerCase()}::${categoryId}`);
+
+              if (existingId) {
+                if (!updateExisting) {
+                  skipped++;
+                  return;
+                }
+                await client.query(
+                  `UPDATE menu_items
+                   SET category_id = $1,
+                       name = $2,
+                       description = COALESCE($3, description),
+                       sku = COALESCE($4, sku),
+                       base_price = $5,
+                       tax_rate_id = $6,
+                       tax_inclusive = $7,
+                       food_type = $8,
+                       kitchen_station = $9,
+                       is_available = $10
+                   WHERE id = $11 AND tenant_id = $12`,
+                  [
+                    categoryId,
+                    itemName,
+                    description,
+                    sku || null,
+                    basePrice.toFixed(2),
+                    taxRateId,
+                    taxInclusive,
+                    foodType,
+                    kitchenStation,
+                    isAvailable,
+                    existingId,
+                    req.auth!.tenantId
+                  ]
+                );
+                updated++;
+              } else {
+                const ins = await client.query<{ id: string }>(
+                  `INSERT INTO menu_items (
+                    tenant_id, category_id, name, description, sku, base_price, tax_rate_id,
+                    tax_inclusive, food_type, kitchen_station, is_available, is_active, sort_order
+                  ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, TRUE, 0) RETURNING id`,
+                  [
+                    req.auth!.tenantId,
+                    categoryId,
+                    itemName,
+                    description,
+                    sku || null,
+                    basePrice.toFixed(2),
+                    taxRateId,
+                    taxInclusive,
+                    foodType,
+                    kitchenStation,
+                    isAvailable
+                  ]
+                );
+                const newId = ins.rows[0].id;
+                if (sku) existingBySku.set(sku.toLowerCase(), newId);
+                existingByNameCat.set(`${itemName.toLowerCase()}::${categoryId}`, newId);
+                created++;
+              }
+
+              if (newlyCreatedCategoryId) {
+                categoryByLowerName.set(catKey, newlyCreatedCategoryId);
+                categoriesCreated++;
+              }
+
+              if (kitchenStation && kitchenStation.toLowerCase() !== 'main kitchen') {
+                await client.query(
+                  `INSERT INTO kitchen_stations (tenant_id, name, is_default, is_active, sort_order)
+                   VALUES ($1, $2, FALSE, TRUE, 10)
+                   ON CONFLICT (tenant_id, LOWER(name)) DO NOTHING`,
+                  [req.auth!.tenantId, kitchenStation]
+                );
+              }
+            });
           } catch (rowErr) {
             errors.push({
               row: rowNum,

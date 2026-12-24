@@ -1,7 +1,5 @@
-import type { PoolClient } from 'pg';
 import { Router } from 'express';
 import { z } from 'zod';
-import { loadAppConfig } from '../../config/config.js';
 import {
   authenticate,
   requireActiveSubscription,
@@ -13,9 +11,19 @@ import { validateBody } from '../../middleware/validate.js';
 import { writeAuditLog } from '../../utils/audit.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
 import { parsePagination } from '../../utils/pagination.js';
-import { allocateOrderSequence } from '../../utils/sequences.js';
 import { resolveOrUpsertOrderCustomer } from '../customers/customer.service.js';
+import { generateOrGetOrderInvoice } from '../billing/billing.service.js';
+import { sendPendingKotForOrder } from '../kot/kot.service.js';
+import {
+  OrderItemInputSchema,
+  createOfficialOrderInTx,
+  fetchHydratedOrder,
+  insertOrderItemsServerValidated,
+  validateDiscountLimit
+} from './orderShared.js';
 import { recalculateAndSaveOrder } from './orders.recalc.js';
+
+export { fetchHydratedOrder };
 
 export const ordersRouter = Router();
 ordersRouter.use(authenticate, requireTenantUser);
@@ -32,336 +40,7 @@ const ORDER_TRANSITIONS: Record<string, string[]> = {
   cancelled: []
 };
 
-const OrderItemInputSchema = z.object({
-  menuItemId: z.string().uuid(),
-  variantId: z.string().uuid().optional().nullable(),
-  modifierOptionIds: z.array(z.string().uuid()).optional().default([]),
-  quantity: z.coerce.number().int().min(1).max(200),
-  customUnitPrice: z.coerce.number().min(0).max(999999).optional().nullable(),
-  itemNotes: z.string().trim().max(300).optional().nullable()
-});
-
-async function insertOrderItemsServerValidated(
-  client: PoolClient,
-  opts: {
-    tenantId: string;
-    orderId: string;
-    userId: string;
-    username: string;
-    canOverridePrice: boolean;
-    ipAddress?: string;
-    items: Array<z.infer<typeof OrderItemInputSchema>>;
-  }
-) {
-  for (const itemIn of opts.items) {
-    const menuRes = await client.query<{
-      id: string;
-      name: string;
-      sku: string | null;
-      base_price: string;
-      tax_inclusive: boolean;
-      food_type: string;
-      kitchen_station: string;
-      is_available: boolean;
-      is_active: boolean;
-      tax_rate_percent: string;
-    }>(
-      `SELECT m.id, m.name, m.sku, m.base_price, m.tax_inclusive, m.food_type,
-              m.kitchen_station, m.is_available, m.is_active,
-              COALESCE(tr.rate_percent, 0) AS tax_rate_percent
-       FROM menu_items m
-       LEFT JOIN tax_rates tr ON tr.id = m.tax_rate_id
-       WHERE m.id = $1 AND m.tenant_id = $2 AND m.archived_at IS NULL`,
-      [itemIn.menuItemId, opts.tenantId]
-    );
-    const menu = menuRes.rows[0];
-    if (!menu || !menu.is_active) {
-      throw new BadRequestError('Selected menu item is no longer active');
-    }
-    if (!menu.is_available) {
-      throw new BadRequestError(`"${menu.name}" is currently marked Out of Stock`);
-    }
-
-    let unitPrice = menu.base_price;
-    let variantName: string | null = null;
-    let sku = menu.sku;
-
-    if (itemIn.variantId) {
-      const varRes = await client.query<{
-        id: string;
-        name: string;
-        sku: string | null;
-        price: string;
-        is_available: boolean;
-      }>(
-        `SELECT id, name, sku, price, is_available
-         FROM item_variants
-         WHERE id = $1 AND menu_item_id = $2 AND tenant_id = $3 AND archived_at IS NULL`,
-        [itemIn.variantId, menu.id, opts.tenantId]
-      );
-      const variant = varRes.rows[0];
-      if (!variant || !variant.is_available) {
-        throw new BadRequestError(`Selected variant for "${menu.name}" is unavailable`);
-      }
-      unitPrice = variant.price;
-      variantName = variant.name;
-      if (variant.sku) sku = variant.sku;
-    }
-
-    let priceOverrideInfo: { catalogPrice: string; overridePrice: string } | null = null;
-    if (itemIn.customUnitPrice !== undefined && itemIn.customUnitPrice !== null) {
-      const customNum = Number(itemIn.customUnitPrice);
-      const catalogNum = Number(unitPrice);
-      if (Math.abs(customNum - catalogNum) > 0.009) {
-        if (!opts.canOverridePrice) {
-          throw new ForbiddenError('Missing pos:apply_discount permission to change item prices');
-        }
-        priceOverrideInfo = {
-          catalogPrice: unitPrice,
-          overridePrice: customNum.toFixed(2)
-        };
-        unitPrice = customNum.toFixed(2);
-      }
-    }
-
-    let modifiersUnitTotal = 0;
-    const modSnapshots: Array<{
-      modifierId: string;
-      optionId: string;
-      modifierName: string;
-      optionName: string;
-      priceDelta: string;
-    }> = [];
-
-    if (itemIn.modifierOptionIds.length > 0) {
-      const modRes = await client.query<{
-        option_id: string;
-        modifier_id: string;
-        modifier_name: string;
-        option_name: string;
-        price_delta: string;
-      }>(
-        `SELECT mo.id AS option_id, m.id AS modifier_id, m.name AS modifier_name,
-                mo.name AS option_name, mo.price_delta
-         FROM modifier_options mo
-         JOIN modifiers m ON m.id = mo.modifier_id
-         WHERE mo.id = ANY($1::uuid[]) AND mo.tenant_id = $2 AND mo.is_available = TRUE`,
-        [itemIn.modifierOptionIds, opts.tenantId]
-      );
-      for (const mr of modRes.rows) {
-        modifiersUnitTotal += Number(mr.price_delta);
-        modSnapshots.push({
-          modifierId: mr.modifier_id,
-          optionId: mr.option_id,
-          modifierName: mr.modifier_name,
-          optionName: mr.option_name,
-          priceDelta: mr.price_delta
-        });
-      }
-    }
-
-    const resolvedTaxInclusive = menu.tax_inclusive;
-
-    const insertedItem = await client.query<{ id: string }>(
-      `INSERT INTO order_items (
-        tenant_id, order_id, menu_item_id, variant_id,
-        item_name_snapshot, variant_name_snapshot, sku_snapshot,
-        food_type_snapshot, kitchen_station_snapshot,
-        quantity, unit_price, modifiers_unit_total,
-        tax_rate_percent, tax_inclusive, item_notes, created_by_user_id
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-      RETURNING id`,
-      [
-        opts.tenantId,
-        opts.orderId,
-        menu.id,
-        itemIn.variantId ?? null,
-        menu.name,
-        variantName,
-        sku,
-        menu.food_type,
-        menu.kitchen_station,
-        itemIn.quantity,
-        unitPrice,
-        modifiersUnitTotal.toFixed(2),
-        menu.tax_rate_percent,
-        resolvedTaxInclusive,
-        itemIn.itemNotes ?? null,
-        opts.userId
-      ]
-    );
-
-    for (const ms of modSnapshots) {
-      await client.query(
-        `INSERT INTO order_item_modifiers (
-          tenant_id, order_item_id, modifier_id, modifier_option_id,
-          modifier_name_snapshot, option_name_snapshot, price_delta
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [
-          opts.tenantId,
-          insertedItem.rows[0].id,
-          ms.modifierId,
-          ms.optionId,
-          ms.modifierName,
-          ms.optionName,
-          ms.priceDelta
-        ]
-      );
-    }
-
-    if (priceOverrideInfo) {
-      await writeAuditLog(client, {
-        tenantId: opts.tenantId,
-        actorUserId: opts.userId,
-        actorUsername: opts.username,
-        actorScope: 'tenant_user',
-        action: 'ORDER_ITEM_PRICE_OVERRIDE',
-        entityType: 'order_item',
-        entityId: insertedItem.rows[0].id,
-        summary: `Price override on "${menu.name}": ₹${priceOverrideInfo.catalogPrice} -> ₹${priceOverrideInfo.overridePrice}`,
-        metadata: {
-          orderId: opts.orderId,
-          menuItemId: menu.id,
-          catalogUnitPrice: priceOverrideInfo.catalogPrice,
-          overrideUnitPrice: priceOverrideInfo.overridePrice
-        },
-        ipAddress: opts.ipAddress
-      });
-    }
-  }
-}
-
-function validateDiscountLimit(
-  maxPct: number,
-  maxAmt: number | null,
-  discountType: 'none' | 'percent' | 'fixed',
-  discountValue: number,
-  baseAmount: number
-) {
-  if (discountType === 'none' || discountValue <= 0) return;
-  const effectiveAmt = discountType === 'percent' ? (baseAmount * discountValue) / 100 : discountValue;
-  const effectivePct = baseAmount > 0 ? (effectiveAmt / baseAmount) * 100 : 0;
-
-  if (effectivePct > maxPct + 0.01) {
-    throw new ForbiddenError(`Your role permits a maximum discount of ${maxPct}%`);
-  }
-  if (maxAmt !== null && effectiveAmt > maxAmt + 0.01) {
-    throw new ForbiddenError(`Your role permits a maximum discount of ₹${maxAmt.toFixed(2)}`);
-  }
-}
-
-export async function fetchHydratedOrder(client: PoolClient, tenantId: string, orderId: string) {
-  const ordRes = await client.query(
-    `SELECT o.*, dt.table_number, dt.floor_section, b.name AS branch_name,
-            u.full_name AS created_by_name,
-            cu.full_name AS cancelled_by_name
-     FROM orders o
-     LEFT JOIN dining_tables dt ON dt.id = o.table_id
-     JOIN branches b ON b.id = o.branch_id
-     LEFT JOIN app_users u ON u.id = o.created_by_user_id
-     LEFT JOIN app_users cu ON cu.id = o.cancelled_by_user_id
-     WHERE o.id = $1 AND o.tenant_id = $2`,
-    [orderId, tenantId]
-  );
-  const order = ordRes.rows[0];
-  if (!order) throw new NotFoundError('Order not found');
-
-  const itemsRes = await client.query(
-    `SELECT oi.*,
-            COALESCE(
-              json_agg(
-                json_build_object(
-                  'id', oim.id,
-                  'modifier_name', oim.modifier_name_snapshot,
-                  'option_name', oim.option_name_snapshot,
-                  'price_delta', oim.price_delta
-                )
-              ) FILTER (WHERE oim.id IS NOT NULL), '[]'
-            ) AS modifiers
-     FROM order_items oi
-     LEFT JOIN order_item_modifiers oim ON oim.order_item_id = oi.id
-     WHERE oi.order_id = $1 AND oi.tenant_id = $2
-     GROUP BY oi.id
-     ORDER BY oi.created_at ASC`,
-    [orderId, tenantId]
-  );
-
-  const kotsRes = await client.query(
-    `SELECT kt.*,
-            COALESCE(
-              json_agg(
-                json_build_object(
-                  'id', ki.id,
-                  'item_name', ki.item_name_snapshot,
-                  'variant_name', ki.variant_name_snapshot,
-                  'modifiers_summary', ki.modifiers_summary,
-                  'quantity', ki.quantity,
-                  'item_notes', ki.item_notes,
-                  'status', ki.status
-                )
-              ) FILTER (WHERE ki.id IS NOT NULL), '[]'
-            ) AS items
-     FROM kot_tickets kt
-     LEFT JOIN kot_items ki ON ki.kot_ticket_id = kt.id
-     WHERE kt.order_id = $1 AND kt.tenant_id = $2
-     GROUP BY kt.id
-     ORDER BY kt.created_at ASC`,
-    [orderId, tenantId]
-  );
-
-  const invRes = await client.query(
-    `SELECT * FROM invoices WHERE order_id = $1 AND tenant_id = $2 ORDER BY created_at DESC`,
-    [orderId, tenantId]
-  );
-
-  const payRes = await client.query(
-    `SELECT p.*, pu.full_name AS received_by_name
-     FROM payments p
-     LEFT JOIN app_users pu ON pu.id = p.received_by_user_id
-     WHERE p.order_id = $1 AND p.tenant_id = $2
-     ORDER BY p.paid_at DESC`,
-    [orderId, tenantId]
-  );
-
-  const refundsRes = await client.query(
-    `SELECT rf.*, inv.invoice_number, pu.full_name AS processed_by_name
-     FROM refunds rf
-     JOIN invoices inv ON inv.id = rf.invoice_id
-     LEFT JOIN app_users pu ON pu.id = rf.processed_by_user_id
-     WHERE inv.order_id = $1 AND rf.tenant_id = $2
-     ORDER BY rf.refunded_at DESC`,
-    [orderId, tenantId]
-  );
-
-  const activityLogsRes = await client.query(
-    `SELECT al.id, al.action, al.entity_type, al.entity_id, al.summary, al.metadata,
-            al.actor_username,
-            COALESCE(au.full_name, al.actor_username, 'System') AS actor_name,
-            al.created_at
-     FROM audit_logs al
-     LEFT JOIN app_users au ON au.id = al.actor_user_id
-     WHERE al.tenant_id = $1
-       AND (
-         (al.entity_type = 'order' AND al.entity_id = $2)
-         OR (al.metadata->>'orderId' = $2::text)
-         OR (al.entity_type = 'kot_ticket' AND al.entity_id IN (SELECT id FROM kot_tickets WHERE order_id = $2 AND tenant_id = $1))
-         OR (al.entity_type = 'invoice' AND al.entity_id IN (SELECT id FROM invoices WHERE order_id = $2 AND tenant_id = $1))
-         OR (al.entity_type = 'order_item' AND al.entity_id IN (SELECT id FROM order_items WHERE order_id = $2 AND tenant_id = $1))
-       )
-     ORDER BY al.created_at DESC`,
-    [tenantId, orderId]
-  );
-
-  return {
-    ...order,
-    items: itemsRes.rows,
-    kotTickets: kotsRes.rows,
-    invoices: invRes.rows,
-    payments: payRes.rows,
-    refunds: refundsRes.rows,
-    activityLogs: activityLogsRes.rows
-  };
-}
+// Order item resolution, validation, discount checks & hydration live in ./orderShared.ts
 
 ordersRouter.get('/', requirePermission('pos:view', 'billing:view', 'reports:view'), async (req, res, next) => {
   try {
@@ -536,148 +215,336 @@ ordersRouter.post(
   validateBody(CreateOrderSchema),
   async (req, res, next) => {
     try {
-      const cfg = loadAppConfig();
       const b = req.body;
-      if (b.orderType === 'delivery' && !cfg.features.enableDelivery) {
-        throw new ForbiddenError('Delivery orders are disabled in platform configuration');
-      }
-      if (b.orderType === 'dine_in' && !b.tableId) {
-        throw new BadRequestError('Please select a dining table for dine-in orders');
-      }
-
       const hydrated = await withReqTenant(req, async (client) => {
-        // Check monthly order plan limit
-        const monthCountRes = await client.query<{ cnt: string }>(
-          `SELECT COUNT(*)::text AS cnt FROM orders
-           WHERE tenant_id = $1 AND created_at >= date_trunc('month', NOW())`,
-          [req.auth!.tenantId]
-        );
-        const monthlyCount = Number(monthCountRes.rows[0].cnt);
-        const limit = req.auth!.subscription?.limits.monthlyOrders ?? 500;
-        if (monthlyCount >= limit) {
-          throw new ForbiddenError(
-            `Monthly plan order limit reached (${limit}). Upgrade your subscription plan.`,
-            'PLAN_LIMIT_REACHED'
-          );
-        }
-
-        let branchId = b.branchId || req.auth!.branchId;
-        if (!branchId) {
-          const br = await client.query<{ id: string }>(
-            `SELECT id FROM branches WHERE tenant_id = $1 AND archived_at IS NULL ORDER BY is_default DESC LIMIT 1`,
-            [req.auth!.tenantId]
-          );
-          branchId = br.rows[0]?.id;
-        }
-        if (!branchId) throw new BadRequestError('No active branch available');
-
-        if (b.orderType === 'dine_in' && b.tableId) {
-          const tblRes = await client.query<{
-            id: string;
-            table_number: string;
-            branch_id: string;
-            active_order_id: string | null;
-          }>(
-            `SELECT id, table_number, branch_id, active_order_id
-             FROM dining_tables
-             WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL FOR UPDATE`,
-            [b.tableId, req.auth!.tenantId]
-          );
-          const tbl = tblRes.rows[0];
-          if (!tbl) throw new BadRequestError('Selected dining table not found');
-          if (tbl.active_order_id) {
-            throw new ConflictError(`Table ${tbl.table_number} already has an active order`);
-          }
-          branchId = tbl.branch_id;
-        }
-
-        const seqAlloc = await allocateOrderSequence(client, req.auth!.tenantId!);
-        const { businessDate, dailyOrderNumber, orderSerialNumber, orderNumber, gstMode } = seqAlloc;
-
-        const resolvedCustomer = await resolveOrUpsertOrderCustomer(client, {
+        const { orderId } = await createOfficialOrderInTx(client, {
           tenantId: req.auth!.tenantId!,
-          customerId: b.customerId ?? null,
-          customerName: b.customerName ?? null,
-          customerPhone: b.customerPhone ?? null,
-          customerGstin: b.customerGstin ?? null,
-          deliveryAddress: b.deliveryAddress ?? null
+          userId: req.auth!.userId,
+          username: req.auth!.username,
+          roles: req.auth!.roles,
+          permissions: req.auth!.permissions,
+          maxDiscountPercent: req.auth!.maxDiscountPercent,
+          maxDiscountAmount: req.auth!.maxDiscountAmount,
+          monthlyOrdersLimit: req.auth!.subscription?.limits.monthlyOrders ?? 500,
+          ipAddress: req.ip,
+          branchId: b.branchId,
+          orderType: b.orderType,
+          tableId: b.tableId,
+          customerId: b.customerId,
+          customerName: b.customerName,
+          customerPhone: b.customerPhone,
+          customerGstin: b.customerGstin,
+          deliveryAddress: b.deliveryAddress,
+          guestCount: b.guestCount,
+          orderNotes: b.orderNotes,
+          taxMode: b.taxMode,
+          items: b.items
         });
-
-        const orderRes = await client.query<{ id: string }>(
-          `INSERT INTO orders (
-            tenant_id, branch_id, business_date, daily_order_number, order_serial_number,
-            order_number, order_type, status, table_id,
-            customer_id, customer_name, customer_phone, customer_gstin, delivery_address,
-            guest_count, order_notes, tax_mode, created_by_user_id, updated_by_user_id
-          ) VALUES ($1, $2, $3::date, $4, $5, $6, $7, 'draft', $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
-          RETURNING id`,
-          [
-            req.auth!.tenantId,
-            branchId,
-            businessDate,
-            dailyOrderNumber,
-            orderSerialNumber,
-            orderNumber,
-            b.orderType,
-            b.tableId ?? null,
-            resolvedCustomer.customerId,
-            resolvedCustomer.customerName,
-            resolvedCustomer.customerPhone,
-            resolvedCustomer.customerGstin,
-            resolvedCustomer.deliveryAddress,
-            b.guestCount,
-            b.orderNotes ?? null,
-            b.taxMode ?? gstMode,
-            req.auth!.userId
-          ]
-        );
-        const orderId = orderRes.rows[0].id;
-
-        if (b.orderType === 'dine_in' && b.tableId) {
-          await client.query(
-            `UPDATE dining_tables SET status = 'occupied', active_order_id = $1 WHERE id = $2 AND tenant_id = $3`,
-            [orderId, b.tableId, req.auth!.tenantId]
-          );
-        }
-
-        if (b.items.length > 0) {
-          const canOverridePrice =
-            req.auth!.permissions.includes('pos:apply_discount') ||
-            req.auth!.roles.some((r) => r.slug === 'owner');
-          await insertOrderItemsServerValidated(client, {
-            tenantId: req.auth!.tenantId!,
-            orderId,
-            userId: req.auth!.userId,
-            username: req.auth!.username,
-            canOverridePrice,
-            ipAddress: req.ip,
-            items: b.items
-          });
-        }
-
-        await recalculateAndSaveOrder(client, req.auth!.tenantId!, orderId);
-
-        await writeAuditLog(client, {
-          tenantId: req.auth!.tenantId!,
-          actorUserId: req.auth!.userId,
-          actorUsername: req.auth!.username,
-          actorScope: 'tenant_user',
-          action: 'ORDER_CREATED',
-          entityType: 'order',
-          entityId: orderId,
-          summary: `Created ${b.orderType} order ${orderNumber} (Serial #${orderSerialNumber})`,
-          metadata: {
-            businessDate,
-            dailyOrderNumber,
-            orderSerialNumber
-          },
-          ipAddress: req.ip
-        });
-
         return fetchHydratedOrder(client, req.auth!.tenantId!, orderId);
       });
 
       res.status(201).json({ success: true, data: hydrated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+const CheckoutOrderSchema = z.object({
+  action: z.enum(['kot', 'bill']),
+  idempotencyKey: z.string().trim().min(4).max(120).optional(),
+  draftId: z.string().uuid().optional().nullable(),
+  existingOrderId: z.string().uuid().optional().nullable(),
+  branchId: z.string().uuid().optional().nullable(),
+  orderType: z.enum(['dine_in', 'takeaway', 'delivery']).optional(),
+  tableId: z.string().uuid().optional().nullable(),
+  customerId: z.string().uuid().optional().nullable(),
+  customerName: z.string().trim().max(120).optional().nullable(),
+  customerPhone: z.string().trim().max(25).optional().nullable(),
+  customerGstin: z.string().trim().max(20).optional().nullable(),
+  deliveryAddress: z.string().trim().max(500).optional().nullable(),
+  guestCount: z.coerce.number().int().min(1).max(100).optional().default(1),
+  orderNotes: z.string().trim().max(500).optional().nullable(),
+  taxMode: z.enum(['cgst_sgst', 'igst']).optional(),
+  discountType: z.enum(['none', 'percent', 'fixed']).optional(),
+  discountValue: z.coerce.number().min(0).optional(),
+  discountReason: z.string().trim().max(250).optional().nullable(),
+  serviceChargeOverride: z.boolean().nullable().optional(),
+  packagingChargeOverride: z.coerce.number().min(0).max(50000).nullable().optional(),
+  deliveryChargeOverride: z.coerce.number().min(0).max(50000).nullable().optional(),
+  items: z.array(OrderItemInputSchema).optional().default([])
+});
+
+/**
+ * Single atomic transactional POS checkout endpoint:
+ * - Creates official Order (allocating order_number / serial inside DB TX), OR locks existing Order
+ * - Fires station-grouped KOT tickets inside the exact same transaction
+ * - Generates Invoice (when action === 'bill') inside the exact same transaction
+ * - Deletes the temporary draft row from pos_drafts inside the exact same transaction
+ * Rolls back cleanly if ANY step or connection fails before commit, and supports Idempotency-Key replays.
+ */
+ordersRouter.post(
+  '/checkout',
+  requireActiveSubscription,
+  requirePermission('pos:create_order', 'pos:update_order', 'kot:send', 'billing:generate_invoice'),
+  validateBody(CheckoutOrderSchema),
+  async (req, res, next) => {
+    try {
+      const b = req.body;
+      const perms = req.auth!.permissions;
+      const isOwner = req.auth!.roles.some((r) => r.slug === 'owner');
+      const canKot = perms.includes('kot:send') || perms.includes('pos:create_order') || isOwner;
+      const canBill = perms.includes('billing:generate_invoice') || isOwner;
+
+      if (!b.existingOrderId && !perms.includes('pos:create_order') && !isOwner) {
+        throw new ForbiddenError('Missing pos:create_order permission');
+      }
+      if (b.existingOrderId && b.items.length > 0 && !perms.includes('pos:update_order') && !isOwner) {
+        throw new ForbiddenError('Missing pos:update_order permission');
+      }
+      if (b.action === 'kot' && !canKot) {
+        throw new ForbiddenError('Missing permission to send KOT');
+      }
+      if (b.action === 'bill' && !canBill) {
+        throw new ForbiddenError('Missing billing:generate_invoice permission');
+      }
+
+      const idempKey =
+        (req.get('Idempotency-Key') || b.idempotencyKey || '').trim() || null;
+
+      const outcome = await withReqTenant(req, async (client) => {
+        const tenantId = req.auth!.tenantId!;
+        let orderId: string;
+        let tableIdForCleanup: string | null = b.tableId ?? null;
+
+        // Idempotent replay lookup when network dropped after commit on a draft->order checkout
+        if (!b.existingOrderId && idempKey) {
+          const existingByKey = await client.query<{ id: string; table_id: string | null }>(
+            `SELECT id, table_id FROM orders WHERE tenant_id = $1 AND idempotency_key = $2 LIMIT 1`,
+            [tenantId, idempKey]
+          );
+          if (existingByKey.rows[0]) {
+            const foundId = existingByKey.rows[0].id;
+            if (b.draftId) {
+              await client.query(`DELETE FROM pos_drafts WHERE id = $1 AND tenant_id = $2`, [b.draftId, tenantId]);
+            }
+            if (existingByKey.rows[0].table_id) {
+              await client.query(
+                `DELETE FROM pos_drafts WHERE tenant_id = $1 AND table_id = $2 AND order_type = 'dine_in'`,
+                [tenantId, existingByKey.rows[0].table_id]
+              );
+            }
+            let replayInvoice: any = null;
+            if (b.action === 'bill') {
+              replayInvoice = await generateOrGetOrderInvoice(client, {
+                tenantId,
+                orderId: foundId,
+                userId: req.auth!.userId,
+                username: req.auth!.username,
+                fullName: req.auth!.fullName,
+                idempKey: `bill-${idempKey}`,
+                autoSendPendingKot: canKot,
+                ipAddress: req.ip
+              });
+            }
+            const replayOrder = await fetchHydratedOrder(client, tenantId, foundId);
+            return {
+              order: replayOrder,
+              kotTickets: replayOrder.kotTickets || [],
+              invoice: replayInvoice,
+              draftDeleted: true,
+              deletedDraftId: b.draftId ?? null,
+              idempotentReplay: true
+            };
+          }
+        }
+
+        if (!b.existingOrderId) {
+          let draftRow: any = null;
+          if (b.draftId) {
+            const dRes = await client.query(
+              `SELECT * FROM pos_drafts WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+              [b.draftId, tenantId]
+            );
+            draftRow = dRes.rows[0] ?? null;
+          } else if (b.orderType === 'dine_in' && b.tableId) {
+            const dRes = await client.query(
+              `SELECT * FROM pos_drafts WHERE tenant_id = $1 AND table_id = $2 AND order_type = 'dine_in' FOR UPDATE`,
+              [tenantId, b.tableId]
+            );
+            draftRow = dRes.rows[0] ?? null;
+          }
+
+          const effectiveOrderType = b.orderType || draftRow?.order_type;
+          if (!effectiveOrderType) {
+            throw new BadRequestError('Order type is required');
+          }
+          const effectiveTableId =
+            effectiveOrderType === 'dine_in' ? (b.tableId ?? draftRow?.table_id ?? null) : null;
+          tableIdForCleanup = effectiveTableId;
+
+          const effectiveItems =
+            b.items.length > 0
+              ? b.items
+              : Array.isArray(draftRow?.items_json)
+              ? draftRow.items_json
+              : [];
+
+          if (effectiveItems.length === 0) {
+            throw new BadRequestError('Add at least one item before sending KOT or generating bill');
+          }
+
+          const created = await createOfficialOrderInTx(client, {
+            tenantId,
+            userId: req.auth!.userId,
+            username: req.auth!.username,
+            roles: req.auth!.roles,
+            permissions: req.auth!.permissions,
+            maxDiscountPercent: req.auth!.maxDiscountPercent,
+            maxDiscountAmount: req.auth!.maxDiscountAmount,
+            monthlyOrdersLimit: req.auth!.subscription?.limits.monthlyOrders ?? 500,
+            ipAddress: req.ip,
+            branchId: b.branchId ?? draftRow?.branch_id ?? null,
+            orderType: effectiveOrderType,
+            tableId: effectiveTableId,
+            customerId: b.customerId !== undefined ? b.customerId : (draftRow?.customer_id ?? null),
+            customerName: b.customerName !== undefined ? b.customerName : (draftRow?.customer_name ?? null),
+            customerPhone: b.customerPhone !== undefined ? b.customerPhone : (draftRow?.customer_phone ?? null),
+            customerGstin: b.customerGstin !== undefined ? b.customerGstin : (draftRow?.customer_gstin ?? null),
+            deliveryAddress: b.deliveryAddress !== undefined ? b.deliveryAddress : (draftRow?.delivery_address ?? null),
+            guestCount: b.guestCount ?? draftRow?.guest_count ?? 1,
+            orderNotes: b.orderNotes !== undefined ? b.orderNotes : (draftRow?.order_notes ?? null),
+            taxMode: b.taxMode ?? draftRow?.tax_mode ?? undefined,
+            discountType: b.discountType ?? draftRow?.discount_type ?? 'none',
+            discountValue:
+              b.discountValue !== undefined
+                ? b.discountValue
+                : Number(draftRow?.discount_value ?? 0),
+            discountReason:
+              b.discountReason !== undefined ? b.discountReason : (draftRow?.discount_reason ?? null),
+            serviceChargeOverride:
+              b.serviceChargeOverride !== undefined
+                ? b.serviceChargeOverride
+                : (draftRow?.service_charge_override ?? null),
+            packagingChargeOverride:
+              b.packagingChargeOverride !== undefined
+                ? b.packagingChargeOverride
+                : draftRow?.packaging_charge_override !== null && draftRow?.packaging_charge_override !== undefined
+                ? Number(draftRow.packaging_charge_override)
+                : null,
+            deliveryChargeOverride:
+              b.deliveryChargeOverride !== undefined
+                ? b.deliveryChargeOverride
+                : draftRow?.delivery_charge_override !== null && draftRow?.delivery_charge_override !== undefined
+                ? Number(draftRow.delivery_charge_override)
+                : null,
+            idempotencyKey: idempKey,
+            items: effectiveItems
+          });
+          orderId = created.orderId;
+        } else {
+          const ordRes = await client.query<{
+            id: string;
+            order_number: string;
+            status: string;
+            table_id: string | null;
+          }>(
+            `SELECT id, order_number, status, table_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+            [b.existingOrderId, tenantId]
+          );
+          const existingOrd = ordRes.rows[0];
+          if (!existingOrd) throw new NotFoundError('Order not found');
+          if (['paid', 'cancelled', 'partially_paid'].includes(existingOrd.status)) {
+            throw new ConflictError(`Order is ${existingOrd.status.replace('_', ' ')} and cannot be checked out`);
+          }
+          orderId = existingOrd.id;
+          tableIdForCleanup = existingOrd.table_id;
+
+          if (b.items.length > 0) {
+            if (existingOrd.status === 'billed') {
+              throw new ConflictError('Order already has an active bill. Reopen the bill before adding items.');
+            }
+            const canOverridePrice = perms.includes('pos:apply_discount') || isOwner;
+            await insertOrderItemsServerValidated(client, {
+              tenantId,
+              orderId,
+              userId: req.auth!.userId,
+              username: req.auth!.username,
+              canOverridePrice,
+              ipAddress: req.ip,
+              items: b.items
+            });
+            await recalculateAndSaveOrder(client, tenantId, orderId);
+          }
+        }
+
+        // Send station KOT tickets inside the exact same transaction
+        let kotTickets: any[] = [];
+        const shouldSendKot = b.action === 'kot' || (b.action === 'bill' && canKot);
+        if (shouldSendKot) {
+          kotTickets = await sendPendingKotForOrder(client, {
+            tenantId,
+            orderId,
+            actorUserId: req.auth!.userId,
+            actorUsername: req.auth!.username,
+            notes: b.orderNotes ?? null,
+            ipAddress: req.ip
+          });
+          if (b.action === 'kot' && kotTickets.length === 0) {
+            throw new BadRequestError('No pending item quantities to send to kitchen');
+          }
+        }
+
+        // Generate official Invoice inside the exact same transaction when billing
+        let invoice: any = null;
+        if (b.action === 'bill') {
+          const billKey = idempKey ? `bill-${idempKey}` : null;
+          const generatedInv = await generateOrGetOrderInvoice(client, {
+            tenantId,
+            orderId,
+            userId: req.auth!.userId,
+            username: req.auth!.username,
+            fullName: req.auth!.fullName,
+            idempKey: billKey,
+            autoSendPendingKot: false,
+            ipAddress: req.ip
+          });
+          invoice = {
+            ...generatedInv,
+            generatedKotTickets: kotTickets
+          };
+        }
+
+        // Delete temp draft from pos_drafts atomically inside the same transaction
+        let deletedDraftId: string | null = null;
+        if (b.draftId) {
+          const delById = await client.query<{ id: string }>(
+            `DELETE FROM pos_drafts WHERE id = $1 AND tenant_id = $2 RETURNING id`,
+            [b.draftId, tenantId]
+          );
+          deletedDraftId = delById.rows[0]?.id ?? null;
+        }
+        if (tableIdForCleanup) {
+          const delByTable = await client.query<{ id: string }>(
+            `DELETE FROM pos_drafts WHERE tenant_id = $1 AND table_id = $2 AND order_type = 'dine_in' RETURNING id`,
+            [tenantId, tableIdForCleanup]
+          );
+          if (!deletedDraftId) {
+            deletedDraftId = delByTable.rows[0]?.id ?? null;
+          }
+        }
+
+        const finalOrder = await fetchHydratedOrder(client, tenantId, orderId);
+        return {
+          order: finalOrder,
+          kotTickets,
+          invoice,
+          draftDeleted: Boolean(deletedDraftId || b.draftId),
+          deletedDraftId
+        };
+      });
+
+      res.status(201).json({ success: true, data: outcome });
     } catch (err) {
       next(err);
     }
@@ -853,6 +720,76 @@ ordersRouter.patch(
 );
 
 ordersRouter.delete(
+  '/:id',
+  requireActiveSubscription,
+  requirePermission('pos:update_order', 'pos:cancel_order'),
+  async (req, res, next) => {
+    try {
+      const deleted = await withReqTenant(req, async (client) => {
+        const tenantId = req.auth!.tenantId!;
+        const ordRes = await client.query<{
+          id: string;
+          order_number: string;
+          status: string;
+          table_id: string | null;
+        }>(
+          `SELECT id, order_number, status, table_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [req.params.id, tenantId]
+        );
+        const ord = ordRes.rows[0];
+        if (!ord) throw new NotFoundError('Order not found');
+        if (ord.status !== 'draft') {
+          throw new ConflictError('Only unsent draft orders can be deleted; cancel active orders instead');
+        }
+
+        const refsRes = await client.query<{ has_refs: boolean }>(
+          `SELECT (
+             EXISTS (SELECT 1 FROM kot_tickets WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM invoices WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM payments WHERE order_id = $1 AND tenant_id = $2)
+           ) AS has_refs`,
+          [ord.id, tenantId]
+        );
+        if (refsRes.rows[0]?.has_refs) {
+          throw new ConflictError('Cannot delete draft that already has KOTs, bills, or payments');
+        }
+
+        if (ord.table_id) {
+          await client.query(
+            `UPDATE dining_tables SET status = 'available', active_order_id = NULL
+             WHERE id = $1 AND tenant_id = $2 AND active_order_id = $3`,
+            [ord.table_id, tenantId, ord.id]
+          );
+        }
+
+        await client.query(`DELETE FROM order_items WHERE order_id = $1 AND tenant_id = $2`, [
+          ord.id,
+          tenantId
+        ]);
+        await client.query(`DELETE FROM orders WHERE id = $1 AND tenant_id = $2`, [ord.id, tenantId]);
+
+        await writeAuditLog(client, {
+          tenantId,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'DRAFT_ORDER_DELETED',
+          entityType: 'order',
+          entityId: ord.id,
+          summary: `Deleted unsent draft order ${ord.order_number}`,
+          ipAddress: req.ip
+        });
+
+        return { deleted: true, id: ord.id };
+      });
+      res.json({ success: true, data: deleted });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+ordersRouter.delete(
   '/:id/items/:itemId',
   requireActiveSubscription,
   requirePermission('pos:update_order'),
@@ -949,6 +886,76 @@ ordersRouter.delete(
   }
 );
 
+ordersRouter.delete(
+  '/:id',
+  requireActiveSubscription,
+  requirePermission('pos:update_order', 'pos:cancel_order'),
+  async (req, res, next) => {
+    try {
+      const deleted = await withReqTenant(req, async (client) => {
+        const tenantId = req.auth!.tenantId!;
+        const ordRes = await client.query<{
+          id: string;
+          order_number: string;
+          status: string;
+          table_id: string | null;
+        }>(
+          `SELECT id, order_number, status, table_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [req.params.id, tenantId]
+        );
+        const ord = ordRes.rows[0];
+        if (!ord) throw new NotFoundError('Order not found');
+        if (ord.status !== 'draft') {
+          throw new ConflictError('Only unsent draft orders can be deleted; cancel active orders instead');
+        }
+
+        const refsRes = await client.query<{ has_refs: boolean }>(
+          `SELECT (
+             EXISTS (SELECT 1 FROM kot_tickets WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM invoices WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM payments WHERE order_id = $1 AND tenant_id = $2)
+           ) AS has_refs`,
+          [ord.id, tenantId]
+        );
+        if (refsRes.rows[0]?.has_refs) {
+          throw new ConflictError('Cannot delete draft that already has KOTs, bills, or payments');
+        }
+
+        if (ord.table_id) {
+          await client.query(
+            `UPDATE dining_tables SET status = 'available', active_order_id = NULL
+             WHERE id = $1 AND tenant_id = $2 AND active_order_id = $3`,
+            [ord.table_id, tenantId, ord.id]
+          );
+        }
+
+        await client.query(`DELETE FROM order_items WHERE order_id = $1 AND tenant_id = $2`, [
+          ord.id,
+          tenantId
+        ]);
+        await client.query(`DELETE FROM orders WHERE id = $1 AND tenant_id = $2`, [ord.id, tenantId]);
+
+        await writeAuditLog(client, {
+          tenantId,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'DRAFT_ORDER_DELETED',
+          entityType: 'order',
+          entityId: ord.id,
+          summary: `Deleted unsent draft order ${ord.order_number}`,
+          ipAddress: req.ip
+        });
+
+        return { deleted: true, id: ord.id };
+      });
+      res.json({ success: true, data: deleted });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 ordersRouter.post(
   '/:id/reopen',
   requireActiveSubscription,
@@ -1033,6 +1040,76 @@ ordersRouter.post(
   }
 );
 
+ordersRouter.delete(
+  '/:id',
+  requireActiveSubscription,
+  requirePermission('pos:update_order', 'pos:cancel_order'),
+  async (req, res, next) => {
+    try {
+      const deleted = await withReqTenant(req, async (client) => {
+        const tenantId = req.auth!.tenantId!;
+        const ordRes = await client.query<{
+          id: string;
+          order_number: string;
+          status: string;
+          table_id: string | null;
+        }>(
+          `SELECT id, order_number, status, table_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [req.params.id, tenantId]
+        );
+        const ord = ordRes.rows[0];
+        if (!ord) throw new NotFoundError('Order not found');
+        if (ord.status !== 'draft') {
+          throw new ConflictError('Only unsent draft orders can be deleted; cancel active orders instead');
+        }
+
+        const refsRes = await client.query<{ has_refs: boolean }>(
+          `SELECT (
+             EXISTS (SELECT 1 FROM kot_tickets WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM invoices WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM payments WHERE order_id = $1 AND tenant_id = $2)
+           ) AS has_refs`,
+          [ord.id, tenantId]
+        );
+        if (refsRes.rows[0]?.has_refs) {
+          throw new ConflictError('Cannot delete draft that already has KOTs, bills, or payments');
+        }
+
+        if (ord.table_id) {
+          await client.query(
+            `UPDATE dining_tables SET status = 'available', active_order_id = NULL
+             WHERE id = $1 AND tenant_id = $2 AND active_order_id = $3`,
+            [ord.table_id, tenantId, ord.id]
+          );
+        }
+
+        await client.query(`DELETE FROM order_items WHERE order_id = $1 AND tenant_id = $2`, [
+          ord.id,
+          tenantId
+        ]);
+        await client.query(`DELETE FROM orders WHERE id = $1 AND tenant_id = $2`, [ord.id, tenantId]);
+
+        await writeAuditLog(client, {
+          tenantId,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'DRAFT_ORDER_DELETED',
+          entityType: 'order',
+          entityId: ord.id,
+          summary: `Deleted unsent draft order ${ord.order_number}`,
+          ipAddress: req.ip
+        });
+
+        return { deleted: true, id: ord.id };
+      });
+      res.json({ success: true, data: deleted });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 ordersRouter.patch(
   '/:id/discount',
   requireActiveSubscription,
@@ -1091,6 +1168,76 @@ ordersRouter.patch(
         return fetchHydratedOrder(client, req.auth!.tenantId!, ord.id);
       });
       res.json({ success: true, data: hydrated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+ordersRouter.delete(
+  '/:id',
+  requireActiveSubscription,
+  requirePermission('pos:update_order', 'pos:cancel_order'),
+  async (req, res, next) => {
+    try {
+      const deleted = await withReqTenant(req, async (client) => {
+        const tenantId = req.auth!.tenantId!;
+        const ordRes = await client.query<{
+          id: string;
+          order_number: string;
+          status: string;
+          table_id: string | null;
+        }>(
+          `SELECT id, order_number, status, table_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [req.params.id, tenantId]
+        );
+        const ord = ordRes.rows[0];
+        if (!ord) throw new NotFoundError('Order not found');
+        if (ord.status !== 'draft') {
+          throw new ConflictError('Only unsent draft orders can be deleted; cancel active orders instead');
+        }
+
+        const refsRes = await client.query<{ has_refs: boolean }>(
+          `SELECT (
+             EXISTS (SELECT 1 FROM kot_tickets WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM invoices WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM payments WHERE order_id = $1 AND tenant_id = $2)
+           ) AS has_refs`,
+          [ord.id, tenantId]
+        );
+        if (refsRes.rows[0]?.has_refs) {
+          throw new ConflictError('Cannot delete draft that already has KOTs, bills, or payments');
+        }
+
+        if (ord.table_id) {
+          await client.query(
+            `UPDATE dining_tables SET status = 'available', active_order_id = NULL
+             WHERE id = $1 AND tenant_id = $2 AND active_order_id = $3`,
+            [ord.table_id, tenantId, ord.id]
+          );
+        }
+
+        await client.query(`DELETE FROM order_items WHERE order_id = $1 AND tenant_id = $2`, [
+          ord.id,
+          tenantId
+        ]);
+        await client.query(`DELETE FROM orders WHERE id = $1 AND tenant_id = $2`, [ord.id, tenantId]);
+
+        await writeAuditLog(client, {
+          tenantId,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'DRAFT_ORDER_DELETED',
+          entityType: 'order',
+          entityId: ord.id,
+          summary: `Deleted unsent draft order ${ord.order_number}`,
+          ipAddress: req.ip
+        });
+
+        return { deleted: true, id: ord.id };
+      });
+      res.json({ success: true, data: deleted });
     } catch (err) {
       next(err);
     }
@@ -1291,6 +1438,76 @@ ordersRouter.patch(
   }
 );
 
+ordersRouter.delete(
+  '/:id',
+  requireActiveSubscription,
+  requirePermission('pos:update_order', 'pos:cancel_order'),
+  async (req, res, next) => {
+    try {
+      const deleted = await withReqTenant(req, async (client) => {
+        const tenantId = req.auth!.tenantId!;
+        const ordRes = await client.query<{
+          id: string;
+          order_number: string;
+          status: string;
+          table_id: string | null;
+        }>(
+          `SELECT id, order_number, status, table_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [req.params.id, tenantId]
+        );
+        const ord = ordRes.rows[0];
+        if (!ord) throw new NotFoundError('Order not found');
+        if (ord.status !== 'draft') {
+          throw new ConflictError('Only unsent draft orders can be deleted; cancel active orders instead');
+        }
+
+        const refsRes = await client.query<{ has_refs: boolean }>(
+          `SELECT (
+             EXISTS (SELECT 1 FROM kot_tickets WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM invoices WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM payments WHERE order_id = $1 AND tenant_id = $2)
+           ) AS has_refs`,
+          [ord.id, tenantId]
+        );
+        if (refsRes.rows[0]?.has_refs) {
+          throw new ConflictError('Cannot delete draft that already has KOTs, bills, or payments');
+        }
+
+        if (ord.table_id) {
+          await client.query(
+            `UPDATE dining_tables SET status = 'available', active_order_id = NULL
+             WHERE id = $1 AND tenant_id = $2 AND active_order_id = $3`,
+            [ord.table_id, tenantId, ord.id]
+          );
+        }
+
+        await client.query(`DELETE FROM order_items WHERE order_id = $1 AND tenant_id = $2`, [
+          ord.id,
+          tenantId
+        ]);
+        await client.query(`DELETE FROM orders WHERE id = $1 AND tenant_id = $2`, [ord.id, tenantId]);
+
+        await writeAuditLog(client, {
+          tenantId,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'DRAFT_ORDER_DELETED',
+          entityType: 'order',
+          entityId: ord.id,
+          summary: `Deleted unsent draft order ${ord.order_number}`,
+          ipAddress: req.ip
+        });
+
+        return { deleted: true, id: ord.id };
+      });
+      res.json({ success: true, data: deleted });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 ordersRouter.patch(
   '/:id/status',
   requireActiveSubscription,
@@ -1335,6 +1552,76 @@ ordersRouter.patch(
         return fetchHydratedOrder(client, req.auth!.tenantId!, ord.id);
       });
       res.json({ success: true, data: hydrated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+ordersRouter.delete(
+  '/:id',
+  requireActiveSubscription,
+  requirePermission('pos:update_order', 'pos:cancel_order'),
+  async (req, res, next) => {
+    try {
+      const deleted = await withReqTenant(req, async (client) => {
+        const tenantId = req.auth!.tenantId!;
+        const ordRes = await client.query<{
+          id: string;
+          order_number: string;
+          status: string;
+          table_id: string | null;
+        }>(
+          `SELECT id, order_number, status, table_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [req.params.id, tenantId]
+        );
+        const ord = ordRes.rows[0];
+        if (!ord) throw new NotFoundError('Order not found');
+        if (ord.status !== 'draft') {
+          throw new ConflictError('Only unsent draft orders can be deleted; cancel active orders instead');
+        }
+
+        const refsRes = await client.query<{ has_refs: boolean }>(
+          `SELECT (
+             EXISTS (SELECT 1 FROM kot_tickets WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM invoices WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM payments WHERE order_id = $1 AND tenant_id = $2)
+           ) AS has_refs`,
+          [ord.id, tenantId]
+        );
+        if (refsRes.rows[0]?.has_refs) {
+          throw new ConflictError('Cannot delete draft that already has KOTs, bills, or payments');
+        }
+
+        if (ord.table_id) {
+          await client.query(
+            `UPDATE dining_tables SET status = 'available', active_order_id = NULL
+             WHERE id = $1 AND tenant_id = $2 AND active_order_id = $3`,
+            [ord.table_id, tenantId, ord.id]
+          );
+        }
+
+        await client.query(`DELETE FROM order_items WHERE order_id = $1 AND tenant_id = $2`, [
+          ord.id,
+          tenantId
+        ]);
+        await client.query(`DELETE FROM orders WHERE id = $1 AND tenant_id = $2`, [ord.id, tenantId]);
+
+        await writeAuditLog(client, {
+          tenantId,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'DRAFT_ORDER_DELETED',
+          entityType: 'order',
+          entityId: ord.id,
+          summary: `Deleted unsent draft order ${ord.order_number}`,
+          ipAddress: req.ip
+        });
+
+        return { deleted: true, id: ord.id };
+      });
+      res.json({ success: true, data: deleted });
     } catch (err) {
       next(err);
     }
@@ -1407,6 +1694,76 @@ ordersRouter.post(
         return fetchHydratedOrder(client, req.auth!.tenantId!, ord.id);
       });
       res.json({ success: true, data: hydrated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+ordersRouter.delete(
+  '/:id',
+  requireActiveSubscription,
+  requirePermission('pos:update_order', 'pos:cancel_order'),
+  async (req, res, next) => {
+    try {
+      const deleted = await withReqTenant(req, async (client) => {
+        const tenantId = req.auth!.tenantId!;
+        const ordRes = await client.query<{
+          id: string;
+          order_number: string;
+          status: string;
+          table_id: string | null;
+        }>(
+          `SELECT id, order_number, status, table_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [req.params.id, tenantId]
+        );
+        const ord = ordRes.rows[0];
+        if (!ord) throw new NotFoundError('Order not found');
+        if (ord.status !== 'draft') {
+          throw new ConflictError('Only unsent draft orders can be deleted; cancel active orders instead');
+        }
+
+        const refsRes = await client.query<{ has_refs: boolean }>(
+          `SELECT (
+             EXISTS (SELECT 1 FROM kot_tickets WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM invoices WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM payments WHERE order_id = $1 AND tenant_id = $2)
+           ) AS has_refs`,
+          [ord.id, tenantId]
+        );
+        if (refsRes.rows[0]?.has_refs) {
+          throw new ConflictError('Cannot delete draft that already has KOTs, bills, or payments');
+        }
+
+        if (ord.table_id) {
+          await client.query(
+            `UPDATE dining_tables SET status = 'available', active_order_id = NULL
+             WHERE id = $1 AND tenant_id = $2 AND active_order_id = $3`,
+            [ord.table_id, tenantId, ord.id]
+          );
+        }
+
+        await client.query(`DELETE FROM order_items WHERE order_id = $1 AND tenant_id = $2`, [
+          ord.id,
+          tenantId
+        ]);
+        await client.query(`DELETE FROM orders WHERE id = $1 AND tenant_id = $2`, [ord.id, tenantId]);
+
+        await writeAuditLog(client, {
+          tenantId,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'DRAFT_ORDER_DELETED',
+          entityType: 'order',
+          entityId: ord.id,
+          summary: `Deleted unsent draft order ${ord.order_number}`,
+          ipAddress: req.ip
+        });
+
+        return { deleted: true, id: ord.id };
+      });
+      res.json({ success: true, data: deleted });
     } catch (err) {
       next(err);
     }
@@ -1556,6 +1913,76 @@ ordersRouter.post(
         return fetchHydratedOrder(client, req.auth!.tenantId!, ord.id);
       });
       res.json({ success: true, data: hydrated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+ordersRouter.delete(
+  '/:id',
+  requireActiveSubscription,
+  requirePermission('pos:update_order', 'pos:cancel_order'),
+  async (req, res, next) => {
+    try {
+      const deleted = await withReqTenant(req, async (client) => {
+        const tenantId = req.auth!.tenantId!;
+        const ordRes = await client.query<{
+          id: string;
+          order_number: string;
+          status: string;
+          table_id: string | null;
+        }>(
+          `SELECT id, order_number, status, table_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [req.params.id, tenantId]
+        );
+        const ord = ordRes.rows[0];
+        if (!ord) throw new NotFoundError('Order not found');
+        if (ord.status !== 'draft') {
+          throw new ConflictError('Only unsent draft orders can be deleted; cancel active orders instead');
+        }
+
+        const refsRes = await client.query<{ has_refs: boolean }>(
+          `SELECT (
+             EXISTS (SELECT 1 FROM kot_tickets WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM invoices WHERE order_id = $1 AND tenant_id = $2)
+             OR EXISTS (SELECT 1 FROM payments WHERE order_id = $1 AND tenant_id = $2)
+           ) AS has_refs`,
+          [ord.id, tenantId]
+        );
+        if (refsRes.rows[0]?.has_refs) {
+          throw new ConflictError('Cannot delete draft that already has KOTs, bills, or payments');
+        }
+
+        if (ord.table_id) {
+          await client.query(
+            `UPDATE dining_tables SET status = 'available', active_order_id = NULL
+             WHERE id = $1 AND tenant_id = $2 AND active_order_id = $3`,
+            [ord.table_id, tenantId, ord.id]
+          );
+        }
+
+        await client.query(`DELETE FROM order_items WHERE order_id = $1 AND tenant_id = $2`, [
+          ord.id,
+          tenantId
+        ]);
+        await client.query(`DELETE FROM orders WHERE id = $1 AND tenant_id = $2`, [ord.id, tenantId]);
+
+        await writeAuditLog(client, {
+          tenantId,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'DRAFT_ORDER_DELETED',
+          entityType: 'order',
+          entityId: ord.id,
+          summary: `Deleted unsent draft order ${ord.order_number}`,
+          ipAddress: req.ip
+        });
+
+        return { deleted: true, id: ord.id };
+      });
+      res.json({ success: true, data: deleted });
     } catch (err) {
       next(err);
     }

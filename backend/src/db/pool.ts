@@ -76,6 +76,28 @@ export async function withSuperAdminContext<T>(
   }, fn);
 }
 
+export async function runInSavepoint<T>(
+  client: PoolClient,
+  name: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const safeName = name.replace(/[^a-zA-Z0-9_]/g, '_') || 'sp';
+  await client.query(`SAVEPOINT ${safeName}`);
+  try {
+    const result = await fn();
+    await client.query(`RELEASE SAVEPOINT ${safeName}`);
+    return result;
+  } catch (error) {
+    try {
+      await client.query(`ROLLBACK TO SAVEPOINT ${safeName}`);
+      await client.query(`RELEASE SAVEPOINT ${safeName}`);
+    } catch {
+      // ignore if outer connection/tx already aborted
+    }
+    throw error;
+  }
+}
+
 /**
  * Restricted bypass context used ONLY by authentication lookups, registration,
  * refresh token rotation, and database CLI seeding. Never use for POS business logic.

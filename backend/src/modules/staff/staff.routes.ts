@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
+import { runInSavepoint } from '../../db/pool.js';
 import { loadAppConfig } from '../../config/config.js';
 import {
   authenticate,
@@ -462,226 +463,228 @@ staffRouter.post(
           const fullName = pickCsvField(raw, ['full_name', 'fullname', 'name', 'staff_name']);
 
           try {
-            if (!cleanUsername || !/^[a-z0-9._-]+$/.test(cleanUsername) || cleanUsername.length < 3 || cleanUsername.length > 60) {
-              throw new Error('Username must be 3-60 chars using letters, numbers, ., _, or -');
-            }
-            if (!fullName || fullName.length < 2 || fullName.length > 150) {
-              throw new Error('Full name is required (2-150 chars)');
-            }
-
-            const roleStr = pickCsvField(raw, ['role', 'role_slug', 'role_name']);
-            if (!roleStr) {
-              throw new Error('Role is required (e.g. manager, cashier, captain, kitchen)');
-            }
-            const matchedRole = roleLookup.get(roleStr.toLowerCase());
-            if (!matchedRole) {
-              throw new Error(`Unknown role "${roleStr}"`);
-            }
-
-            const branchStr = pickCsvField(raw, ['branch_code', 'branch', 'branch_name']);
-            let targetBranchId = fallbackBranchId;
-            if (branchStr) {
-              const foundBr = branchLookup.get(branchStr.toLowerCase());
-              if (!foundBr) {
-                throw new Error(`Branch "${branchStr}" not found`);
+            await runInSavepoint(client, 'csv_row', async () => {
+              if (!cleanUsername || !/^[a-z0-9._-]+$/.test(cleanUsername) || cleanUsername.length < 3 || cleanUsername.length > 60) {
+                throw new Error('Username must be 3-60 chars using letters, numbers, ., _, or -');
               }
-              targetBranchId = foundBr;
-            }
-
-            const isActive = parseBoolCsv(pickCsvField(raw, ['is_active', 'active', 'status']), true);
-            const passwordRaw = pickCsvField(raw, ['password', 'pass']);
-            const bio = extractCsvBiodataInput(raw);
-
-            const existing = existingByUsername.get(cleanUsername);
-            if (existing) {
-              if (!updateExisting) {
-                skipped++;
-                continue;
-              }
-              if (ownerUserId && existing.id === ownerUserId && !isActive) {
-                throw new Error('Cannot deactivate primary restaurant owner account');
-              }
-              if (!existing.isActive && isActive && activeCount >= limit) {
-                throw new Error(`Plan user limit reached (${limit} active staff)`);
-              }
-              if (passwordRaw && passwordRaw.length < cfg.auth.minPasswordLength) {
-                throw new Error(`Password must be at least ${cfg.auth.minPasswordLength} characters`);
+              if (!fullName || fullName.length < 2 || fullName.length > 150) {
+                throw new Error('Full name is required (2-150 chars)');
               }
 
-              const passwordHash = passwordRaw ? await bcrypt.hash(passwordRaw, 12) : null;
-              await client.query(
-                `UPDATE app_users
-                 SET full_name = $1,
-                     mobile = COALESCE($2, mobile),
-                     email = COALESCE($3, email),
-                     branch_id = $4,
-                     is_active = $5,
-                     password_hash = COALESCE($6, password_hash),
-                     employee_code = COALESCE($7, employee_code),
-                     gender = COALESCE($8, gender),
-                     date_of_birth = COALESCE($9, date_of_birth),
-                     blood_group = COALESCE($10, blood_group),
-                     father_or_spouse_name = COALESCE($11, father_or_spouse_name),
-                     marital_status = COALESCE($12, marital_status),
-                     aadhaar_number = COALESCE($13, aadhaar_number),
-                     pan_number = COALESCE($14, pan_number),
-                     address = COALESCE($15, address),
-                     city = COALESCE($16, city),
-                     state = COALESCE($17, state),
-                     pin_code = COALESCE($18, pin_code),
-                     designation = COALESCE($19, designation),
-                     department = COALESCE($20, department),
-                     joining_date = COALESCE($21, joining_date),
-                     employment_type = COALESCE($22, employment_type),
-                     shift_timing = COALESCE($23, shift_timing),
-                     monthly_salary = COALESCE($24, monthly_salary),
-                     bank_account_holder = COALESCE($25, bank_account_holder),
-                     bank_name = COALESCE($26, bank_name),
-                     bank_account_number = COALESCE($27, bank_account_number),
-                     bank_ifsc = COALESCE($28, bank_ifsc),
-                     emergency_contact_name = COALESCE($29, emergency_contact_name),
-                     emergency_contact_relation = COALESCE($30, emergency_contact_relation),
-                     emergency_contact_phone = COALESCE($31, emergency_contact_phone),
-                     qualifications = COALESCE($32, qualifications),
-                     experience_summary = COALESCE($33, experience_summary),
-                     notes = COALESCE($34, notes)
-                 WHERE id = $35 AND tenant_id = $36`,
-                [
-                  fullName,
-                  bio.mobile ?? null,
-                  bio.email ?? null,
-                  targetBranchId,
-                  isActive,
-                  passwordHash,
-                  bio.employeeCode ?? null,
-                  bio.gender ?? null,
-                  bio.dateOfBirth ?? null,
-                  bio.bloodGroup ?? null,
-                  bio.fatherOrSpouseName ?? null,
-                  bio.maritalStatus ?? null,
-                  bio.aadhaarNumber ?? null,
-                  bio.panNumber ?? null,
-                  bio.address ?? null,
-                  bio.city ?? null,
-                  bio.state ?? null,
-                  bio.pinCode ?? null,
-                  bio.designation ?? null,
-                  bio.department ?? null,
-                  bio.joiningDate ?? null,
-                  bio.employmentType ?? null,
-                  bio.shiftTiming ?? null,
-                  bio.monthlySalary ?? null,
-                  bio.bankAccountHolder ?? null,
-                  bio.bankName ?? null,
-                  bio.bankAccountNumber ?? null,
-                  bio.bankIfsc ?? null,
-                  bio.emergencyContactName ?? null,
-                  bio.emergencyContactRelation ?? null,
-                  bio.emergencyContactPhone ?? null,
-                  bio.qualifications ?? null,
-                  bio.experienceSummary ?? null,
-                  bio.notes ?? null,
+              const roleStr = pickCsvField(raw, ['role', 'role_slug', 'role_name']);
+              if (!roleStr) {
+                throw new Error('Role is required (e.g. manager, cashier, captain, kitchen)');
+              }
+              const matchedRole = roleLookup.get(roleStr.toLowerCase());
+              if (!matchedRole) {
+                throw new Error(`Unknown role "${roleStr}"`);
+              }
+
+              const branchStr = pickCsvField(raw, ['branch_code', 'branch', 'branch_name']);
+              let targetBranchId = fallbackBranchId;
+              if (branchStr) {
+                const foundBr = branchLookup.get(branchStr.toLowerCase());
+                if (!foundBr) {
+                  throw new Error(`Branch "${branchStr}" not found`);
+                }
+                targetBranchId = foundBr;
+              }
+
+              const isActive = parseBoolCsv(pickCsvField(raw, ['is_active', 'active', 'status']), true);
+              const passwordRaw = pickCsvField(raw, ['password', 'pass']);
+              const bio = extractCsvBiodataInput(raw);
+
+              const existing = existingByUsername.get(cleanUsername);
+              if (existing) {
+                if (!updateExisting) {
+                  skipped++;
+                  return;
+                }
+                if (ownerUserId && existing.id === ownerUserId && !isActive) {
+                  throw new Error('Cannot deactivate primary restaurant owner account');
+                }
+                if (!existing.isActive && isActive && activeCount >= limit) {
+                  throw new Error(`Plan user limit reached (${limit} active staff)`);
+                }
+                if (passwordRaw && passwordRaw.length < cfg.auth.minPasswordLength) {
+                  throw new Error(`Password must be at least ${cfg.auth.minPasswordLength} characters`);
+                }
+
+                const passwordHash = passwordRaw ? await bcrypt.hash(passwordRaw, 12) : null;
+                await client.query(
+                  `UPDATE app_users
+                   SET full_name = $1,
+                       mobile = COALESCE($2, mobile),
+                       email = COALESCE($3, email),
+                       branch_id = $4,
+                       is_active = $5,
+                       password_hash = COALESCE($6, password_hash),
+                       employee_code = COALESCE($7, employee_code),
+                       gender = COALESCE($8, gender),
+                       date_of_birth = COALESCE($9, date_of_birth),
+                       blood_group = COALESCE($10, blood_group),
+                       father_or_spouse_name = COALESCE($11, father_or_spouse_name),
+                       marital_status = COALESCE($12, marital_status),
+                       aadhaar_number = COALESCE($13, aadhaar_number),
+                       pan_number = COALESCE($14, pan_number),
+                       address = COALESCE($15, address),
+                       city = COALESCE($16, city),
+                       state = COALESCE($17, state),
+                       pin_code = COALESCE($18, pin_code),
+                       designation = COALESCE($19, designation),
+                       department = COALESCE($20, department),
+                       joining_date = COALESCE($21, joining_date),
+                       employment_type = COALESCE($22, employment_type),
+                       shift_timing = COALESCE($23, shift_timing),
+                       monthly_salary = COALESCE($24, monthly_salary),
+                       bank_account_holder = COALESCE($25, bank_account_holder),
+                       bank_name = COALESCE($26, bank_name),
+                       bank_account_number = COALESCE($27, bank_account_number),
+                       bank_ifsc = COALESCE($28, bank_ifsc),
+                       emergency_contact_name = COALESCE($29, emergency_contact_name),
+                       emergency_contact_relation = COALESCE($30, emergency_contact_relation),
+                       emergency_contact_phone = COALESCE($31, emergency_contact_phone),
+                       qualifications = COALESCE($32, qualifications),
+                       experience_summary = COALESCE($33, experience_summary),
+                       notes = COALESCE($34, notes)
+                   WHERE id = $35 AND tenant_id = $36`,
+                  [
+                    fullName,
+                    bio.mobile ?? null,
+                    bio.email ?? null,
+                    targetBranchId,
+                    isActive,
+                    passwordHash,
+                    bio.employeeCode ?? null,
+                    bio.gender ?? null,
+                    bio.dateOfBirth ?? null,
+                    bio.bloodGroup ?? null,
+                    bio.fatherOrSpouseName ?? null,
+                    bio.maritalStatus ?? null,
+                    bio.aadhaarNumber ?? null,
+                    bio.panNumber ?? null,
+                    bio.address ?? null,
+                    bio.city ?? null,
+                    bio.state ?? null,
+                    bio.pinCode ?? null,
+                    bio.designation ?? null,
+                    bio.department ?? null,
+                    bio.joiningDate ?? null,
+                    bio.employmentType ?? null,
+                    bio.shiftTiming ?? null,
+                    bio.monthlySalary ?? null,
+                    bio.bankAccountHolder ?? null,
+                    bio.bankName ?? null,
+                    bio.bankAccountNumber ?? null,
+                    bio.bankIfsc ?? null,
+                    bio.emergencyContactName ?? null,
+                    bio.emergencyContactRelation ?? null,
+                    bio.emergencyContactPhone ?? null,
+                    bio.qualifications ?? null,
+                    bio.experienceSummary ?? null,
+                    bio.notes ?? null,
+                    existing.id,
+                    tenantId
+                  ]
+                );
+
+                await client.query(`DELETE FROM user_roles WHERE user_id = $1 AND tenant_id = $2`, [
                   existing.id,
                   tenantId
-                ]
-              );
-
-              await client.query(`DELETE FROM user_roles WHERE user_id = $1 AND tenant_id = $2`, [
-                existing.id,
-                tenantId
-              ]);
-              await client.query(
-                `INSERT INTO user_roles (tenant_id, user_id, role_id, branch_id) VALUES ($1, $2, $3, $4)`,
-                [tenantId, existing.id, matchedRole.id, targetBranchId]
-              );
-
-              if (existing.isActive && !isActive) {
-                activeCount--;
+                ]);
                 await client.query(
-                  `UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
-                  [existing.id]
+                  `INSERT INTO user_roles (tenant_id, user_id, role_id, branch_id) VALUES ($1, $2, $3, $4)`,
+                  [tenantId, existing.id, matchedRole.id, targetBranchId]
                 );
-              } else if (!existing.isActive && isActive) {
-                activeCount++;
-              }
-              existingByUsername.set(cleanUsername, { id: existing.id, isActive });
-              updated++;
-            } else {
-              if (!passwordRaw || passwordRaw.length < cfg.auth.minPasswordLength) {
-                throw new Error(`Password (min ${cfg.auth.minPasswordLength} chars) is required for new staff`);
-              }
-              if (isActive && activeCount >= limit) {
-                throw new Error(`Plan user limit reached (${limit} active staff)`);
-              }
 
-              const passwordHash = await bcrypt.hash(passwordRaw, 12);
-              const uRes = await client.query<{ id: string }>(
-                `INSERT INTO app_users (
-                  tenant_id, branch_id, user_scope, username, full_name, mobile, email, password_hash, is_active,
-                  employee_code, gender, date_of_birth, blood_group, father_or_spouse_name, marital_status,
-                  aadhaar_number, pan_number, address, city, state, pin_code,
-                  designation, department, joining_date, employment_type, shift_timing, monthly_salary,
-                  bank_account_holder, bank_name, bank_account_number, bank_ifsc,
-                  emergency_contact_name, emergency_contact_relation, emergency_contact_phone,
-                  qualifications, experience_summary, notes
-                ) VALUES (
-                  $1, $2, 'tenant_user', $3, $4, $5, $6, $7, $8,
-                  $9, $10, $11, $12, $13, $14,
-                  $15, $16, $17, $18, $19, $20,
-                  $21, $22, $23, $24, $25, $26,
-                  $27, $28, $29, $30,
-                  $31, $32, $33,
-                  $34, $35, $36
-                )
-                RETURNING id`,
-                [
-                  tenantId,
-                  targetBranchId,
-                  cleanUsername,
-                  fullName,
-                  bio.mobile ?? null,
-                  bio.email ?? null,
-                  passwordHash,
-                  isActive,
-                  bio.employeeCode ?? null,
-                  bio.gender ?? null,
-                  bio.dateOfBirth ?? null,
-                  bio.bloodGroup ?? null,
-                  bio.fatherOrSpouseName ?? null,
-                  bio.maritalStatus ?? null,
-                  bio.aadhaarNumber ?? null,
-                  bio.panNumber ?? null,
-                  bio.address ?? null,
-                  bio.city ?? null,
-                  bio.state ?? null,
-                  bio.pinCode ?? null,
-                  bio.designation ?? null,
-                  bio.department ?? null,
-                  bio.joiningDate ?? null,
-                  bio.employmentType ?? null,
-                  bio.shiftTiming ?? null,
-                  bio.monthlySalary ?? null,
-                  bio.bankAccountHolder ?? null,
-                  bio.bankName ?? null,
-                  bio.bankAccountNumber ?? null,
-                  bio.bankIfsc ?? null,
-                  bio.emergencyContactName ?? null,
-                  bio.emergencyContactRelation ?? null,
-                  bio.emergencyContactPhone ?? null,
-                  bio.qualifications ?? null,
-                  bio.experienceSummary ?? null,
-                  bio.notes ?? null
-                ]
-              );
-              const newId = uRes.rows[0].id;
-              await client.query(
-                `INSERT INTO user_roles (tenant_id, user_id, role_id, branch_id) VALUES ($1, $2, $3, $4)`,
-                [tenantId, newId, matchedRole.id, targetBranchId]
-              );
-              existingByUsername.set(cleanUsername, { id: newId, isActive });
-              if (isActive) activeCount++;
-              created++;
-            }
+                if (existing.isActive && !isActive) {
+                  activeCount--;
+                  await client.query(
+                    `UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
+                    [existing.id]
+                  );
+                } else if (!existing.isActive && isActive) {
+                  activeCount++;
+                }
+                existingByUsername.set(cleanUsername, { id: existing.id, isActive });
+                updated++;
+              } else {
+                if (!passwordRaw || passwordRaw.length < cfg.auth.minPasswordLength) {
+                  throw new Error(`Password (min ${cfg.auth.minPasswordLength} chars) is required for new staff`);
+                }
+                if (isActive && activeCount >= limit) {
+                  throw new Error(`Plan user limit reached (${limit} active staff)`);
+                }
+
+                const passwordHash = await bcrypt.hash(passwordRaw, 12);
+                const uRes = await client.query<{ id: string }>(
+                  `INSERT INTO app_users (
+                    tenant_id, branch_id, user_scope, username, full_name, mobile, email, password_hash, is_active,
+                    employee_code, gender, date_of_birth, blood_group, father_or_spouse_name, marital_status,
+                    aadhaar_number, pan_number, address, city, state, pin_code,
+                    designation, department, joining_date, employment_type, shift_timing, monthly_salary,
+                    bank_account_holder, bank_name, bank_account_number, bank_ifsc,
+                    emergency_contact_name, emergency_contact_relation, emergency_contact_phone,
+                    qualifications, experience_summary, notes
+                  ) VALUES (
+                    $1, $2, 'tenant_user', $3, $4, $5, $6, $7, $8,
+                    $9, $10, $11, $12, $13, $14,
+                    $15, $16, $17, $18, $19, $20,
+                    $21, $22, $23, $24, $25, $26,
+                    $27, $28, $29, $30,
+                    $31, $32, $33,
+                    $34, $35, $36
+                  )
+                  RETURNING id`,
+                  [
+                    tenantId,
+                    targetBranchId,
+                    cleanUsername,
+                    fullName,
+                    bio.mobile ?? null,
+                    bio.email ?? null,
+                    passwordHash,
+                    isActive,
+                    bio.employeeCode ?? null,
+                    bio.gender ?? null,
+                    bio.dateOfBirth ?? null,
+                    bio.bloodGroup ?? null,
+                    bio.fatherOrSpouseName ?? null,
+                    bio.maritalStatus ?? null,
+                    bio.aadhaarNumber ?? null,
+                    bio.panNumber ?? null,
+                    bio.address ?? null,
+                    bio.city ?? null,
+                    bio.state ?? null,
+                    bio.pinCode ?? null,
+                    bio.designation ?? null,
+                    bio.department ?? null,
+                    bio.joiningDate ?? null,
+                    bio.employmentType ?? null,
+                    bio.shiftTiming ?? null,
+                    bio.monthlySalary ?? null,
+                    bio.bankAccountHolder ?? null,
+                    bio.bankName ?? null,
+                    bio.bankAccountNumber ?? null,
+                    bio.bankIfsc ?? null,
+                    bio.emergencyContactName ?? null,
+                    bio.emergencyContactRelation ?? null,
+                    bio.emergencyContactPhone ?? null,
+                    bio.qualifications ?? null,
+                    bio.experienceSummary ?? null,
+                    bio.notes ?? null
+                  ]
+                );
+                const newId = uRes.rows[0].id;
+                await client.query(
+                  `INSERT INTO user_roles (tenant_id, user_id, role_id, branch_id) VALUES ($1, $2, $3, $4)`,
+                  [tenantId, newId, matchedRole.id, targetBranchId]
+                );
+                existingByUsername.set(cleanUsername, { id: newId, isActive });
+                if (isActive) activeCount++;
+                created++;
+              }
+            });
           } catch (rowErr) {
             errors.push({
               row: rowNum,

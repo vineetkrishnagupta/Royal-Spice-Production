@@ -24,6 +24,11 @@ interface DiscountModalProps {
   maxDiscountAmount?: number | null;
   onClose: () => void;
   onApplied: (updatedOrder: any) => void;
+  onDraftDiscount?: (payload: {
+    discountType: 'none' | 'percent' | 'fixed';
+    discountValue: number;
+    discountReason: string | null;
+  }) => void | Promise<void>;
 }
 
 export function DiscountModal({
@@ -33,7 +38,8 @@ export function DiscountModal({
   maxDiscountPercent = 100,
   maxDiscountAmount = null,
   onClose,
-  onApplied
+  onApplied,
+  onDraftDiscount
 }: DiscountModalProps) {
   const { showToast } = useToast();
   const [discountType, setDiscountType] = useState<'percent' | 'fixed'>('percent');
@@ -83,6 +89,16 @@ export function DiscountModal({
     if (!order || submitting) return;
     setSubmitting(true);
     try {
+      if (onDraftDiscount && (!order?.id || order._isTempDraft || order._optimistic)) {
+        await onDraftDiscount({
+          discountType: type,
+          discountValue: value,
+          discountReason: reason
+        });
+        onClose();
+        showToast(type === 'none' ? 'Discount removed' : 'Bill discount updated on draft', 'success');
+        return;
+      }
       const updated = await api.patch<any>(`/orders/${order.id}/discount`, {
         discountType: type,
         discountValue: value,

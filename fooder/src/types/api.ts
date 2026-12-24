@@ -122,6 +122,8 @@ export interface BillingSettingsConfig {
   deliveryChargeLabel: string;
   deliveryChargeFreeAbove: number | null;
   enableRoundOff: boolean;
+  allowPartialPayments?: boolean;
+  allowSplitPayments?: boolean;
 }
 
 export interface SessionData {
