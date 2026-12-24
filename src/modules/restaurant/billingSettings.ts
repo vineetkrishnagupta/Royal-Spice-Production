@@ -17,6 +17,8 @@ export interface BillingSettingsConfig {
   deliveryChargeLabel: string;
   deliveryChargeFreeAbove: number | null;
   enableRoundOff: boolean;
+  allowPartialPayments: boolean;
+  allowSplitPayments: boolean;
 }
 
 export function normalizeBillingSettings(raw: Record<string, unknown> | null | undefined): BillingSettingsConfig {
@@ -45,6 +47,8 @@ export function normalizeBillingSettings(raw: Record<string, unknown> | null | u
     deliveryChargeValue: Number(r.delivery_charge_value ?? 0) || 0,
     deliveryChargeLabel: String(r.delivery_charge_label || 'Delivery Charge'),
     deliveryChargeFreeAbove: freeAbove,
-    enableRoundOff: r.enable_round_off !== undefined ? Boolean(r.enable_round_off) : true
+    enableRoundOff: r.enable_round_off !== undefined ? Boolean(r.enable_round_off) : true,
+    allowPartialPayments: r.allow_partial_payments !== undefined ? Boolean(r.allow_partial_payments) : true,
+    allowSplitPayments: r.allow_split_payments !== undefined ? Boolean(r.allow_split_payments) : true
   };
 }

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { Decimal } from 'decimal.js';
 import { z } from 'zod';
+import { runInSavepoint } from '../../db/pool.js';
 import {
   authenticate,
   requireActiveSubscription,
@@ -267,56 +268,58 @@ customersRouter.post(
           const phone = pickCsvField(raw, ['phone', 'mobile', 'mobile_number', 'contact']);
 
           try {
-            if (!name || name.length < 2 || name.length > 120) {
-              throw new Error('Customer name is required (2-120 chars)');
-            }
-            if (!phone || !isValidIndianMobile(phone)) {
-              throw new Error('Phone must be a valid 10-digit Indian mobile number (starts with 6-9)');
-            }
-            const email = pickCsvField(raw, ['email', 'email_address']) || null;
-            if (email && !isValidEmail(email)) {
-              throw new Error(`Invalid email "${email}"`);
-            }
-            const gstinRaw = pickCsvField(raw, ['gstin', 'gst_number']).toUpperCase();
-            if (gstinRaw && !isValidIndianGstin(gstinRaw)) {
-              throw new Error(`Invalid 15-character GSTIN "${gstinRaw}"`);
-            }
-            const gstin = gstinRaw || null;
-            const address = pickCsvField(raw, ['address', 'delivery_address']) || null;
-            const tags = pickCsvField(raw, ['tags', 'tag', 'segment']) || null;
-            const notes = pickCsvField(raw, ['notes', 'note', 'remarks']) || null;
-            const isActive = parseBoolCsv(pickCsvField(raw, ['is_active', 'active', 'status']), true);
-
-            const key = phone.toLowerCase();
-            const existingId = byPhone.get(key);
-            if (existingId) {
-              if (!updateExisting) {
-                skipped++;
-                continue;
+            await runInSavepoint(client, 'csv_row', async () => {
+              if (!name || name.length < 2 || name.length > 120) {
+                throw new Error('Customer name is required (2-120 chars)');
               }
-              await client.query(
-                `UPDATE customers
-                 SET name = $1,
-                     email = COALESCE($2, email),
-                     gstin = COALESCE($3, gstin),
-                     address = COALESCE($4, address),
-                     tags = COALESCE($5, tags),
-                     notes = COALESCE($6, notes),
-                     is_active = $7
-                 WHERE id = $8 AND tenant_id = $9`,
-                [name, email, gstin, address, tags, notes, isActive, existingId, tenantId]
-              );
-              updated++;
-            } else {
-              const ins = await client.query<{ id: string }>(
-                `INSERT INTO customers (tenant_id, name, phone, email, gstin, address, tags, notes, is_active)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-                 RETURNING id`,
-                [tenantId, name, phone, email, gstin, address, tags, notes, isActive]
-              );
-              byPhone.set(key, ins.rows[0].id);
-              created++;
-            }
+              if (!phone || !isValidIndianMobile(phone)) {
+                throw new Error('Phone must be a valid 10-digit Indian mobile number (starts with 6-9)');
+              }
+              const email = pickCsvField(raw, ['email', 'email_address']) || null;
+              if (email && !isValidEmail(email)) {
+                throw new Error(`Invalid email "${email}"`);
+              }
+              const gstinRaw = pickCsvField(raw, ['gstin', 'gst_number']).toUpperCase();
+              if (gstinRaw && !isValidIndianGstin(gstinRaw)) {
+                throw new Error(`Invalid 15-character GSTIN "${gstinRaw}"`);
+              }
+              const gstin = gstinRaw || null;
+              const address = pickCsvField(raw, ['address', 'delivery_address']) || null;
+              const tags = pickCsvField(raw, ['tags', 'tag', 'segment']) || null;
+              const notes = pickCsvField(raw, ['notes', 'note', 'remarks']) || null;
+              const isActive = parseBoolCsv(pickCsvField(raw, ['is_active', 'active', 'status']), true);
+
+              const key = phone.toLowerCase();
+              const existingId = byPhone.get(key);
+              if (existingId) {
+                if (!updateExisting) {
+                  skipped++;
+                  return;
+                }
+                await client.query(
+                  `UPDATE customers
+                   SET name = $1,
+                       email = COALESCE($2, email),
+                       gstin = COALESCE($3, gstin),
+                       address = COALESCE($4, address),
+                       tags = COALESCE($5, tags),
+                       notes = COALESCE($6, notes),
+                       is_active = $7
+                   WHERE id = $8 AND tenant_id = $9`,
+                  [name, email, gstin, address, tags, notes, isActive, existingId, tenantId]
+                );
+                updated++;
+              } else {
+                const ins = await client.query<{ id: string }>(
+                  `INSERT INTO customers (tenant_id, name, phone, email, gstin, address, tags, notes, is_active)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                   RETURNING id`,
+                  [tenantId, name, phone, email, gstin, address, tags, notes, isActive]
+                );
+                byPhone.set(key, ins.rows[0].id);
+                created++;
+              }
+            });
           } catch (rowErr) {
             errors.push({
               row: rowNum,

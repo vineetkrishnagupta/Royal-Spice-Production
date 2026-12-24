@@ -20,6 +20,7 @@ import { staffRouter } from './modules/staff/staff.routes.js';
 import { menuRouter } from './modules/menu/menu.routes.js';
 import { tablesRouter } from './modules/tables/tables.routes.js';
 import { ordersRouter } from './modules/orders/orders.routes.js';
+import { posDraftsRouter } from './modules/orders/posDrafts.routes.js';
 import { kotRouter } from './modules/kot/kot.routes.js';
 import { billingRouter } from './modules/billing/billing.routes.js';
 import { superAdminRouter } from './modules/superAdmin/superAdmin.routes.js';
@@ -194,6 +195,7 @@ export function createApp() {
   app.use('/api/v1/menu', menuRouter);
   app.use('/api/v1/tables', tablesRouter);
   app.use('/api/v1/orders', ordersRouter);
+  app.use('/api/v1/pos-drafts', posDraftsRouter);
   app.use('/api/v1/kot', kotRouter);
   app.use('/api/v1/billing', billingRouter);
   app.use('/api/v1/super-admin/website', superAdminWebsiteRouter);

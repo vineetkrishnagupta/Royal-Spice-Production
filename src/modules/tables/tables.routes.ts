@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { runInSavepoint } from '../../db/pool.js';
 import {
   authenticate,
   requireActiveSubscription,
@@ -161,72 +162,74 @@ tablesRouter.post(
           const tableNumber = pickCsvField(raw, ['table_number', 'table', 'number', 'table_no', 'name']);
 
           try {
-            if (!tableNumber || tableNumber.length > 30) {
-              throw new Error('Table number is required (1–30 chars)');
-            }
-            const floorSection =
-              pickCsvField(raw, ['floor_section', 'section', 'floor', 'area']) || 'Main Hall';
-            if (floorSection.length > 80) {
-              throw new Error('Floor/section cannot exceed 80 chars');
-            }
-            const capRaw = pickCsvField(raw, ['capacity', 'seats', 'seating']);
-            const capacity = capRaw ? Number(capRaw) : 4;
-            if (!Number.isInteger(capacity) || capacity < 1 || capacity > 50) {
-              throw new Error(`Invalid capacity "${capRaw}" (must be 1–50)`);
-            }
-            const rawStatus = pickCsvField(raw, ['status']).toLowerCase();
-            const status =
-              rawStatus === 'reserved' || rawStatus === 'cleaning' || rawStatus === 'available'
-                ? rawStatus
-                : 'available';
-            const isActive = parseBoolCsv(pickCsvField(raw, ['is_active', 'active']), true);
+            await runInSavepoint(client, 'csv_row', async () => {
+              if (!tableNumber || tableNumber.length > 30) {
+                throw new Error('Table number is required (1–30 chars)');
+              }
+              const floorSection =
+                pickCsvField(raw, ['floor_section', 'section', 'floor', 'area']) || 'Main Hall';
+              if (floorSection.length > 80) {
+                throw new Error('Floor/section cannot exceed 80 chars');
+              }
+              const capRaw = pickCsvField(raw, ['capacity', 'seats', 'seating']);
+              const capacity = capRaw ? Number(capRaw) : 4;
+              if (!Number.isInteger(capacity) || capacity < 1 || capacity > 50) {
+                throw new Error(`Invalid capacity "${capRaw}" (must be 1–50)`);
+              }
+              const rawStatus = pickCsvField(raw, ['status']).toLowerCase();
+              const status =
+                rawStatus === 'reserved' || rawStatus === 'cleaning' || rawStatus === 'available'
+                  ? rawStatus
+                  : 'available';
+              const isActive = parseBoolCsv(pickCsvField(raw, ['is_active', 'active']), true);
 
-            const key = tableNumber.toLowerCase();
-            const existing = byNumber.get(key);
-            if (existing) {
-              if (!updateExisting) {
-                skipped++;
-                continue;
+              const key = tableNumber.toLowerCase();
+              const existing = byNumber.get(key);
+              if (existing) {
+                if (!updateExisting) {
+                  skipped++;
+                  return;
+                }
+                await client.query(
+                  `UPDATE dining_tables
+                   SET floor_section = $1,
+                       capacity = $2,
+                       is_active = $3,
+                       status = CASE WHEN active_order_id IS NULL THEN $4 ELSE status END
+                   WHERE id = $5 AND tenant_id = $6`,
+                  [floorSection, capacity, isActive, status, existing.id, tenantId]
+                );
+                updated++;
+              } else {
+                if (currentCount >= limit) {
+                  throw new Error(`Plan table limit (${limit}) reached`);
+                }
+                const ins = await client.query<{ id: string }>(
+                  `INSERT INTO dining_tables (
+                    tenant_id, branch_id, floor_section, table_number, display_name, capacity, status, is_active
+                  ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+                  [
+                    tenantId,
+                    branchId,
+                    floorSection,
+                    tableNumber,
+                    `Table ${tableNumber}`,
+                    capacity,
+                    status,
+                    isActive
+                  ]
+                );
+                const tableId = ins.rows[0].id;
+                const encryptedToken = encryptTableToken(tenantId, tableId);
+                await client.query(
+                  `UPDATE dining_tables SET qr_token = $1 WHERE id = $2 AND tenant_id = $3`,
+                  [encryptedToken, tableId, tenantId]
+                );
+                byNumber.set(key, { id: tableId, activeOrderId: null });
+                currentCount++;
+                created++;
               }
-              await client.query(
-                `UPDATE dining_tables
-                 SET floor_section = $1,
-                     capacity = $2,
-                     is_active = $3,
-                     status = CASE WHEN active_order_id IS NULL THEN $4 ELSE status END
-                 WHERE id = $5 AND tenant_id = $6`,
-                [floorSection, capacity, isActive, status, existing.id, tenantId]
-              );
-              updated++;
-            } else {
-              if (currentCount >= limit) {
-                throw new Error(`Plan table limit (${limit}) reached`);
-              }
-              const ins = await client.query<{ id: string }>(
-                `INSERT INTO dining_tables (
-                  tenant_id, branch_id, floor_section, table_number, display_name, capacity, status, is_active
-                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-                [
-                  tenantId,
-                  branchId,
-                  floorSection,
-                  tableNumber,
-                  `Table ${tableNumber}`,
-                  capacity,
-                  status,
-                  isActive
-                ]
-              );
-              const tableId = ins.rows[0].id;
-              const encryptedToken = encryptTableToken(tenantId, tableId);
-              await client.query(
-                `UPDATE dining_tables SET qr_token = $1 WHERE id = $2 AND tenant_id = $3`,
-                [encryptedToken, tableId, tenantId]
-              );
-              byNumber.set(key, { id: tableId, activeOrderId: null });
-              currentCount++;
-              created++;
-            }
+            });
           } catch (rowErr) {
             errors.push({
               row: rowNum,

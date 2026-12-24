@@ -1810,4 +1810,137 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
     const movedItem = verifyItems.body.data.find((i: any) => i.id === taxedItem.body.data.id);
     expect(movedItem.tax_rate_id).toBe(gst5.id);
   });
+
+  it('32. Temp POS drafts allocate no order numbers, checkout creates Order+KOT+Invoice atomically with idempotency, rollback preserves draft, and CSV savepoints isolate failures', async () => {
+    const tblRes = await request(app)
+      .post('/api/v1/tables')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ tableNumber: 'T-DRAFT', capacity: 4 });
+    expect(tblRes.status).toBe(201);
+    const draftTableId = tblRes.body.data.id;
+
+    const ordersBefore = await request(app)
+      .get('/api/v1/orders?limit=500')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    const initialOrderCount = Number(ordersBefore.body.data.total);
+
+    // 1. Save a temp dine-in draft into pos_drafts: NO order #, NO invoice #, table stays available
+    const draftPut = await request(app)
+      .put('/api/v1/pos-drafts')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        orderType: 'dine_in',
+        tableId: draftTableId,
+        customerName: 'Draft Guest',
+        customerPhone: '9876543219',
+        items: [{ clientLineId: 'dl-1', menuItemId: tenantAItemId, quantity: 2 }]
+      });
+    expect(draftPut.status).toBe(200);
+    expect(draftPut.body.data._isTempDraft).toBe(true);
+    expect(draftPut.body.data.order_number).toBeNull();
+    expect(draftPut.body.data.order_serial_number).toBeNull();
+    expect(draftPut.body.data.grand_total).toBe('420.00');
+    const draftId = draftPut.body.data.id;
+
+    const ordersMid = await request(app)
+      .get('/api/v1/orders?limit=500')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(Number(ordersMid.body.data.total)).toBe(initialOrderCount);
+
+    const tablesMid = await request(app)
+      .get('/api/v1/tables')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    const tDraftMid = tablesMid.body.data.find((t: any) => t.id === draftTableId);
+    expect(tDraftMid.status).toBe('available');
+    expect(tDraftMid.active_order_id).toBeNull();
+
+    // 2. Rollback safety: failing checkout (e.g. non-existent item UUID) rolls back completely & keeps draft intact
+    const badCheckout = await request(app)
+      .post('/api/v1/orders/checkout')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        action: 'bill',
+        idempotencyKey: `chk-fail-${Date.now()}`,
+        draftId,
+        orderType: 'dine_in',
+        tableId: draftTableId,
+        items: [{ menuItemId: '00000000-0000-4000-8000-000000000099', quantity: 1 }]
+      });
+    expect(badCheckout.status).toBe(400);
+
+    const draftsAfterFail = await request(app)
+      .get('/api/v1/pos-drafts')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(draftsAfterFail.body.data.some((d: any) => d.id === draftId)).toBe(true);
+
+    // 3. Single atomic API checkout (action='bill'): creates Order + KOT + Invoice and deletes pos_drafts row
+    const billKey = `chk-bill-${Date.now()}`;
+    const checkoutBill = await request(app)
+      .post('/api/v1/orders/checkout')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .set('Idempotency-Key', billKey)
+      .send({
+        action: 'bill',
+        idempotencyKey: billKey,
+        draftId,
+        orderType: 'dine_in',
+        tableId: draftTableId,
+        items: [{ menuItemId: tenantAItemId, quantity: 2 }]
+      });
+    expect(checkoutBill.status).toBe(201);
+    expect(checkoutBill.body.data.order.order_number).toBeTruthy();
+    expect(checkoutBill.body.data.kotTickets.length).toBeGreaterThanOrEqual(1);
+    expect(checkoutBill.body.data.invoice.invoice_number).toBeTruthy();
+    expect(checkoutBill.body.data.draftDeleted).toBe(true);
+
+    // Idempotent replay after network drop returns exact same order & invoice with zero duplicates
+    const replayBill = await request(app)
+      .post('/api/v1/orders/checkout')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .set('Idempotency-Key', billKey)
+      .send({
+        action: 'bill',
+        idempotencyKey: billKey,
+        draftId,
+        orderType: 'dine_in',
+        tableId: draftTableId,
+        items: [{ menuItemId: tenantAItemId, quantity: 2 }]
+      });
+    expect(replayBill.status).toBe(201);
+    expect(replayBill.body.data.idempotentReplay).toBe(true);
+    expect(replayBill.body.data.order.id).toBe(checkoutBill.body.data.order.id);
+    expect(replayBill.body.data.invoice.id).toBe(checkoutBill.body.data.invoice.id);
+
+    const draftsAfterCommit = await request(app)
+      .get('/api/v1/pos-drafts')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(draftsAfterCommit.body.data.some((d: any) => d.id === draftId)).toBe(false);
+
+    // 4. Draft discard deletes ONLY from pos_drafts cleanly, allocating zero orders
+    const discardDraftPut = await request(app)
+      .put('/api/v1/pos-drafts')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        orderType: 'takeaway',
+        items: [{ clientLineId: 'tw-1', menuItemId: tenantAItemId, quantity: 1 }]
+      });
+    expect(discardDraftPut.status).toBe(200);
+    const discardId = discardDraftPut.body.data.id;
+
+    const delDraftRes = await request(app)
+      .delete(`/api/v1/pos-drafts/${discardId}`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(delDraftRes.status).toBe(200);
+
+    // 5. CSV import savepoint keeps valid rows & audit log intact even when another row fails
+    const csvRes = await request(app)
+      .post('/api/v1/customers/import-csv')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        csvText: 'name,phone,email\nBadRow,123,bad\nSavepoint Valid Guest,9898989891,savepoint@example.com'
+      });
+    expect(csvRes.status).toBe(200);
+    expect(csvRes.body.data.created).toBeGreaterThanOrEqual(1);
+    expect(csvRes.body.data.errors.length).toBeGreaterThanOrEqual(1);
+  });
 });
