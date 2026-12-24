@@ -13,6 +13,13 @@ const TenantsPage = saRouteModules.tenants.Component;
 const TenantDetailsPage = saRouteModules.tenantDetails.Component;
 const PlansPage = saRouteModules.plans.Component;
 const PlatformSettingsPage = saRouteModules.settings.Component;
+const WebsiteOverviewPage = saRouteModules.websiteOverview.Component;
+const WebsiteSettingsPage = saRouteModules.websiteSettings.Component;
+const WebsitePagesPage = saRouteModules.websitePages.Component;
+const WebsiteBlogPage = saRouteModules.websiteBlog.Component;
+const WebsiteContentPage = saRouteModules.websiteContent.Component;
+const WebsiteLeadsPage = saRouteModules.websiteLeads.Component;
+const WebsiteMediaPage = saRouteModules.websiteMedia.Component;
 
 function PublicRouteFallback() {
   return (
@@ -50,6 +57,13 @@ export function App() {
                 <Route path="/tenants/:id" element={<TenantDetailsPage />} />
                 <Route path="/plans" element={<PlansPage />} />
                 <Route path="/settings" element={<PlatformSettingsPage />} />
+                <Route path="/website" element={<WebsiteOverviewPage />} />
+                <Route path="/website/settings" element={<WebsiteSettingsPage />} />
+                <Route path="/website/pages" element={<WebsitePagesPage />} />
+                <Route path="/website/blog" element={<WebsiteBlogPage />} />
+                <Route path="/website/content" element={<WebsiteContentPage />} />
+                <Route path="/website/leads" element={<WebsiteLeadsPage />} />
+                <Route path="/website/media" element={<WebsiteMediaPage />} />
                 <Route path="/change-password" element={<Navigate to="/settings?tab=password" replace />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />

@@ -18,6 +18,11 @@ export function PlansPage() {
     name: '',
     code: '',
     description: '',
+    tagline: '',
+    ctaLabel: 'Get Started',
+    isPopular: false,
+    marketingFeaturesText: '',
+    sortOrder: '0',
     priceInr: '999',
     billingCycle: 'monthly' as 'monthly' | 'quarterly' | 'yearly' | 'custom',
     durationDays: '30',
@@ -49,7 +54,9 @@ export function PlansPage() {
   const openCreate = () => {
     setEditing(null);
     setForm({
-      name: '', code: '', description: '', priceInr: '999', billingCycle: 'monthly',
+      name: '', code: '', description: '', tagline: '', ctaLabel: 'Get Started',
+      isPopular: false, marketingFeaturesText: '', sortOrder: String(plans.length + 1),
+      priceInr: '999', billingCycle: 'monthly',
       durationDays: '30', trialDays: '0', userLimit: '10', branchLimit: '1',
       tableLimit: '25', monthlyOrderLimit: '3000', isActive: true, isDefaultTrial: false
     });
@@ -60,6 +67,10 @@ export function PlansPage() {
     setEditing(p);
     setForm({
       name: p.name, code: p.code, description: p.description || '',
+      tagline: p.tagline || '', ctaLabel: p.cta_label || 'Get Started',
+      isPopular: Boolean(p.is_popular),
+      marketingFeaturesText: Array.isArray(p.marketing_features) ? p.marketing_features.join('\n') : '',
+      sortOrder: String(p.sort_order ?? 0),
       priceInr: String(p.price_inr), billingCycle: p.billing_cycle,
       durationDays: String(p.duration_days), trialDays: String(p.trial_days),
       userLimit: String(p.user_limit), branchLimit: String(p.branch_limit),
@@ -86,6 +97,14 @@ export function PlansPage() {
         name: form.name,
         code: form.code,
         description: form.description || null,
+        tagline: form.tagline || null,
+        ctaLabel: form.ctaLabel || 'Get Started',
+        isPopular: form.isPopular,
+        marketingFeatures: form.marketingFeaturesText
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        sortOrder: Number(form.sortOrder || 0),
         priceInr: Number(form.priceInr),
         billingCycle: form.billingCycle,
         durationDays: Number(form.durationDays),
@@ -200,6 +219,9 @@ export function PlansPage() {
                 {p.is_default_trial && (
                   <span className="px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800">Default Trial</span>
                 )}
+                {p.is_popular && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800">Popular</span>
+                )}
               </div>
             )
           },
@@ -252,6 +274,14 @@ export function PlansPage() {
             <div><label className="block text-xs font-medium mb-1">Table Limit</label><input type="number" min="1" value={form.tableLimit} onChange={(e) => setForm({ ...form, tableLimit: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div>
             <div><label className="block text-xs font-medium mb-1">Monthly Order Limit</label><input type="number" min="1" value={form.monthlyOrderLimit} onChange={(e) => setForm({ ...form, monthlyOrderLimit: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div>
             <div className="sm:col-span-2"><label className="block text-xs font-medium mb-1">Description</label><input type="text" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div>
+            <div><label className="block text-xs font-medium mb-1">Public Tagline (Website)</label><input type="text" value={form.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} placeholder="Ideal for growing restaurants" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div>
+            <div><label className="block text-xs font-medium mb-1">Public CTA Button Label</label><input type="text" value={form.ctaLabel} onChange={(e) => setForm({ ...form, ctaLabel: e.target.value })} placeholder="Get Started" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div>
+            <div><label className="block text-xs font-medium mb-1">Website Display Order</label><input type="number" min="0" value={form.sortOrder} onChange={(e) => setForm({ ...form, sortOrder: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div>
+            <label className="flex items-center gap-2 text-sm pt-5"><input type="checkbox" checked={form.isPopular} onChange={(e) => setForm({ ...form, isPopular: e.target.checked })} /><span>Highlight as Most Popular</span></label>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium mb-1">Website Feature Bullets (one per line)</label>
+              <textarea rows={3} value={form.marketingFeaturesText} onChange={(e) => setForm({ ...form, marketingFeaturesText: e.target.value })} placeholder="Fast GST billing & thermal printing&#10;Kitchen Display & KOT routing" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /><span>Plan Active</span></label>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isDefaultTrial} onChange={(e) => setForm({ ...form, isDefaultTrial: e.target.checked })} /><span>Default Trial Plan</span></label>
           </div>
