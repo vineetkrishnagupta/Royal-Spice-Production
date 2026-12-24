@@ -94,9 +94,9 @@ const DEFAULT_POS_FORM: PosSettingsConfig = {
   closingTime: '23:30',
   dayResetTime: '04:00',
   orderDailyStartNumber: 1,
-  orderRunningStartNumber: 0,
+  orderRunningStartNumber: 1,
   kotDailyStartNumber: 1,
-  kotRunningStartNumber: 0
+  kotRunningStartNumber: 1
 };
 
 export function SettingsPage() {
@@ -1731,18 +1731,18 @@ export function SettingsPage() {
                   </div>
                 </div>
 
-                {/* Order & KOT Prefixes + Daily & 0-Based Running Start Numbers */}
+                {/* Order & KOT Prefixes + Daily Start Numbers */}
                 <div className="border-t border-slate-100 pt-5 space-y-4">
                   <div>
                     <h4 className="text-sm font-bold text-slate-900">
                       KOT &amp; Order Dual Numbering &amp; Start Numbers
                     </h4>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Each KOT and Order gets a <strong>Main Daily Number</strong> (resets every business day, e.g. from 1) plus a <strong>Running Serial Number</strong> (starts at 0 and never resets when the day changes).
+                      Each KOT and Order gets a <strong>Main Daily Number</strong> (resets every business day, e.g. from 1) plus a <strong>Running Serial Number</strong> (starts at 1 and never resets when the day changes).
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1">
                         KOT Ticket Prefix
@@ -1786,27 +1786,6 @@ export function SettingsPage() {
 
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1">
-                        KOT Running Serial Start No.
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={9999999}
-                        disabled={!canEdit}
-                        value={posForm.kotRunningStartNumber}
-                        onChange={(e) =>
-                          setPosForm({
-                            ...posForm,
-                            kotRunningStartNumber: Math.max(0, Math.min(9999999, Math.floor(Number(e.target.value || 0))))
-                          })
-                        }
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
-                      />
-                      <p className="mt-1 text-[11px] text-slate-400">Never resets (starts at 0)</p>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium text-slate-700 mb-1">
                         Order Number Prefix
                       </label>
                       <input
@@ -1844,27 +1823,6 @@ export function SettingsPage() {
                         className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
                       />
                       <p className="mt-1 text-[11px] text-slate-400">Resets daily (default 1)</p>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium text-slate-700 mb-1">
-                        Order Running Serial Start No.
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={9999999}
-                        disabled={!canEdit}
-                        value={posForm.orderRunningStartNumber}
-                        onChange={(e) =>
-                          setPosForm({
-                            ...posForm,
-                            orderRunningStartNumber: Math.max(0, Math.min(9999999, Math.floor(Number(e.target.value || 0))))
-                          })
-                        }
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono"
-                      />
-                      <p className="mt-1 text-[11px] text-slate-400">Never resets (starts at 0)</p>
                     </div>
                   </div>
                 </div>
@@ -2009,7 +1967,7 @@ export function SettingsPage() {
                     <span className="font-semibold font-mono text-slate-900">
                       {sequenceStatus
                         ? `${sequenceStatus.nextOrderNumber} · #${sequenceStatus.nextOrderSerial}`
-                        : `${settings.order_prefix || 'ORD'}-${String(posForm.orderDailyStartNumber).padStart(4, '0')} · #${posForm.orderRunningStartNumber}`}
+                        : `${settings.order_prefix || 'ORD'}-${String(posForm.orderDailyStartNumber).padStart(4, '0')} · #${posForm.orderRunningStartNumber || 1}`}
                     </span>
                   </div>
                   <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
@@ -2017,7 +1975,7 @@ export function SettingsPage() {
                     <span className="font-semibold font-mono text-slate-900">
                       {sequenceStatus
                         ? `${sequenceStatus.nextKotNumber} · #${sequenceStatus.nextKotSerial}`
-                        : `${settings.kot_prefix || 'KOT'}-${String(posForm.kotDailyStartNumber).padStart(4, '0')} · #${posForm.kotRunningStartNumber}`}
+                        : `${settings.kot_prefix || 'KOT'}-${String(posForm.kotDailyStartNumber).padStart(4, '0')} · #${posForm.kotRunningStartNumber || 1}`}
                     </span>
                   </div>
                   <div className="flex justify-between gap-2 py-1.5">

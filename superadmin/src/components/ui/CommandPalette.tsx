@@ -12,7 +12,13 @@ import {
   Search,
   ShieldCheck,
   Sun,
-  X
+  X,
+  Globe,
+  Settings2,
+  FileText,
+  Newspaper,
+  Inbox,
+  Image as ImageIcon
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
 import { api } from '../../services/api';
@@ -92,6 +98,54 @@ export function CommandPalette({
         subtitle: 'Rotate platform administrator credentials',
         icon: <KeyRound className="w-4 h-4 text-slate-600" />,
         run: () => navigate('/settings?tab=password')
+      },
+      {
+        id: 'sa-web-overview',
+        section: 'Public Website CMS',
+        label: 'Website Overview',
+        subtitle: 'CMS KPIs, recent inquiries & recent blog posts',
+        icon: <Globe className="w-4 h-4 text-orange-600" />,
+        run: () => navigate('/website')
+      },
+      {
+        id: 'sa-web-settings',
+        section: 'Public Website CMS',
+        label: 'Site, Header & Home Settings',
+        subtitle: 'Logo, nav menu, footer columns, 17 home sections & SEO',
+        icon: <Settings2 className="w-4 h-4 text-slate-600" />,
+        run: () => navigate('/website/settings')
+      },
+      {
+        id: 'sa-web-pages',
+        section: 'Public Website CMS',
+        label: 'Pages, Legal & SEO',
+        subtitle: 'Edit public pages, rich-text legal policies & JSON-LD',
+        icon: <FileText className="w-4 h-4 text-slate-600" />,
+        run: () => navigate('/website/pages')
+      },
+      {
+        id: 'sa-web-blog',
+        section: 'Public Website CMS',
+        label: 'Blog & Articles',
+        subtitle: 'Publish hospitality articles, categories & tags',
+        icon: <Newspaper className="w-4 h-4 text-slate-600" />,
+        run: () => navigate('/website/blog')
+      },
+      {
+        id: 'sa-web-leads',
+        section: 'Public Website CMS',
+        label: 'Inquiries & Newsletter',
+        subtitle: 'Manage contact forms, demo requests & subscribers',
+        icon: <Inbox className="w-4 h-4 text-slate-600" />,
+        run: () => navigate('/website/leads')
+      },
+      {
+        id: 'sa-web-media',
+        section: 'Public Website CMS',
+        label: 'Website Media Library',
+        subtitle: 'Upload and organize images & OG banners',
+        icon: <ImageIcon className="w-4 h-4 text-slate-600" />,
+        run: () => navigate('/website/media')
       }
     ];
 

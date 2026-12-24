@@ -20,6 +20,7 @@ import {
 import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
+import { Modal } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
@@ -80,7 +81,7 @@ const FOOD_TYPE_OPTIONS: Array<{
   }
 ];
 
-const STATION_SUGGESTIONS = ['Main Kitchen', 'Tandoor', 'Chinese & Wok', 'Beverage Bar', 'Bakery & Dessert', 'Chaat Counter'];
+const DEFAULT_STATIONS = ['Main Kitchen'];
 
 function makeEmptyForm(defaultCategoryId = '', defaultTaxRateId = ''): ItemFormState {
   return {
@@ -121,6 +122,7 @@ export function MenuItemFormPage() {
   const [submittingMode, setSubmittingMode] = useState<'save' | 'save_another' | null>(null);
 
   const [categories, setCategories] = useState<any[]>([]);
+  const [kitchenStations, setKitchenStations] = useState<any[]>([]);
   const [modifiers, setModifiers] = useState<any[]>([]);
   const [taxRates, setTaxRates] = useState<any[]>([]);
   const [form, setForm] = useState<ItemFormState>(() => makeEmptyForm());
@@ -136,6 +138,12 @@ export function MenuItemFormPage() {
   const [quickCatOpen, setQuickCatOpen] = useState(false);
   const [quickCatName, setQuickCatName] = useState('');
   const [quickCatBusy, setQuickCatBusy] = useState(false);
+
+  // Quick Kitchen Station modal creator
+  const [stationModalOpen, setStationModalOpen] = useState(false);
+  const [stationName, setStationName] = useState('');
+  const [stationDesc, setStationDesc] = useState('');
+  const [stationBusy, setStationBusy] = useState(false);
 
   const clearSelectedFile = useCallback(() => {
     if (objectUrlRef.current) {
@@ -160,6 +168,7 @@ export function MenuItemFormPage() {
   const loadFormData = useCallback(async () => {
     const hasWarm = Boolean(
       api.peek('/menu/categories', { allowStale: false }) &&
+        api.peek('/menu/kitchen-stations', { allowStale: false }) &&
         api.peek('/menu/modifiers', { allowStale: false }) &&
         api.peek('/restaurant/tax-rates', { allowStale: false }) &&
         (!itemId || api.peek('/menu/items', { allowStale: false }))
@@ -169,14 +178,16 @@ export function MenuItemFormPage() {
     clearSelectedFile();
 
     try {
-      const [catsRes, modsRes, taxRes, itemsRes] = await Promise.all([
+      const [catsRes, stationsRes, modsRes, taxRes, itemsRes] = await Promise.all([
         api.get<any[]>('/menu/categories'),
+        api.get<any[]>('/menu/kitchen-stations'),
         api.get<any[]>('/menu/modifiers'),
         api.get<any[]>('/restaurant/tax-rates'),
         itemId ? api.get<any[]>('/menu/items') : Promise.resolve(null)
       ]);
 
       setCategories(catsRes);
+      setKitchenStations(stationsRes || []);
       setModifiers(modsRes);
       setTaxRates(taxRes);
 
@@ -308,6 +319,51 @@ export function MenuItemFormPage() {
       setQuickCatBusy(false);
     }
   };
+
+  const handleCreateQuickStation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = stationName.trim();
+    if (!clean) {
+      showToast('Enter a kitchen station name', 'error');
+      return;
+    }
+    setStationBusy(true);
+    try {
+      const created = await api.post<any>('/menu/kitchen-stations', {
+        name: clean,
+        description: stationDesc.trim() || null,
+        isActive: true
+      });
+      setKitchenStations((prev) => {
+        if (prev.some((s) => s.name.toLowerCase() === created.name.toLowerCase())) return prev;
+        return [...prev, created];
+      });
+      setForm((prev) => ({ ...prev, kitchenStation: created.name }));
+      setStationName('');
+      setStationDesc('');
+      setStationModalOpen(false);
+      showToast(`Kitchen station "${created.name}" created`, 'success');
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Failed to create kitchen station', 'error');
+    } finally {
+      setStationBusy(false);
+    }
+  };
+
+  const stationOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of DEFAULT_STATIONS) map.set(d.toLowerCase(), d);
+    for (const st of kitchenStations) {
+      if (st?.is_active !== false && st?.name) {
+        map.set(String(st.name).toLowerCase(), String(st.name));
+      }
+    }
+    const cur = form.kitchenStation.trim();
+    if (cur && !map.has(cur.toLowerCase())) {
+      map.set(cur.toLowerCase(), cur);
+    }
+    return Array.from(map.values());
+  }, [kitchenStations, form.kitchenStation]);
 
   const addVariantRow = () => {
     setForm((prev) => ({
@@ -717,20 +773,33 @@ export function MenuItemFormPage() {
 
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">Kitchen Station</label>
-                    <input
-                      type="text"
-                      list="kitchen-station-options"
-                      maxLength={80}
-                      placeholder="Main Kitchen"
-                      value={form.kitchenStation}
-                      onChange={(e) => setForm({ ...form, kitchenStation: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                    />
-                    <datalist id="kitchen-station-options">
-                      {STATION_SUGGESTIONS.map((s) => (
-                        <option key={s} value={s} />
-                      ))}
-                    </datalist>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={form.kitchenStation}
+                        onChange={(e) => setForm({ ...form, kitchenStation: e.target.value })}
+                        className="flex-1 min-w-0 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
+                        aria-label="Kitchen Station"
+                      >
+                        {stationOptions.map((stName) => (
+                          <option key={stName} value={stName}>
+                            {stName}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStationName('');
+                          setStationDesc('');
+                          setStationModalOpen(true);
+                        }}
+                        title="Create Kitchen Station"
+                        aria-label="Create Kitchen Station"
+                        className="w-10 h-10 rounded-xl border border-orange-300 bg-orange-50 text-orange-700 hover:bg-orange-100 flex items-center justify-center shrink-0 transition"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="sm:col-span-2">
@@ -1280,6 +1349,62 @@ export function MenuItemFormPage() {
           ) : null
         }
       />
+
+      <Modal
+        isOpen={stationModalOpen}
+        onClose={() => !stationBusy && setStationModalOpen(false)}
+        title="Create Kitchen Station"
+        subtitle="Add a station (e.g. Tandoor, Chinese, Bar) to route KOTs separately"
+        size="sm"
+      >
+        <form onSubmit={handleCreateQuickStation} className="space-y-3.5">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Station Name *
+            </label>
+            <input
+              type="text"
+              required
+              autoFocus
+              maxLength={80}
+              value={stationName}
+              onChange={(e) => setStationName(e.target.value)}
+              placeholder="e.g. Tandoor Counter"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Description <span className="font-normal text-slate-400">(optional)</span>
+            </label>
+            <input
+              type="text"
+              maxLength={240}
+              value={stationDesc}
+              onChange={(e) => setStationDesc(e.target.value)}
+              placeholder="Handles naan, kebabs & tandoor platters"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              disabled={stationBusy}
+              onClick={() => setStationModalOpen(false)}
+              className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={stationBusy}
+              className="px-4 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 disabled:opacity-60"
+            >
+              {stationBusy ? 'Adding...' : 'Add Station'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </AppLayout>
   );
 }

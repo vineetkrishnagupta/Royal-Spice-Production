@@ -1,24 +1,26 @@
-# VyaparBite Restaurant POS Platform (3 Separate Deployable Projects)
+# VyaparBite Restaurant POS Platform (4 Separate Deployable Projects)
 
-An India-focused, multi-tenant **Restaurant POS Platform** structured as **three completely independent projects** so you can deploy **Backend API**, **Super Admin Console**, and **Fooder POS App** on three separate servers/domains:
+An India-focused, multi-tenant **Restaurant POS Platform** structured as **four independent deployable projects** covering **Public Website**, **Fooder POS App**, **Super Admin Console & Website CMS**, and **Backend API**:
 
 ```text
 pos2/
 ├── backend/       # Project 1: Standalone Node.js + Express REST API + PostgreSQL migrations & seeds (Port 4000)
 ├── fooder/        # Project 2: Standalone React + Vite POS & Admin App for Restaurant Owners/Staff (Port 5173)
-├── superadmin/    # Project 3: Standalone React + Vite Console for Platform Super Admin (Port 5174)
-└── docs/          # API Reference, Thermal Printing Guide, Backup & 3-Server Deployment Checklist
+├── superadmin/    # Project 3: Standalone React + Vite Console & Public Website CMS for Super Admin (Port 5174)
+├── website/       # Project 4: Standalone Next.js App Router Public Product Website + Dynamic SEO/CMS (Port 3000)
+└── docs/          # API Reference, Thermal Printing Guide, Backup & Deployment Checklist
 ```
 
-Each folder (`backend/`, `fooder/`, `superadmin/`) has its own `package.json`, `.env.example`, and build output—with **no shared code or workspace hoisting required** when deploying to separate servers.
+Each folder (`backend/`, `fooder/`, `superadmin/`, `website/`) has its own `package.json`, `.env.example`, and build output—with **no shared code or workspace hoisting required** when deploying to separate servers.
 
 ---
 
 ## Technology Stack
 
 - **Backend (`backend/`)**: Node.js, Express, TypeScript, Zod, `decimal.js`, `pg`, `bcryptjs`, `jsonwebtoken`, `multer` (with optional Supabase Storage). **Supabase Auth is NOT used.**
+- **Public Website (`website/`)**: Next.js 15 App Router, React 19, TypeScript, Tailwind CSS, Lucide Icons, dynamic SEO (`sitemap.xml`, `robots.txt`, Open Graph, JSON-LD Schema), light/dark theme, and live ISR revalidation managed from Super Admin.
 - **Fooder App (`fooder/`)**: React 19, TypeScript, Vite, Tailwind CSS (`58mm`/`80mm`/`A4` thermal print templates, POS, KDS, Menu, Tables, Staff, Reports, Settings).
-- **Super Admin App (`superadmin/`)**: React 19, TypeScript, Vite, Tailwind CSS (Platform KPIs, Tenant management, Subscription Plans, Platform Policies, Audit Trail).
+- **Super Admin App (`superadmin/`)**: React 19, TypeScript, Vite, Tailwind CSS (Platform KPIs, Tenant management, Subscription Plans, Full Public Website & Blog/Legal CMS, Audit Trail).
 - **Database**: Supabase PostgreSQL (or PostgreSQL 15+) with fail-closed Row Level Security (`FORCE ROW LEVEL SECURITY`).
 
 ---
@@ -30,11 +32,12 @@ Each folder (`backend/`, `fooder/`, `superadmin/`) has its own `package.json`, `
 npm run install:all
 ```
 
-### 2. Configure `backend/.env`, `fooder/.env`, `superadmin/.env`
+### 2. Configure `.env` files
 ```bash
 cp backend/.env.example backend/.env
 cp fooder/.env.example fooder/.env
 cp superadmin/.env.example superadmin/.env
+cp website/.env.example website/.env.local
 ```
 Edit `backend/.env` with your **Supabase PostgreSQL** (or local PostgreSQL) `DATABASE_URL` and a strong 32+ char `JWT_ACCESS_SECRET`.
 
@@ -42,10 +45,11 @@ Edit `backend/.env` with your **Supabase PostgreSQL** (or local PostgreSQL) `DAT
 ```bash
 npm run migrate
 npm run seed:super-admin
+npm run seed:website
 npm run seed:demo   # Optional: creates "spice-garden" demo restaurant
 ```
 
-### 4. Start Servers Locally (3 Independent Terminals or Docker)
+### 4. Start Servers Locally (4 Independent Terminals or Docker)
 ```bash
 # Terminal 1: Backend API
 npm --prefix backend run dev
@@ -53,12 +57,16 @@ npm --prefix backend run dev
 # Terminal 2: Fooder POS App
 npm --prefix fooder run dev
 
-# Terminal 3: Super Admin Console
+# Terminal 3: Super Admin Console & Website CMS
 npm --prefix superadmin run dev
+
+# Terminal 4: Next.js Public Product Website
+npm --prefix website run dev
 ```
 - **Backend API**: `http://localhost:4000/api/v1/health` (Readiness: `/api/v1/health/ready`)
 - **Fooder POS App**: `http://localhost:5173`
 - **Super Admin Console**: `http://localhost:5174`
+- **Public Product Website**: `http://localhost:3000`
 
 ---
 
@@ -108,7 +116,7 @@ npm test
 - **Reliability**: PostgreSQL transactions + `query_timeout`, idempotency keys, request timeouts (`20s`) + transient GET retries, correlation IDs (`X-Request-Id`), deep readiness health probes (`/api/v1/health/ready`), and graceful `SIGTERM`/`SIGINT` shutdown.
 - **Efficiency**: In-memory SWR caching + request deduplication + hover route prefetching, React route code-splitting (`React.lazy`), Vite vendor manual chunks, and immutable asset caching in Nginx.
 - **Security**: Helmet + strict CSP/Permissions-Policy, `Cache-Control: no-store` on private/auth APIs, production weak-secret env validation, in-memory JWTs + HttpOnly cookies (no `localStorage`/`sessionStorage`), Argon2/bcrypt hashing, rate limits, and `FORCE ROW LEVEL SECURITY`.
-- **Portability**: Three independent packages (`backend`, `fooder`, `superadmin`) with `Dockerfile`s, `nginx.conf`, `docker-compose.yml`, and Vercel configs.
+- **Portability**: Four independent packages (`backend`, `fooder`, `superadmin`, `website`) with standalone build artifacts, Dockerfiles, Nginx configs, and Next.js SSR/ISR support.
 - **Maintainability**: Strict TypeScript (`tsc --noEmit`), Zod validation, modular services/routes, numbered SQL migrations, and unit + integration + security + quality Vitest suites.
 
 ## Documentation

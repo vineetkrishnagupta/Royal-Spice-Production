@@ -12,6 +12,7 @@
     "migrate": "tsx src/db/migrate.ts",
     "seed:super-admin": "tsx src/db/seedSuperAdmin.ts",
     "seed:demo": "tsx src/db/seedDemo.ts",
+    "seed:website": "tsx src/db/seedWebsiteCms.ts",
     "test": "vitest run"
   },
   "dependencies": {

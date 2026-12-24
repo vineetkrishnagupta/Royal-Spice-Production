@@ -226,7 +226,7 @@ export function RouteContentSkeleton({ pathname = '/' }: { pathname?: string }) 
   if (path.startsWith('/tenants/') && path !== '/tenants') {
     return <TenantDetailsSkeleton />;
   }
-  if (path === '/tenants' || path === '/plans') {
+  if (path === '/tenants' || path === '/plans' || path === '/website/pages' || path === '/website/blog' || path === '/website/leads' || path === '/website/content') {
     return (
       <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
         <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50/60 flex items-center justify-between gap-3">
@@ -237,8 +237,8 @@ export function RouteContentSkeleton({ pathname = '/' }: { pathname?: string }) 
       </div>
     );
   }
-  if (path === '/settings') {
-    return <FormSkeleton fields={3} includeTable hasTabs={2} hasHeaderMedia={false} />;
+  if (path === '/settings' || path === '/website/settings') {
+    return <FormSkeleton fields={3} includeTable={path === '/settings'} hasTabs={path === '/website/settings' ? 5 : 2} hasHeaderMedia={false} />;
   }
   return <DashboardSkeleton />;
 }

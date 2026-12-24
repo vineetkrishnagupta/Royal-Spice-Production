@@ -892,11 +892,11 @@ restaurantRouter.patch(
           nextOrderDaily = Math.max(minDayOrd, nextPosSettings.orderDailyStartNumber);
         }
 
-        let nextOrderSerial = Number(cur?.next_order_serial ?? 0);
+        let nextOrderSerial = Math.max(1, Number(cur?.next_order_serial ?? 1));
         if (nextPosSettings.orderRunningStartNumber !== prevPosSettings.orderRunningStartNumber) {
           const minOrdSerial = ordAgg.rows[0]?.max_serial !== null && ordAgg.rows[0]?.max_serial !== undefined
             ? Number(ordAgg.rows[0].max_serial) + 1
-            : 0;
+            : 1;
           nextOrderSerial = Math.max(minOrdSerial, nextPosSettings.orderRunningStartNumber);
         }
 
@@ -910,11 +910,11 @@ restaurantRouter.patch(
           nextKotDaily = Math.max(minDayKot, nextPosSettings.kotDailyStartNumber);
         }
 
-        let nextKotSerial = Number(cur?.next_kot_serial ?? 0);
+        let nextKotSerial = Math.max(1, Number(cur?.next_kot_serial ?? 1));
         if (nextPosSettings.kotRunningStartNumber !== prevPosSettings.kotRunningStartNumber) {
           const minKotSerial = kotAgg.rows[0]?.max_serial !== null && kotAgg.rows[0]?.max_serial !== undefined
             ? Number(kotAgg.rows[0].max_serial) + 1
-            : 0;
+            : 1;
           nextKotSerial = Math.max(minKotSerial, nextPosSettings.kotRunningStartNumber);
         }
 

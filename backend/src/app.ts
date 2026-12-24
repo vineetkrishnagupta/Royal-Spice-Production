@@ -12,6 +12,8 @@ import { ForbiddenError } from './utils/errors.js';
 import { apiRateLimiter } from './middleware/rateLimit.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { publicRouter } from './modules/public/public.routes.js';
+import { publicWebsiteRouter } from './modules/website/publicWebsite.routes.js';
+import { superAdminWebsiteRouter } from './modules/website/superAdminWebsite.routes.js';
 import { filesRouter } from './modules/files/files.routes.js';
 import { restaurantRouter } from './modules/restaurant/restaurant.routes.js';
 import { staffRouter } from './modules/staff/staff.routes.js';
@@ -167,6 +169,10 @@ export function createApp() {
   });
 
   app.use('/api/v1', apiRateLimiter);
+  app.use('/api/v1/public/website', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    next();
+  }, publicWebsiteRouter);
   app.use('/api/v1/public', (_req, res, next) => {
     res.setHeader('Cache-Control', 'public, max-age=60');
     next();
@@ -174,7 +180,7 @@ export function createApp() {
 
   // Prevent browser/proxy caching on authenticated & sensitive API responses
   app.use('/api/v1', (req, res, next) => {
-    if (!req.path.startsWith('/files/')) {
+    if (!req.path.startsWith('/files/') && !req.path.startsWith('/public/')) {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
       res.setHeader('Pragma', 'no-cache');
     }
@@ -190,6 +196,7 @@ export function createApp() {
   app.use('/api/v1/orders', ordersRouter);
   app.use('/api/v1/kot', kotRouter);
   app.use('/api/v1/billing', billingRouter);
+  app.use('/api/v1/super-admin/website', superAdminWebsiteRouter);
   app.use('/api/v1/super-admin', superAdminRouter);
   app.use('/api/v1/subscriptions', subscriptionsRouter);
   app.use('/api/v1/reports', reportsRouter);

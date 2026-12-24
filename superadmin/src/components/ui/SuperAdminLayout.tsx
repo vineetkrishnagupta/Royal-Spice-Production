@@ -26,7 +26,14 @@ import {
   Moon,
   Monitor,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  Globe,
+  Settings2,
+  FileText,
+  Newspaper,
+  MessageSquareQuote,
+  Inbox,
+  Image as ImageIcon
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
 import { preloadCommonSuperAdminChunks, preloadSuperAdminChunk } from '../../app/routeLoaders';
@@ -51,6 +58,21 @@ function prefetchSuperAdminRoute(target: string) {
   } else if (path === '/settings') {
     api.prefetch('/super-admin/settings');
     api.prefetch('/super-admin/audit-logs?limit=40');
+  } else if (path === '/website') {
+    api.prefetch('/super-admin/website/overview');
+  } else if (path === '/website/settings') {
+    api.prefetch('/super-admin/website/settings');
+  } else if (path === '/website/pages') {
+    api.prefetch('/super-admin/website/pages');
+  } else if (path === '/website/blog') {
+    api.prefetch('/super-admin/website/blog/posts?limit=500');
+  } else if (path === '/website/content') {
+    api.prefetch('/super-admin/website/testimonials');
+    api.prefetch('/super-admin/website/faqs');
+  } else if (path === '/website/leads') {
+    api.prefetch('/super-admin/website/inquiries?limit=500');
+  } else if (path === '/website/media') {
+    api.prefetch('/super-admin/website/media');
   }
 }
 
@@ -215,11 +237,28 @@ function SuperAdminShellView({
     };
   }, [accountOpen]);
 
-  const navItems = [
-    { label: 'Dashboard', to: '/', icon: <LayoutDashboard className="w-5 h-5" /> },
-    { label: 'Restaurants', to: '/tenants', icon: <Building2 className="w-5 h-5" /> },
-    { label: 'Plans', to: '/plans', icon: <Layers className="w-5 h-5" /> },
-    { label: 'Settings', to: '/settings', icon: <ShieldCheck className="w-5 h-5" /> }
+  const navGroups = [
+    {
+      label: 'Platform',
+      items: [
+        { label: 'Dashboard', to: '/', icon: <LayoutDashboard className="w-5 h-5" /> },
+        { label: 'Restaurants', to: '/tenants', icon: <Building2 className="w-5 h-5" /> },
+        { label: 'Plans', to: '/plans', icon: <Layers className="w-5 h-5" /> },
+        { label: 'Settings', to: '/settings', icon: <ShieldCheck className="w-5 h-5" /> }
+      ]
+    },
+    {
+      label: 'Public Website CMS',
+      items: [
+        { label: 'Website Overview', to: '/website', icon: <Globe className="w-5 h-5" /> },
+        { label: 'Site, Header & Home', to: '/website/settings', icon: <Settings2 className="w-5 h-5" /> },
+        { label: 'Pages, Legal & SEO', to: '/website/pages', icon: <FileText className="w-5 h-5" /> },
+        { label: 'Blog & Articles', to: '/website/blog', icon: <Newspaper className="w-5 h-5" /> },
+        { label: 'Testimonials & FAQs', to: '/website/content', icon: <MessageSquareQuote className="w-5 h-5" /> },
+        { label: 'Inquiries & Newsletter', to: '/website/leads', icon: <Inbox className="w-5 h-5" /> },
+        { label: 'Media Library', to: '/website/media', icon: <ImageIcon className="w-5 h-5" /> }
+      ]
+    }
   ];
 
   const handleLogout = async () => {
@@ -295,27 +334,36 @@ function SuperAdminShellView({
           </div>
         </div>
 
-        <nav className={`flex-1 min-h-0 ${sidebarCollapsed ? 'lg:px-2 px-3' : 'px-3'} py-4 space-y-1 overflow-y-auto`}>
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === '/'}
-              title={item.label}
-              onClick={() => setSidebarOpen(false)}
-              onMouseEnter={() => prefetchSuperAdminRoute(item.to)}
-              onFocus={() => prefetchSuperAdminRoute(item.to)}
-              className={({ isActive }) =>
-                `flex items-center ${
-                  sidebarCollapsed ? 'lg:justify-center lg:px-0 px-3.5' : 'gap-3 px-3.5'
-                } py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                  isActive ? 'bg-orange-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                }`
-              }
-            >
-              <span className="shrink-0">{item.icon}</span>
-              <span className={`truncate ${sidebarCollapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
-            </NavLink>
+        <nav className={`flex-1 min-h-0 ${sidebarCollapsed ? 'lg:px-2 px-3' : 'px-3'} py-4 space-y-4 overflow-y-auto`}>
+          {navGroups.map((group) => (
+            <div key={group.label} className="space-y-1">
+              {!sidebarCollapsed && (
+                <div className="px-3.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  {group.label}
+                </div>
+              )}
+              {group.items.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.to === '/' || item.to === '/website'}
+                  title={item.label}
+                  onClick={() => setSidebarOpen(false)}
+                  onMouseEnter={() => prefetchSuperAdminRoute(item.to)}
+                  onFocus={() => prefetchSuperAdminRoute(item.to)}
+                  className={({ isActive }) =>
+                    `flex items-center ${
+                      sidebarCollapsed ? 'lg:justify-center lg:px-0 px-3.5' : 'gap-3 px-3.5'
+                    } py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                      isActive ? 'bg-orange-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    }`
+                  }
+                >
+                  <span className="shrink-0">{item.icon}</span>
+                  <span className={`truncate ${sidebarCollapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
       </aside>

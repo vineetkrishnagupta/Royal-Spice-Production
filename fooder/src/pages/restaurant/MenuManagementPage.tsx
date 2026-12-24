@@ -14,6 +14,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRightLeft,
+  ChefHat,
   Power,
   Tag
 } from 'lucide-react';
@@ -50,8 +51,10 @@ export function MenuManagementPage() {
   const [cropTarget, setCropTarget] = useState<{ itemId: string; file: File } | null>(null);
 
   const initialTab = searchParams.get('tab');
-  const [tab, setTab] = useState<'items' | 'categories' | 'modifiers'>(
-    initialTab === 'categories' || initialTab === 'modifiers' ? initialTab : 'items'
+  const [tab, setTab] = useState<'items' | 'categories' | 'modifiers' | 'stations'>(
+    initialTab === 'categories' || initialTab === 'modifiers' || initialTab === 'stations'
+      ? initialTab
+      : 'items'
   );
   const [loading, setLoading] = useState(
     () => !(api.peek('/menu/categories') && api.peek('/menu/items') && api.peek('/menu/modifiers'))
@@ -60,6 +63,9 @@ export function MenuManagementPage() {
   const [categories, setCategories] = useState<any[]>(() => api.peek<any[]>('/menu/categories') || []);
   const [items, setItems] = useState<any[]>(() => api.peek<any[]>('/menu/items') || []);
   const [modifiers, setModifiers] = useState<any[]>(() => api.peek<any[]>('/menu/modifiers') || []);
+  const [kitchenStations, setKitchenStations] = useState<any[]>(
+    () => api.peek<any[]>('/menu/kitchen-stations') || []
+  );
 
   const [catFilter, setCatFilter] = useState('');
   const [foodFilter, setFoodFilter] = useState('');
@@ -88,13 +94,21 @@ export function MenuManagementPage() {
     options: [{ name: '', priceDelta: '0' }]
   });
 
-  // Delete Item / Modifier confirmation modal state
+  // Delete Item / Modifier / Station confirmation modal state
   const [deleteEntity, setDeleteEntity] = useState<{
-    kind: 'item' | 'modifier';
+    kind: 'item' | 'modifier' | 'station';
     id: string;
     name: string;
   } | null>(null);
   const [deletingEntity, setDeletingEntity] = useState(false);
+
+  // Kitchen Station Modal
+  const [stationModalOpen, setStationModalOpen] = useState(false);
+  const [editingStation, setEditingStation] = useState<any>(null);
+  const [stationName, setStationName] = useState('');
+  const [stationDesc, setStationDesc] = useState('');
+  const [stationIsActive, setStationIsActive] = useState(true);
+  const [stationSubmitting, setStationSubmitting] = useState(false);
 
   // CSV Import Modal
   const [csvModalOpen, setCsvModalOpen] = useState(false);
@@ -118,14 +132,16 @@ export function MenuManagementPage() {
     if (!hasAllWarm) setLoading(true);
     try {
       const opts = forceRefresh ? { forceRefresh: true } : undefined;
-      const [catsRes, itemsRes, modsRes] = await Promise.all([
+      const [catsRes, itemsRes, modsRes, stationsRes] = await Promise.all([
         api.get<any[]>('/menu/categories', opts),
         api.get<any[]>('/menu/items', opts),
-        api.get<any[]>('/menu/modifiers', opts)
+        api.get<any[]>('/menu/modifiers', opts),
+        api.get<any[]>('/menu/kitchen-stations', opts)
       ]);
       setCategories(catsRes);
       setItems(itemsRes);
       setModifiers(modsRes);
+      setKitchenStations(stationsRes || []);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to load menu', 'error');
     } finally {
@@ -182,21 +198,66 @@ export function MenuManagementPage() {
       if (deleteEntity.kind === 'item') {
         await api.delete(`/menu/items/${deleteEntity.id}`);
         showToast(`Menu item "${deleteEntity.name}" archived`, 'success');
+      } else if (deleteEntity.kind === 'station') {
+        await api.delete(`/menu/kitchen-stations/${deleteEntity.id}`);
+        showToast(`Kitchen station "${deleteEntity.name}" deleted (items moved to Main Kitchen)`, 'success');
       } else {
         await api.delete(`/menu/modifiers/${deleteEntity.id}`);
         showToast(`Modifier group "${deleteEntity.name}" archived`, 'success');
       }
       setDeleteEntity(null);
-      loadAll();
+      loadAll(true);
     } catch (err) {
       showToast(
         err instanceof ApiError
           ? err.message
-          : `Failed to archive ${deleteEntity.kind === 'item' ? 'item' : 'modifier group'}`,
+          : `Failed to delete ${deleteEntity.kind}`,
         'error'
       );
     } finally {
       setDeletingEntity(false);
+    }
+  };
+
+  const openNewStationModal = () => {
+    setEditingStation(null);
+    setStationName('');
+    setStationDesc('');
+    setStationIsActive(true);
+    setStationModalOpen(true);
+  };
+
+  const openEditStationModal = (st: any) => {
+    setEditingStation(st);
+    setStationName(st.name || '');
+    setStationDesc(st.description || '');
+    setStationIsActive(st.is_active !== false);
+    setStationModalOpen(true);
+  };
+
+  const handleSaveStation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (stationSubmitting) return;
+    setStationSubmitting(true);
+    try {
+      const payload = {
+        name: stationName.trim(),
+        description: stationDesc.trim() || null,
+        isActive: stationIsActive
+      };
+      if (editingStation) {
+        await api.patch(`/menu/kitchen-stations/${editingStation.id}`, payload);
+        showToast('Kitchen station updated', 'success');
+      } else {
+        await api.post('/menu/kitchen-stations', payload);
+        showToast('Kitchen station added', 'success');
+      }
+      setStationModalOpen(false);
+      await loadAll(true);
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Failed to save kitchen station', 'error');
+    } finally {
+      setStationSubmitting(false);
     }
   };
 
@@ -486,6 +547,7 @@ export function MenuManagementPage() {
           tabs={[
             { id: 'items', label: 'Items', count: items.length, icon: <UtensilsCrossed className="w-4 h-4" /> },
             { id: 'categories', label: 'Categories', count: categories.length, icon: <FolderOpen className="w-4 h-4" /> },
+            { id: 'stations', label: 'Kitchen Stations', count: kitchenStations.length, icon: <ChefHat className="w-4 h-4" /> },
             { id: 'modifiers', label: 'Modifiers', count: modifiers.length, icon: <SlidersHorizontal className="w-4 h-4" /> }
           ]}
           rightSlot={
@@ -528,6 +590,15 @@ export function MenuManagementPage() {
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700"
                 >
                   <Plus className="w-4 h-4" /> Add Category
+                </button>
+              )}
+              {canManage && tab === 'stations' && (
+                <button
+                  type="button"
+                  onClick={openNewStationModal}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700"
+                >
+                  <Plus className="w-4 h-4" /> Add Kitchen Station
                 </button>
               )}
               {canManage && tab === 'modifiers' && (
@@ -868,6 +939,99 @@ export function MenuManagementPage() {
                           dividerBefore: true,
                           onClick: () => openDeleteCategoryModal(c)
                         }
+                      ]}
+                    />
+                  ) : null
+              }
+            ]}
+          />
+        ) : tab === 'stations' ? (
+          <DataTable
+            title="Kitchen Stations"
+            subtitle="Route KOT tickets to dedicated kitchen counters; Main Kitchen is configured by default"
+            rows={kitchenStations}
+            rowKey={(st) => st.id}
+            searchable
+            searchPlaceholder="Search station name..."
+            searchAccessor={(st) => `${st.name} ${st.description || ''}`}
+            emptyTitle="No custom kitchen stations"
+            emptyDescription="Main Kitchen is always available by default. Click Add Kitchen Station to create Tandoor, Bar, or Bakery stations."
+            columns={[
+              {
+                key: 'name',
+                header: 'Station Name',
+                sortValue: (st) => st.name,
+                render: (st) => (
+                  <div>
+                    <div className="font-bold text-slate-900 flex items-center gap-2">
+                      <ChefHat className="w-4 h-4 text-orange-600" />
+                      <span>{st.name}</span>
+                      {st.is_default && (
+                        <span className="px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 text-[10px] font-bold">
+                          Default
+                        </span>
+                      )}
+                    </div>
+                    {st.description && (
+                      <div className="text-xs text-slate-500 mt-0.5">{st.description}</div>
+                    )}
+                  </div>
+                )
+              },
+              {
+                key: 'items',
+                header: 'Assigned Items',
+                align: 'center',
+                sortValue: (st) => Number(st.item_count || 0),
+                render: (st) => (
+                  <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold tabular-nums">
+                    {st.item_count || 0} item(s)
+                  </span>
+                )
+              },
+              {
+                key: 'status',
+                header: 'Status',
+                render: (st) => (
+                  <span
+                    className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold ${
+                      st.is_active !== false
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {st.is_active !== false ? 'Active' : 'Inactive'}
+                  </span>
+                )
+              },
+              {
+                key: 'actions',
+                header: 'Actions',
+                align: 'right',
+                render: (st) =>
+                  canManage ? (
+                    <RowActionsMenu
+                      label={`Actions for ${st.name}`}
+                      items={[
+                        {
+                          key: 'edit',
+                          label: 'Edit Station',
+                          icon: <Edit2 className="w-3.5 h-3.5" />,
+                          onClick: () => openEditStationModal(st)
+                        },
+                        ...(!st.is_default
+                          ? [
+                              {
+                                key: 'delete',
+                                label: 'Delete Station',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                variant: 'danger' as const,
+                                dividerBefore: true,
+                                onClick: () =>
+                                  setDeleteEntity({ kind: 'station', id: st.id, name: st.name })
+                              }
+                            ]
+                          : [])
                       ]}
                     />
                   ) : null
@@ -1401,16 +1565,100 @@ export function MenuManagementPage() {
         onClose={() => setDeleteEntity(null)}
         onConfirm={handleConfirmDeleteEntity}
         loading={deletingEntity}
-        title={deleteEntity?.kind === 'modifier' ? 'Delete Modifier Group' : 'Delete / Archive Menu Item'}
-        confirmLabel={deleteEntity?.kind === 'modifier' ? 'Yes, Delete Group' : 'Yes, Archive Item'}
+        title={
+          deleteEntity?.kind === 'modifier'
+            ? 'Delete Modifier Group'
+            : deleteEntity?.kind === 'station'
+            ? 'Delete Kitchen Station'
+            : 'Delete / Archive Menu Item'
+        }
+        confirmLabel={
+          deleteEntity?.kind === 'modifier'
+            ? 'Yes, Delete Group'
+            : deleteEntity?.kind === 'station'
+            ? 'Yes, Delete Station'
+            : 'Yes, Archive Item'
+        }
         description={
           deleteEntity ? (
-            <>
-              Are you sure you want to remove <strong>{deleteEntity.name}</strong> from your active POS menu?
-            </>
+            deleteEntity.kind === 'station' ? (
+              <>
+                Delete kitchen station <strong>{deleteEntity.name}</strong>? Any menu items assigned to this station will move back to <strong>Main Kitchen</strong>.
+              </>
+            ) : (
+              <>
+                Are you sure you want to remove <strong>{deleteEntity.name}</strong> from your active POS menu?
+              </>
+            )
           ) : null
         }
       />
+
+      <Modal
+        isOpen={stationModalOpen}
+        onClose={() => !stationSubmitting && setStationModalOpen(false)}
+        title={editingStation ? 'Edit Kitchen Station' : 'Add Kitchen Station'}
+        size="sm"
+      >
+        <form onSubmit={handleSaveStation} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Station Name *
+            </label>
+            <input
+              type="text"
+              required
+              autoFocus
+              maxLength={80}
+              disabled={Boolean(editingStation?.is_default)}
+              value={stationName}
+              onChange={(e) => setStationName(e.target.value)}
+              placeholder="e.g. Tandoor, Chinese & Wok, Beverage Bar"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm disabled:bg-slate-100"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Description <span className="text-xs text-slate-400 font-normal">(optional)</span>
+            </label>
+            <input
+              type="text"
+              maxLength={240}
+              value={stationDesc}
+              onChange={(e) => setStationDesc(e.target.value)}
+              placeholder="Optional station counter notes"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+            />
+          </div>
+          {!editingStation?.is_default && (
+            <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={stationIsActive}
+                onChange={(e) => setStationIsActive(e.target.checked)}
+              />
+              <span>Active on Menu & KOT routing</span>
+            </label>
+          )}
+          <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              disabled={stationSubmitting}
+              onClick={() => setStationModalOpen(false)}
+              className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={stationSubmitting}
+              className="px-5 py-2 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 disabled:opacity-60"
+            >
+              {stationSubmitting ? 'Saving...' : editingStation ? 'Save Station' : 'Add Station'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </AppLayout>
   );
 }

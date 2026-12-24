@@ -48,9 +48,9 @@ export const DEFAULT_POS_SETTINGS: PosSettingsConfig = {
   closingTime: '23:30',
   dayResetTime: '04:00',
   orderDailyStartNumber: 1,
-  orderRunningStartNumber: 0,
+  orderRunningStartNumber: 1,
   kotDailyStartNumber: 1,
-  kotRunningStartNumber: 0
+  kotRunningStartNumber: 1
 };
 
 export const PosSettingsSchema = z.object({
@@ -76,13 +76,20 @@ export const PosSettingsSchema = z.object({
   closingTime: z.string().trim().regex(TIME_HHMM_RE, 'Use HH:MM (24h) format').default('23:30'),
   dayResetTime: z.string().trim().regex(TIME_HHMM_RE, 'Use HH:MM (24h) format').default('04:00'),
   orderDailyStartNumber: z.coerce.number().int().min(1).max(999999).default(1),
-  orderRunningStartNumber: z.coerce.number().int().min(0).max(9999999).default(0),
+  orderRunningStartNumber: z.coerce.number().int().min(1).max(9999999).default(1),
   kotDailyStartNumber: z.coerce.number().int().min(1).max(999999).default(1),
-  kotRunningStartNumber: z.coerce.number().int().min(0).max(9999999).default(0)
+  kotRunningStartNumber: z.coerce.number().int().min(1).max(9999999).default(1)
 });
 
 export function normalizePosSettings(raw: unknown): PosSettingsConfig {
-  const parsed = PosSettingsSchema.safeParse(raw && typeof raw === 'object' ? raw : {});
+  const input = raw && typeof raw === 'object' ? { ...(raw as Record<string, unknown>) } : {};
+  if (input.orderRunningStartNumber !== undefined && Number(input.orderRunningStartNumber) < 1) {
+    input.orderRunningStartNumber = 1;
+  }
+  if (input.kotRunningStartNumber !== undefined && Number(input.kotRunningStartNumber) < 1) {
+    input.kotRunningStartNumber = 1;
+  }
+  const parsed = PosSettingsSchema.safeParse(input);
   if (parsed.success) return parsed.data;
   return { ...DEFAULT_POS_SETTINGS };
 }

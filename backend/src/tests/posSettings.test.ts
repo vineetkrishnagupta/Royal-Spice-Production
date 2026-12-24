@@ -42,7 +42,7 @@ describe('POS & KDS Customization Settings Schema', () => {
       orderDailyStartNumber: 101,
       orderRunningStartNumber: 500,
       kotDailyStartNumber: 11,
-      kotRunningStartNumber: 0
+      kotRunningStartNumber: 1
     });
 
     expect(parsed.itemClickBehavior).toBe('quick_add');
@@ -56,7 +56,16 @@ describe('POS & KDS Customization Settings Schema', () => {
     expect(parsed.orderDailyStartNumber).toBe(101);
     expect(parsed.orderRunningStartNumber).toBe(500);
     expect(parsed.kotDailyStartNumber).toBe(11);
-    expect(parsed.kotRunningStartNumber).toBe(0);
+    expect(parsed.kotRunningStartNumber).toBe(1);
+
+    const legacy = normalizePosSettings({
+      openingTime: '18:00',
+      orderRunningStartNumber: 0,
+      kotRunningStartNumber: 0
+    });
+    expect(legacy.openingTime).toBe('18:00');
+    expect(legacy.orderRunningStartNumber).toBe(1);
+    expect(legacy.kotRunningStartNumber).toBe(1);
   });
 
   it('handles Indian overnight restaurant hours (6:00 PM - 3:00 AM) business day transitions cleanly', () => {

@@ -18,7 +18,7 @@ import {
   parseCsv,
   pickCsvField
 } from '../../utils/csv.js';
-import { BadRequestError, NotFoundError } from '../../utils/errors.js';
+import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors.js';
 import { storeUploadedImage } from '../files/storage.service.js';
 
 export const menuRouter = Router();
@@ -1026,6 +1026,14 @@ menuRouter.post(
               existingByNameCat.set(`${itemName.toLowerCase()}::${categoryId}`, newId);
               created++;
             }
+            if (kitchenStation && kitchenStation.toLowerCase() !== 'main kitchen') {
+              await client.query(
+                `INSERT INTO kitchen_stations (tenant_id, name, is_default, is_active, sort_order)
+                 VALUES ($1, $2, FALSE, TRUE, 10)
+                 ON CONFLICT (tenant_id, LOWER(name)) DO NOTHING`,
+                [req.auth!.tenantId, kitchenStation]
+              );
+            }
           } catch (rowErr) {
             errors.push({
               row: rowNum,
@@ -1065,6 +1073,224 @@ menuRouter.post(
       });
 
       res.status(200).json({ success: true, data: summary });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// ========================
+// KITCHEN STATIONS (Default: Main Kitchen)
+// ========================
+const KitchenStationSchema = z.object({
+  name: z.string().trim().min(1, 'Kitchen station name is required').max(80),
+  description: z.string().trim().max(240).optional().nullable(),
+  isActive: z.boolean().optional().default(true),
+  sortOrder: z.coerce.number().int().min(0).optional().default(10)
+});
+
+async function ensureDefaultKitchenStations(client: any, tenantId: string) {
+  await client.query(
+    `INSERT INTO kitchen_stations (tenant_id, name, description, is_default, is_active, sort_order)
+     VALUES ($1::uuid, 'Main Kitchen', 'Primary default kitchen station', TRUE, TRUE, 0)
+     ON CONFLICT (tenant_id, LOWER(name)) DO UPDATE SET is_default = TRUE`,
+    [tenantId]
+  );
+
+  await client.query(
+    `INSERT INTO kitchen_stations (tenant_id, name, is_default, is_active, sort_order)
+     SELECT DISTINCT ON (LOWER(TRIM(kitchen_station))) $1::uuid, TRIM(kitchen_station), FALSE, TRUE, 10
+     FROM menu_items
+     WHERE tenant_id = $1::uuid AND kitchen_station IS NOT NULL AND TRIM(kitchen_station) <> ''
+     ORDER BY LOWER(TRIM(kitchen_station)), created_at ASC
+     ON CONFLICT (tenant_id, LOWER(name)) DO NOTHING`,
+    [tenantId]
+  );
+}
+
+menuRouter.get(
+  '/kitchen-stations',
+  requirePermission('menu:view', 'pos:view', 'kot:view'),
+  async (req, res, next) => {
+    try {
+      const activeOnly = req.query.activeOnly === 'true';
+      const rows = await withReqTenant(req, async (client) => {
+        await ensureDefaultKitchenStations(client, req.auth!.tenantId!);
+        const r = await client.query(
+          `SELECT ks.*,
+                  (SELECT COUNT(*)::int FROM menu_items m
+                   WHERE m.tenant_id = ks.tenant_id
+                     AND m.archived_at IS NULL
+                     AND LOWER(COALESCE(m.kitchen_station, 'Main Kitchen')) = LOWER(ks.name)) AS item_count
+           FROM kitchen_stations ks
+           WHERE ks.tenant_id = $1
+             ${activeOnly ? 'AND ks.is_active = TRUE' : ''}
+           ORDER BY ks.is_default DESC, ks.sort_order ASC, ks.name ASC`,
+          [req.auth!.tenantId]
+        );
+        return r.rows;
+      });
+      res.json({ success: true, data: rows });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+menuRouter.post(
+  '/kitchen-stations',
+  requireActiveSubscription,
+  requirePermission('menu:manage'),
+  validateBody(KitchenStationSchema),
+  async (req, res, next) => {
+    try {
+      const b = req.body as z.infer<typeof KitchenStationSchema>;
+      const row = await withReqTenant(req, async (client) => {
+        await ensureDefaultKitchenStations(client, req.auth!.tenantId!);
+        const dup = await client.query(
+          `SELECT id FROM kitchen_stations WHERE tenant_id = $1 AND LOWER(name) = LOWER($2)`,
+          [req.auth!.tenantId, b.name]
+        );
+        if (dup.rowCount) {
+          throw new ConflictError(`Kitchen station "${b.name}" already exists`);
+        }
+
+        const r = await client.query(
+          `INSERT INTO kitchen_stations (tenant_id, name, description, is_default, is_active, sort_order)
+           VALUES ($1, $2, $3, FALSE, $4, $5)
+           RETURNING *, 0::int AS item_count`,
+          [req.auth!.tenantId, b.name, b.description ?? null, b.isActive, b.sortOrder]
+        );
+
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'KITCHEN_STATION_CREATED',
+          entityType: 'kitchen_station',
+          entityId: r.rows[0].id,
+          summary: `Created kitchen station "${b.name}"`,
+          ipAddress: req.ip
+        });
+
+        return r.rows[0];
+      });
+      res.status(201).json({ success: true, data: row });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+menuRouter.patch(
+  '/kitchen-stations/:id',
+  requireActiveSubscription,
+  requirePermission('menu:manage'),
+  validateBody(KitchenStationSchema.partial()),
+  async (req, res, next) => {
+    try {
+      const b = req.body as Partial<z.infer<typeof KitchenStationSchema>>;
+      const updated = await withReqTenant(req, async (client) => {
+        const curRes = await client.query(
+          `SELECT * FROM kitchen_stations WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [req.params.id, req.auth!.tenantId]
+        );
+        const cur = curRes.rows[0];
+        if (!cur) throw new NotFoundError('Kitchen station not found');
+
+        if (cur.is_default && b.isActive === false) {
+          throw new BadRequestError('Default "Main Kitchen" station must remain active');
+        }
+
+        if (b.name && b.name.toLowerCase() !== cur.name.toLowerCase()) {
+          const dup = await client.query(
+            `SELECT 1 FROM kitchen_stations WHERE tenant_id = $1 AND LOWER(name) = LOWER($2) AND id <> $3`,
+            [req.auth!.tenantId, b.name, req.params.id]
+          );
+          if (dup.rowCount) {
+            throw new ConflictError(`Kitchen station "${b.name}" already exists`);
+          }
+        }
+
+        const nextName = b.name ?? cur.name;
+        const r = await client.query(
+          `UPDATE kitchen_stations
+           SET name = $1,
+               description = $2,
+               is_active = COALESCE($3, is_active),
+               sort_order = COALESCE($4, sort_order)
+           WHERE id = $5 AND tenant_id = $6
+           RETURNING *`,
+          [
+            nextName,
+            b.description !== undefined ? b.description ?? null : cur.description,
+            b.isActive ?? null,
+            b.sortOrder ?? null,
+            req.params.id,
+            req.auth!.tenantId
+          ]
+        );
+
+        if (b.name && b.name !== cur.name) {
+          await client.query(
+            `UPDATE menu_items SET kitchen_station = $1 WHERE tenant_id = $2 AND LOWER(kitchen_station) = LOWER($3)`,
+            [nextName, req.auth!.tenantId, cur.name]
+          );
+        }
+
+        return r.rows[0];
+      });
+      res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+menuRouter.delete(
+  '/kitchen-stations/:id',
+  requireActiveSubscription,
+  requirePermission('menu:manage'),
+  async (req, res, next) => {
+    try {
+      const result = await withReqTenant(req, async (client) => {
+        const curRes = await client.query(
+          `SELECT * FROM kitchen_stations WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [req.params.id, req.auth!.tenantId]
+        );
+        const cur = curRes.rows[0];
+        if (!cur) throw new NotFoundError('Kitchen station not found');
+        if (cur.is_default || cur.name.toLowerCase() === 'main kitchen') {
+          throw new BadRequestError('Default "Main Kitchen" station cannot be deleted');
+        }
+
+        const moveRes = await client.query(
+          `UPDATE menu_items SET kitchen_station = 'Main Kitchen'
+           WHERE tenant_id = $1 AND archived_at IS NULL AND LOWER(kitchen_station) = LOWER($2)`,
+          [req.auth!.tenantId, cur.name]
+        );
+
+        await client.query(`DELETE FROM kitchen_stations WHERE id = $1 AND tenant_id = $2`, [
+          req.params.id,
+          req.auth!.tenantId
+        ]);
+
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'KITCHEN_STATION_DELETED',
+          entityType: 'kitchen_station',
+          entityId: cur.id,
+          summary: `Deleted kitchen station "${cur.name}" (reassigned ${moveRes.rowCount || 0} item(s) to Main Kitchen)`,
+          ipAddress: req.ip
+        });
+
+        return { deleted: true, reassignedItems: moveRes.rowCount || 0 };
+      });
+      res.json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

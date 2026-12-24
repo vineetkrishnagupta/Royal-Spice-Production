@@ -2,14 +2,15 @@
   "name": "vyaparbite-pos-platform",
   "version": "1.0.0",
   "private": true,
-  "description": "Multi-tenant Indian Restaurant POS Workspace (Backend API + Fooder POS + Super Admin Console)",
+  "description": "Multi-tenant Indian Restaurant POS Platform (Backend API + Fooder POS + Super Admin Console + Public Website)",
   "scripts": {
-    "install:all": "npm --prefix backend install && npm --prefix fooder install && npm --prefix superadmin install",
-    "typecheck": "npm --prefix backend run typecheck && npm --prefix fooder run typecheck && npm --prefix superadmin run typecheck",
-    "build": "npm --prefix backend run build && npm --prefix fooder run build && npm --prefix superadmin run build",
+    "install:all": "npm --prefix backend install && npm --prefix fooder install && npm --prefix superadmin install && npm --prefix website install",
+    "typecheck": "npm --prefix backend run typecheck && npm --prefix fooder run typecheck && npm --prefix superadmin run typecheck && npm --prefix website run typecheck",
+    "build": "npm --prefix backend run build && npm --prefix fooder run build && npm --prefix superadmin run build && npm --prefix website run build",
     "migrate": "npm --prefix backend run migrate",
     "seed:super-admin": "npm --prefix backend run seed:super-admin",
     "seed:demo": "npm --prefix backend run seed:demo",
+    "seed:website": "npm --prefix backend run seed:website",
     "test": "npm --prefix backend test"
   }
 }

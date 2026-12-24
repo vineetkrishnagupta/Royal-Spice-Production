@@ -37,7 +37,7 @@ export interface TenantSequencePreview {
 }
 
 /**
- * Allocates the next daily (business-day resettable) and global 0-based (day-independent)
+ * Allocates the next daily (business-day resettable) and global 1-based (day-independent)
  * Order numbers under a row lock on restaurant_settings.
  */
 export async function allocateOrderSequence(
@@ -96,7 +96,7 @@ export async function allocateOrderSequence(
     orderNumber = formatSequenceCode(row.order_prefix || 'ORD', dailyOrderNumber);
   }
 
-  const orderSerialNumber = Math.max(0, Number(row.next_order_serial ?? 0));
+  const orderSerialNumber = Math.max(1, Number(row.next_order_serial ?? 1));
   const nextDailySeq = dailyOrderNumber + 1;
   const nextSerialSeq = orderSerialNumber + 1;
 
@@ -120,7 +120,7 @@ export async function allocateOrderSequence(
 }
 
 /**
- * Allocates `count` consecutive daily (business-day resettable) and global 0-based
+ * Allocates `count` consecutive daily (business-day resettable) and global 1-based
  * (day-independent) KOT numbers under a row lock on restaurant_settings.
  */
 export async function allocateKotSequences(
@@ -172,7 +172,7 @@ export async function allocateKotSequences(
     0
   );
 
-  let nextSerial = Math.max(0, Number(row.next_kot_serial ?? 0));
+  let nextSerial = Math.max(1, Number(row.next_kot_serial ?? 1));
   const allocated: AllocatedKotSequence[] = [];
   const prefix = row.kot_prefix || 'KOT';
 
@@ -258,13 +258,13 @@ export async function getTenantSequencePreview(
     row?.order_seq_business_date === businessDate
       ? Number(row.order_daily_seq || posSettings.orderDailyStartNumber)
       : posSettings.orderDailyStartNumber;
-  const nextOrderSerial = Math.max(0, Number(row?.next_order_serial ?? 0));
+  const nextOrderSerial = Math.max(1, Number(row?.next_order_serial ?? 1));
 
   const nextKotDailyNumber =
     row?.kot_seq_business_date === businessDate
       ? Number(row.kot_daily_seq || posSettings.kotDailyStartNumber)
       : posSettings.kotDailyStartNumber;
-  const nextKotSerial = Math.max(0, Number(row?.next_kot_serial ?? 0));
+  const nextKotSerial = Math.max(1, Number(row?.next_kot_serial ?? 1));
 
   return {
     businessDate,

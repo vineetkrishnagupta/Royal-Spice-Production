@@ -85,6 +85,8 @@ function invalidateForMutationPath(path: string) {
     ? ['/super-admin/plans', '/super-admin/tenants', '/super-admin/dashboard']
     : path.startsWith('/super-admin/settings')
     ? ['/super-admin/settings', '/super-admin/audit-logs', '/public/config']
+    : path.startsWith('/super-admin/website')
+    ? ['/super-admin/website']
     : ['/super-admin'];
   for (const [key, entry] of responseCache.entries()) {
     if (targets.some((p) => key.startsWith(p))) {
@@ -210,7 +212,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const { headers: customHeaders, ...rest } = options;
   const headers = new Headers(customHeaders);
 
-  if (!headers.has('Content-Type') && rest.body !== undefined) {
+  if (!headers.has('Content-Type') && rest.body !== undefined && !(rest.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
   if (inMemoryAccessToken) {
@@ -332,6 +334,11 @@ export const api = {
   },
   delete: async <T>(path: string, body?: unknown) => {
     const res = await request<T>(path, { method: 'DELETE', body: body !== undefined ? JSON.stringify(body) : undefined });
+    invalidateForMutationPath(path);
+    return res;
+  },
+  upload: async <T>(path: string, formData: FormData) => {
+    const res = await request<T>(path, { method: 'POST', body: formData });
     invalidateForMutationPath(path);
     return res;
   }
