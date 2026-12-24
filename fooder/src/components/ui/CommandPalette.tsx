@@ -148,7 +148,7 @@ export function CommandPalette({
       {
         id: 'nav-settings',
         label: 'Settings',
-        subtitle: 'Store profile, GST rates, POS, printers & password',
+        subtitle: 'Restaurant, Billing & Tax, POS & Printers, Appearance & My Account',
         to: '/app/settings',
         icon: <Settings className="w-4 h-4 text-slate-600" />
       },
@@ -162,9 +162,9 @@ export function CommandPalette({
       },
       {
         id: 'nav-password',
-        label: 'Change Password',
-        subtitle: 'Update your sign-in credentials',
-        to: '/app/settings?tab=password',
+        label: 'My Profile & Password',
+        subtitle: 'Update your user profile, photo, and password',
+        to: '/app/settings?tab=account',
         icon: <KeyRound className="w-4 h-4 text-slate-600" />
       },
       {

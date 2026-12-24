@@ -1723,4 +1723,36 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
     const moved = itemsAfter.body.data.find((i: any) => i.id === itemRes.body.data.id);
     expect(moved.kitchen_station).toBe('Main Kitchen');
   });
+
+  it('30. Self-service user profile update and photo upload reflect cleanly in /auth/me', async () => {
+    const profRes = await request(app)
+      .patch('/api/v1/auth/profile')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        fullName: 'Alpha Owner Updated',
+        designation: 'Managing Director',
+        mobile: '9876543211',
+        email: 'owner@alphabistro.example'
+      });
+    expect(profRes.status).toBe(200);
+    expect(profRes.body.data.session.fullName).toBe('Alpha Owner Updated');
+    expect(profRes.body.data.session.designation).toBe('Managing Director');
+    expect(profRes.body.data.session.mobile).toBe('9876543211');
+    expect(profRes.body.data.session.email).toBe('owner@alphabistro.example');
+
+    const photoRes = await request(app)
+      .post('/api/v1/auth/profile/photo')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .attach('photo', TINY_PNG, { filename: 'avatar.png', contentType: 'image/png' });
+    expect(photoRes.status).toBe(201);
+    expect(photoRes.body.data.photoUrl).toBeTruthy();
+    expect(photoRes.body.data.session.photoUrl).toBe(photoRes.body.data.photoUrl);
+
+    const meRes = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.data.session.fullName).toBe('Alpha Owner Updated');
+    expect(meRes.body.data.session.photoUrl).toBe(photoRes.body.data.photoUrl);
+  });
 });

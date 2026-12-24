@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  ArrowUp,
   Upload,
   Plus,
   Trash2,
@@ -20,14 +21,20 @@ import {
   PanelLeft,
   Eye,
   EyeOff,
+  Save,
   Wand2,
   Copy,
   SlidersHorizontal,
-  Clock
+  Clock,
+  Loader2,
+  User as UserIcon,
+  BadgeCheck,
+  Shield
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
+import { Modal } from '../../components/ui/Modal';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { SearchableSelect } from '../../components/ui/SearchableSelect';
 import { Tabs } from '../../components/ui/Tabs';
@@ -71,7 +78,25 @@ import {
   type UiThemeConfig
 } from '../../theme/themes';
 
-type SettingsTab = 'profile' | 'gst' | 'pos' | 'taxes' | 'branches' | 'printers' | 'theme' | 'password';
+type SettingsTab = 'restaurant' | 'billing' | 'pos' | 'theme' | 'account';
+type RestaurantSubTab = 'profile' | 'branches';
+type BillingSubTab = 'rules' | 'slabs';
+type PosSubTab = 'settings' | 'printers';
+
+const TAB_ALIASES: Record<string, SettingsTab> = {
+  restaurant: 'restaurant',
+  profile: 'restaurant',
+  branches: 'restaurant',
+  billing: 'billing',
+  gst: 'billing',
+  taxes: 'billing',
+  slabs: 'billing',
+  pos: 'pos',
+  printers: 'pos',
+  theme: 'theme',
+  account: 'account',
+  password: 'account'
+};
 
 const DEFAULT_POS_FORM: PosSettingsConfig = {
   defaultOrderType: 'dine_in',
@@ -100,7 +125,7 @@ const DEFAULT_POS_FORM: PosSettingsConfig = {
 };
 
 export function SettingsPage() {
-  const { hasPermission, logout, publicConfig, theme, setThemePreview, refreshMe } = useAuth();
+  const { session, hasPermission, logout, publicConfig, theme, setThemePreview, refreshMe } = useAuth();
   const { showToast } = useToast();
   const platformCaps = usePlatformCapabilities();
   const navigate = useNavigate();
@@ -109,19 +134,41 @@ export function SettingsPage() {
   const canEdit = hasPermission('settings:manage');
 
   const allowedTabs: SettingsTab[] = canViewSettings
-    ? ['profile', 'gst', 'pos', 'taxes', 'branches', 'printers', 'theme', 'password']
-    : ['password'];
-  const requestedTab = searchParams.get('tab') as SettingsTab | null;
+    ? ['restaurant', 'billing', 'pos', 'theme', 'account']
+    : ['account'];
+  const requestedRawTab = (searchParams.get('tab') || '').toLowerCase();
+  const requestedTab = TAB_ALIASES[requestedRawTab];
   const initialTab: SettingsTab =
     requestedTab && allowedTabs.includes(requestedTab) ? requestedTab : allowedTabs[0];
 
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [restaurantSubTab, setRestaurantSubTab] = useState<RestaurantSubTab>(
+    requestedRawTab === 'branches' ? 'branches' : 'profile'
+  );
+  const [billingSubTab, setBillingSubTab] = useState<BillingSubTab>(
+    requestedRawTab === 'taxes' || requestedRawTab === 'slabs' ? 'slabs' : 'rules'
+  );
+  const [posSubTab, setPosSubTab] = useState<PosSubTab>(
+    requestedRawTab === 'printers' ? 'printers' : 'settings'
+  );
   const [initialProfile] = useState(() =>
     canViewSettings ? api.peek<any>('/restaurant/profile', { allowStale: false }) : null
   );
+  const topActionsRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(canViewSettings && !initialProfile);
   const [saving, setSaving] = useState(false);
+  const [showFloatingActions, setShowFloatingActions] = useState(false);
   const [logoCropFile, setLogoCropFile] = useState<File | null>(null);
+  const [userPhotoCropFile, setUserPhotoCropFile] = useState<File | null>(null);
+  const [uploadingUserPhoto, setUploadingUserPhoto] = useState(false);
+  const [savingUserProfile, setSavingUserProfile] = useState(false);
+  const [userProfileForm, setUserProfileForm] = useState({
+    fullName: session?.fullName || '',
+    designation: session?.designation || '',
+    mobile: session?.mobile || '',
+    email: session?.email || ''
+  });
+  const [userProfileErrors, setUserProfileErrors] = useState<Record<string, string | undefined>>({});
   const [deletePrinterTarget, setDeletePrinterTarget] = useState<any>(null);
   const [deletingPrinter, setDeletingPrinter] = useState(false);
 
@@ -165,6 +212,8 @@ export function SettingsPage() {
   const [printers, setPrinters] = useState<any[]>(() => initialProfile?.printers || []);
 
   const [newTax, setNewTax] = useState({ name: '', ratePercent: '5', isDefault: false });
+  const [taxModalOpen, setTaxModalOpen] = useState(false);
+  const [savingTax, setSavingTax] = useState(false);
   const [newBranch, setNewBranch] = useState({
     name: '',
     code: '',
@@ -176,6 +225,10 @@ export function SettingsPage() {
   });
   const [profileErrors, setProfileErrors] = useState<Record<string, string | undefined>>({});
   const [branchErrors, setBranchErrors] = useState<Record<string, string | undefined>>({});
+  const [branchModalOpen, setBranchModalOpen] = useState(false);
+  const [savingBranch, setSavingBranch] = useState(false);
+  const [printerModalOpen, setPrinterModalOpen] = useState(false);
+  const [savingPrinter, setSavingPrinter] = useState(false);
   const [newPrinter, setNewPrinter] = useState({
     name: '',
     printerType: 'receipt' as 'receipt' | 'kot' | 'token',
@@ -229,16 +282,193 @@ export function SettingsPage() {
   }, [canViewSettings]);
 
   useEffect(() => {
-    const nextTab =
-      requestedTab && allowedTabs.includes(requestedTab) ? requestedTab : allowedTabs[0];
+    setUserProfileForm({
+      fullName: session?.fullName || '',
+      designation: session?.designation || '',
+      mobile: session?.mobile || '',
+      email: session?.email || ''
+    });
+  }, [session?.userId, session?.fullName, session?.designation, session?.mobile, session?.email]);
+
+  useEffect(() => {
+    const resolved = TAB_ALIASES[requestedRawTab];
+    const nextTab = resolved && allowedTabs.includes(resolved) ? resolved : allowedTabs[0];
     setTab(nextTab);
-  }, [requestedTab, canViewSettings]);
+    if (nextTab === 'restaurant') {
+      setRestaurantSubTab(requestedRawTab === 'branches' ? 'branches' : 'profile');
+    } else if (nextTab === 'billing') {
+      setBillingSubTab(requestedRawTab === 'taxes' || requestedRawTab === 'slabs' ? 'slabs' : 'rules');
+    } else if (nextTab === 'pos') {
+      setPosSubTab(requestedRawTab === 'printers' ? 'printers' : 'settings');
+    }
+  }, [requestedRawTab, canViewSettings]);
 
   useEffect(() => {
     return () => {
       setThemePreview(null);
     };
   }, [setThemePreview]);
+
+  useEffect(() => {
+    const isFormSubSection =
+      (tab === 'restaurant' && restaurantSubTab === 'profile') ||
+      (tab === 'billing' && billingSubTab === 'rules') ||
+      (tab === 'pos' && posSubTab === 'settings') ||
+      tab === 'theme';
+    if (loading || !canEdit || !isFormSubSection) {
+      setShowFloatingActions(false);
+      return;
+    }
+    const target = topActionsRef.current;
+    if (!target || typeof IntersectionObserver === 'undefined') {
+      setShowFloatingActions(false);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const scrolledPastTop = !entry.isIntersecting && entry.boundingClientRect.top < 200;
+        setShowFloatingActions(scrolledPastTop);
+      },
+      { threshold: 0.1 }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [loading, tab, restaurantSubTab, billingSubTab, posSubTab, canEdit]);
+
+  const renderSectionActionHeader = ({
+    title,
+    subtitle,
+    saveLabel,
+    busy,
+    onSaveClick,
+    onResetClick,
+    resetLabel = 'Reset Defaults'
+  }: {
+    title: string;
+    subtitle: string;
+    saveLabel: string;
+    busy: boolean;
+    onSaveClick?: () => void;
+    onResetClick?: () => void;
+    resetLabel?: string;
+  }) => (
+    <div
+      ref={topActionsRef}
+      className="rounded-2xl border border-slate-200/90 bg-white shadow-sm px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3"
+    >
+      <div className="min-w-0">
+        <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">{title}</h3>
+        <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 ml-auto">
+        {canEdit ? (
+          <>
+            {onResetClick && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onResetClick}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 transition-colors"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>{resetLabel}</span>
+              </button>
+            )}
+            <button
+              type={onSaveClick ? 'button' : 'submit'}
+              disabled={busy}
+              onClick={onSaveClick}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm transition-colors"
+            >
+              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              <span>{busy ? 'Saving...' : saveLabel}</span>
+            </button>
+          </>
+        ) : (
+          <span className="text-xs text-slate-500">
+            View-only access. Settings permission required to edit.
+          </span>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderFloatingSaveBar = ({
+    title,
+    meta,
+    saveLabel,
+    busy,
+    formId,
+    onSaveClick,
+    onResetClick,
+    resetLabel = 'Reset Defaults'
+  }: {
+    title: string;
+    meta: string;
+    saveLabel: string;
+    busy: boolean;
+    formId?: string;
+    onSaveClick?: () => void;
+    onResetClick?: () => void;
+    resetLabel?: string;
+  }) =>
+    canEdit ? (
+      <div
+        aria-hidden={!showFloatingActions}
+        className={`sticky bottom-3 z-30 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform ${
+          showFloatingActions
+            ? 'opacity-100 translate-y-0 scale-100 pointer-events-auto'
+            : 'opacity-0 translate-y-4 scale-[0.98] pointer-events-none'
+        }`}
+      >
+        <div className="rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-md shadow-[0_14px_34px_-10px_rgba(15,23,42,0.22)] px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              tabIndex={showFloatingActions ? 0 : -1}
+              onClick={() => topActionsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              title="Scroll back to top"
+              aria-label="Scroll back to top"
+              className="p-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 shrink-0 transition-colors"
+            >
+              <ArrowUp className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">{title}</div>
+              <div className="text-[11px] text-slate-500 truncate">{meta}</div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 ml-auto">
+            {onResetClick && (
+              <button
+                type="button"
+                tabIndex={showFloatingActions ? 0 : -1}
+                disabled={busy}
+                onClick={onResetClick}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 transition-colors"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>{resetLabel}</span>
+              </button>
+            )}
+            <button
+              type={onSaveClick ? 'button' : 'submit'}
+              form={onSaveClick ? undefined : formId}
+              tabIndex={showFloatingActions ? 0 : -1}
+              disabled={busy}
+              onClick={onSaveClick}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm transition-colors"
+            >
+              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              <span>{busy ? 'Saving...' : saveLabel}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    ) : null;
 
   const handleTabChange = (nextTab: SettingsTab) => {
     if (tab === 'theme' && nextTab !== 'theme') {
@@ -254,7 +484,25 @@ export function SettingsPage() {
       }
     }
     setTab(nextTab);
+    if (nextTab === 'restaurant') setRestaurantSubTab('profile');
+    if (nextTab === 'billing') setBillingSubTab('rules');
+    if (nextTab === 'pos') setPosSubTab('settings');
     setSearchParams(nextTab === allowedTabs[0] ? {} : { tab: nextTab }, { replace: true });
+  };
+
+  const handleRestaurantSubTabChange = (nextSub: RestaurantSubTab) => {
+    setRestaurantSubTab(nextSub);
+    setSearchParams(nextSub === 'branches' ? { tab: 'branches' } : {}, { replace: true });
+  };
+
+  const handleBillingSubTabChange = (nextSub: BillingSubTab) => {
+    setBillingSubTab(nextSub);
+    setSearchParams({ tab: nextSub === 'slabs' ? 'taxes' : 'billing' }, { replace: true });
+  };
+
+  const handlePosSubTabChange = (nextSub: PosSubTab) => {
+    setPosSubTab(nextSub);
+    setSearchParams({ tab: nextSub === 'printers' ? 'printers' : 'pos' }, { replace: true });
   };
 
   const updateThemeDraft = (patch: Partial<UiThemeConfig>) => {
@@ -370,6 +618,69 @@ export function SettingsPage() {
     }
   };
 
+  const handleSaveUserProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const errs: Record<string, string | undefined> = {};
+    if (userProfileForm.fullName.trim().length < 2) {
+      errs.fullName = 'Full name must be at least 2 characters';
+    }
+    if (userProfileForm.mobile.trim()) {
+      const mErr = validateIndianPhone(userProfileForm.mobile.trim());
+      if (mErr) errs.mobile = mErr;
+    }
+    if (userProfileForm.email.trim()) {
+      const eErr = validateEmail(userProfileForm.email.trim());
+      if (eErr) errs.email = eErr;
+    }
+    setUserProfileErrors(errs);
+    if (Object.values(errs).some(Boolean)) {
+      showToast('Please fix the highlighted profile fields', 'error');
+      return;
+    }
+
+    setSavingUserProfile(true);
+    try {
+      await api.patch('/auth/profile', {
+        fullName: userProfileForm.fullName.trim(),
+        designation: userProfileForm.designation.trim() || null,
+        mobile: userProfileForm.mobile.trim() || null,
+        email: userProfileForm.email.trim() || null
+      });
+      await refreshMe();
+      showToast('User profile updated', 'success');
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Failed to update user profile', 'error');
+    } finally {
+      setSavingUserProfile(false);
+    }
+  };
+
+  const handleUserPhotoPick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      showToast('Please select a PNG, JPG, or WEBP image', 'error');
+      return;
+    }
+    setUserPhotoCropFile(file);
+  };
+
+  const uploadCroppedUserPhoto = async (croppedFile: File) => {
+    setUploadingUserPhoto(true);
+    try {
+      const fd = new FormData();
+      fd.append('photo', croppedFile);
+      await api.upload('/auth/profile/photo', fd);
+      await refreshMe();
+      showToast('Profile photo updated', 'success');
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Profile photo upload failed', 'error');
+    } finally {
+      setUploadingUserPhoto(false);
+    }
+  };
+
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (pwForm.newPassword !== pwForm.confirmPassword) {
@@ -415,10 +726,12 @@ export function SettingsPage() {
     e.preventDefault();
     const errs = validateProfileFields();
     if (Object.values(errs).some(Boolean)) {
-      if (errs.gstin && tab === 'profile' && !errs.name && !errs.display_name && !errs.pin_code && !errs.phone && !errs.email && !errs.fssai_number) {
-        handleTabChange('gst');
-      } else if (!errs.gstin && tab === 'gst') {
-        handleTabChange('profile');
+      if (errs.gstin && tab === 'restaurant' && !errs.name && !errs.display_name && !errs.pin_code && !errs.phone && !errs.email && !errs.fssai_number) {
+        handleTabChange('billing');
+        setBillingSubTab('rules');
+      } else if (!errs.gstin && tab === 'billing') {
+        handleTabChange('restaurant');
+        setRestaurantSubTab('profile');
       }
       showToast('Please fix the highlighted validation errors before saving', 'error');
       return;
@@ -512,17 +825,21 @@ export function SettingsPage() {
 
   const handleAddTaxRate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSavingTax(true);
     try {
       await api.post('/restaurant/tax-rates', {
-        name: newTax.name,
+        name: newTax.name.trim(),
         ratePercent: Number(newTax.ratePercent),
         isDefault: newTax.isDefault
       });
       setNewTax({ name: '', ratePercent: '5', isDefault: false });
+      setTaxModalOpen(false);
       showToast('Tax slab added', 'success');
       loadAll();
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to add tax slab', 'error');
+    } finally {
+      setSavingTax(false);
     }
   };
 
@@ -545,6 +862,7 @@ export function SettingsPage() {
       return;
     }
 
+    setSavingBranch(true);
     try {
       await api.post('/restaurant/branches', {
         name: newBranch.name.trim(),
@@ -557,25 +875,32 @@ export function SettingsPage() {
       });
       setNewBranch({ name: '', code: '', state: '', city: '', pinCode: '', phone: '', email: '' });
       setBranchErrors({});
+      setBranchModalOpen(false);
       showToast('Branch created', 'success');
       loadAll();
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to add branch', 'error');
+    } finally {
+      setSavingBranch(false);
     }
   };
 
   const handleAddPrinter = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSavingPrinter(true);
     try {
       await api.post('/restaurant/printers', {
         ...newPrinter,
-        stationName: newPrinter.stationName || null
+        stationName: newPrinter.stationName.trim() || null
       });
       setNewPrinter({ name: '', printerType: 'receipt', stationName: '', paperWidth: '80mm', isDefault: false });
+      setPrinterModalOpen(false);
       showToast('Printer configured', 'success');
       loadAll();
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to add printer', 'error');
+    } finally {
+      setSavingPrinter(false);
     }
   };
 
@@ -599,8 +924,8 @@ export function SettingsPage() {
       <AppLayout title="Settings">
         <FormSkeleton
           fields={8}
-          hasTabs={canViewSettings ? 8 : 0}
-          hasHeaderMedia={tab === 'profile'}
+          hasTabs={canViewSettings ? 5 : 0}
+          hasHeaderMedia={(tab === 'restaurant' && restaurantSubTab === 'profile') || tab === 'account'}
         />
       </AppLayout>
     );
@@ -616,24 +941,41 @@ export function SettingsPage() {
           tabs={[
             ...(canViewSettings
               ? [
-                  { id: 'profile' as SettingsTab, label: 'Profile & Logo', icon: <Store className="w-4 h-4" /> },
-                  { id: 'gst' as SettingsTab, label: 'GST & Billing Rules', icon: <Receipt className="w-4 h-4" /> },
-                  { id: 'pos' as SettingsTab, label: 'POS Settings', icon: <SlidersHorizontal className="w-4 h-4" /> },
-                  { id: 'taxes' as SettingsTab, label: 'GST Slabs', icon: <Percent className="w-4 h-4" /> },
-                  { id: 'branches' as SettingsTab, label: 'Branches', icon: <Building2 className="w-4 h-4" /> },
-                  { id: 'printers' as SettingsTab, label: 'Printers & Setup Guide', icon: <Printer className="w-4 h-4" /> },
-                  { id: 'theme' as SettingsTab, label: 'Theme & Appearance', icon: <Palette className="w-4 h-4" /> }
+                  { id: 'restaurant' as SettingsTab, label: 'Restaurant', icon: <Store className="w-4 h-4" /> },
+                  { id: 'billing' as SettingsTab, label: 'Billing & Tax', icon: <Receipt className="w-4 h-4" /> },
+                  { id: 'pos' as SettingsTab, label: 'POS & Printers', icon: <SlidersHorizontal className="w-4 h-4" /> },
+                  { id: 'theme' as SettingsTab, label: 'Appearance', icon: <Palette className="w-4 h-4" /> }
                 ]
               : []),
-            { id: 'password' as SettingsTab, label: 'Change Password', icon: <KeyRound className="w-4 h-4" /> }
+            { id: 'account' as SettingsTab, label: 'My Account', icon: <UserIcon className="w-4 h-4" /> }
           ]}
         />
 
-        {(tab === 'profile' || tab === 'gst') && (
-          <form onSubmit={handleSaveProfile} className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-6">
-            {tab === 'profile' && (
+        {tab === 'restaurant' && (
+          <div className="space-y-5 pb-6">
+            <Tabs
+              size="sm"
+              variant="underline"
+              value={restaurantSubTab}
+              onChange={handleRestaurantSubTabChange}
+              tabs={[
+                { id: 'profile' as RestaurantSubTab, label: 'Profile & Logo', icon: <Store className="w-4 h-4" /> },
+                { id: 'branches' as RestaurantSubTab, label: 'Outlet Branches', count: branches.length, icon: <Building2 className="w-4 h-4" /> }
+              ]}
+            />
+
+            {restaurantSubTab === 'profile' ? (
               <>
-                <div className="flex flex-col sm:flex-row sm:items-center gap-6 pb-6 border-b border-slate-100">
+                <form id="settings-restaurant-form" onSubmit={handleSaveProfile} className="space-y-5">
+                  {renderSectionActionHeader({
+                    title: 'Restaurant Profile & Logo',
+                    subtitle: 'Manage legal business name, brand logo, contact phone, email, and FSSAI details.',
+                    saveLabel: 'Save Restaurant Profile',
+                    busy: saving
+                  })}
+
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-6 pb-6 border-b border-slate-100">
                   <div className="w-24 h-24 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden">
                     {settings.logo_url ? (
                       <img src={resolveAssetUrl(settings.logo_url)} alt="Logo" className="w-full h-full object-contain" />
@@ -848,32 +1190,107 @@ export function SettingsPage() {
                     )}
                   </div>
                 </div>
+            </div>
+            </form>
+
+            {renderFloatingSaveBar({
+              title: tenant?.display_name || tenant?.name || 'Restaurant Profile',
+              meta: [settings.city, settings.state].filter(Boolean).join(', ') || 'Profile & Logo',
+              saveLabel: 'Save Restaurant Profile',
+              busy: saving,
+              formId: 'settings-restaurant-form'
+            })}
               </>
+            ) : (
+              <DataTable
+                title="Outlet Branches"
+                subtitle="Manage outlet branches, branch codes, and contact locations"
+                rows={branches}
+                rowKey={(b) => b.id}
+                searchable
+                searchPlaceholder="Search branch name, code, or city..."
+                searchAccessor={(b) => `${b.name} ${b.code} ${b.city || ''} ${b.state || ''}`}
+                toolbarRight={
+                  canEdit ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewBranch({ name: '', code: '', state: '', city: '', pinCode: '', phone: '', email: '' });
+                        setBranchErrors({});
+                        setBranchModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm shrink-0"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Add Branch</span>
+                    </button>
+                  ) : undefined
+                }
+                columns={[
+                  { key: 'name', header: 'Branch Name', sortValue: (b) => b.name, render: (b) => <span className="font-bold text-slate-900">{b.name}</span> },
+                  { key: 'code', header: 'Code', sortValue: (b) => b.code, render: (b) => <span className="text-xs font-mono bg-slate-100 px-2 py-0.5 rounded">{b.code}</span> },
+                  { key: 'location', header: 'Location', render: (b) => [b.city, b.state].filter(Boolean).join(', ') || '—' },
+                  { key: 'phone', header: 'Phone', render: (b) => b.phone || '—' },
+                  {
+                    key: 'default',
+                    header: 'Primary',
+                    align: 'center',
+                    render: (b) => (b.is_default ? <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Primary</span> : '—')
+                  }
+                ]}
+              />
             )}
+          </div>
+        )}
 
-            {tab === 'gst' && (
-              <div className="space-y-6">
-                <div className="rounded-xl bg-blue-50 border border-blue-200 px-4 py-3 text-xs text-blue-900">
-                  GST rates and invoice formats are restaurant-configurable settings (not auto-synced with a government portal). Confirm tax applicability with your Chartered Accountant.
-                </div>
+        {tab === 'billing' && (() => {
+          const activePricingMode =
+            settings.gst_pricing_mode ||
+            (settings.tax_inclusive_default ? 'included' : 'product_wise');
+          const pricingLabel =
+            activePricingMode === 'included'
+              ? 'GST Included'
+              : activePricingMode === 'excluded'
+              ? 'GST Excluded'
+              : 'Product Wise';
 
-                {/* Section 1: Tax Registration & GST Configuration */}
-                <div className="space-y-4">
-                  <div className="border-b border-slate-100 pb-2">
-                    <h3 className="text-sm font-bold text-slate-900">GST Registration &amp; Tax Calculation</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Configure tax identity, intra/inter-state tax mode, invoice numbering, and menu pricing rule.
-                    </p>
-                  </div>
+          return (
+            <div className="space-y-5 pb-6">
+              <Tabs
+                size="sm"
+                variant="underline"
+                value={billingSubTab}
+                onChange={handleBillingSubTabChange}
+                tabs={[
+                  { id: 'rules' as BillingSubTab, label: 'GST & Billing Rules', icon: <Receipt className="w-4 h-4" /> },
+                  { id: 'slabs' as BillingSubTab, label: 'GST Slabs', count: taxRates.length, icon: <Percent className="w-4 h-4" /> }
+                ]}
+              />
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {billingSubTab === 'rules' ? (
+                <>
+                  <form id="settings-billing-form" onSubmit={handleSaveProfile} className="space-y-5">
+                    {renderSectionActionHeader({
+                      title: 'GST & Billing Rules',
+                      subtitle: 'Configure tax identity, menu GST pricing rule, optional order charges, payment rules, and receipt defaults. Confirm GST applicability with your CA.',
+                      saveLabel: 'Save GST & Billing Rules',
+                      busy: saving
+                })}
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-6">
+
+                  {/* Section 1: Tax Registration & Invoice Basics */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">GSTIN</label>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                        GSTIN (Optional)
+                      </label>
                       <input
                         type="text"
                         maxLength={15}
                         disabled={!canEdit}
-                        placeholder="15-character GSTIN (e.g. 27ABCDE1234F1Z5)"
+                        placeholder="e.g. 27ABCDE1234F1Z5"
                         value={settings.gstin || ''}
                         onChange={(e) => {
                           setSettings({ ...settings, gstin: e.target.value.toUpperCase() });
@@ -895,7 +1312,9 @@ export function SettingsPage() {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">Default GST Mode</label>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                        Default GST Mode
+                      </label>
                       <select
                         disabled={!canEdit}
                         value={settings.gst_mode || 'cgst_sgst'}
@@ -908,7 +1327,7 @@ export function SettingsPage() {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      <label className="block text-sm font-medium text-slate-700 mb-1">
                         Invoice Prefix
                       </label>
                       <input
@@ -923,37 +1342,56 @@ export function SettingsPage() {
                         className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono uppercase"
                       />
                       <p className="mt-1 text-[11px] text-slate-400">
-                        Generates bills like {(settings.invoice_prefix || 'INV').trim() || 'INV'}-00001
+                        Format: {(settings.invoice_prefix || 'INV').trim() || 'INV'}-00001
                       </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                        Default Bill Paper Size
+                      </label>
+                      <select
+                        disabled={!canEdit}
+                        value={settings.print_paper_width || '80mm'}
+                        onChange={(e) => setSettings({ ...settings, print_paper_width: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
+                      >
+                        <option value="58mm">58mm Thermal Roll</option>
+                        <option value="80mm">80mm Thermal Roll</option>
+                        <option value="A4">A4 Tax Invoice</option>
+                      </select>
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-2">
-                      Menu Pricing &amp; GST Calculation Rule
-                    </label>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {/* Section 2: Menu Pricing & GST Rule */}
+                  <div className="border-t border-slate-100 pt-5 space-y-3">
+                    <div>
+                      <h4 className="text-sm font-bold text-slate-900">
+                        Menu Pricing &amp; GST Calculation Rule
+                      </h4>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Choose whether menu prices exclude tax, already include GST, or follow each dish setting.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       {([
                         {
                           value: 'excluded',
                           title: 'GST Excluded',
-                          desc: 'Add GST slab % on top of all item prices'
+                          desc: 'Add GST % on top of item prices'
                         },
                         {
                           value: 'included',
                           title: 'GST Included',
-                          desc: 'All item prices already include GST tax'
+                          desc: 'Item prices already include GST'
                         },
                         {
                           value: 'product_wise',
                           title: 'Product Wise',
-                          desc: 'Follow each menu item Included/Excluded setting'
+                          desc: 'Use each dish setting individually'
                         }
                       ] as const).map((opt) => {
-                        const activeMode =
-                          settings.gst_pricing_mode ||
-                          (settings.tax_inclusive_default ? 'included' : 'product_wise');
-                        const selected = activeMode === opt.value;
+                        const selected = activePricingMode === opt.value;
                         return (
                           <button
                             key={opt.value}
@@ -966,14 +1404,14 @@ export function SettingsPage() {
                                 tax_inclusive_default: opt.value === 'included'
                               })
                             }
-                            className={`text-left rounded-xl border-2 p-3.5 transition flex items-start justify-between gap-2 ${
+                            className={`text-left rounded-xl border-2 p-3 transition flex items-start justify-between gap-2 ${
                               selected
                                 ? 'border-orange-600 bg-orange-50/70'
                                 : 'border-slate-200 bg-white hover:border-slate-300'
                             } disabled:opacity-60`}
                           >
                             <div>
-                              <div className="text-xs font-extrabold text-slate-900">{opt.title}</div>
+                              <div className="text-xs font-bold text-slate-900">{opt.title}</div>
                               <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">{opt.desc}</div>
                             </div>
                             {selected && <Check className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />}
@@ -982,453 +1420,602 @@ export function SettingsPage() {
                       })}
                     </div>
                   </div>
-                </div>
 
-                {/* Section 2: Additional Charges & Fees */}
-                <div className="space-y-3 pt-2 border-t border-slate-100">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900">Additional Order Charges</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Optional charges automatically added based on order channel.
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                    {/* Service Charge */}
-                    <div
-                      className={`rounded-xl border p-4 space-y-3 transition-colors ${
-                        settings.service_charge_enabled
-                          ? 'border-orange-200 bg-orange-50/30'
-                          : 'border-slate-200 bg-slate-50/60'
-                      }`}
-                    >
-                      <label className="flex items-center justify-between gap-2 cursor-pointer">
-                        <div>
-                          <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800 block">
-                            Service Charge
-                          </span>
-                          <span className="text-[11px] text-slate-500">
-                            {settings.service_charge_enabled ? 'Active on bills' : 'Disabled'}
-                          </span>
-                        </div>
-                        <input
-                          type="checkbox"
-                          disabled={!canEdit}
-                          checked={Boolean(settings.service_charge_enabled)}
-                          onChange={(e) =>
-                            setSettings({ ...settings, service_charge_enabled: e.target.checked })
-                          }
-                          className="w-4 h-4 rounded border-slate-300 text-orange-600"
-                        />
-                      </label>
-
-                      <div className="grid grid-cols-3 gap-2">
-                        <div className="col-span-2">
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Label
-                          </label>
-                          <input
-                            type="text"
-                            disabled={!canEdit}
-                            placeholder="Service Charge"
-                            value={settings.service_charge_label || 'Service Charge'}
-                            onChange={(e) =>
-                              setSettings({ ...settings, service_charge_label: e.target.value })
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Rate (%)
-                          </label>
-                          <input
-                            type="number"
-                            step="0.5"
-                            min="0"
-                            max="50"
-                            disabled={!canEdit}
-                            placeholder="0"
-                            value={settings.service_charge_percent ?? 0}
-                            onChange={(e) =>
-                              setSettings({ ...settings, service_charge_percent: e.target.value })
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs tabular-nums"
-                          />
-                        </div>
-                      </div>
-
-                      <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer pt-0.5">
-                        <input
-                          type="checkbox"
-                          disabled={!canEdit}
-                          checked={Boolean(settings.service_charge_dine_in_only)}
-                          onChange={(e) =>
-                            setSettings({ ...settings, service_charge_dine_in_only: e.target.checked })
-                          }
-                          className="rounded border-slate-300 text-orange-600"
-                        />
-                        <span>Apply only to Dine-In orders</span>
-                      </label>
+                  {/* Section 3: Optional Order Charges (Progressive Disclosure) */}
+                  <div className="border-t border-slate-100 pt-5 space-y-3">
+                    <div>
+                      <h4 className="text-sm font-bold text-slate-900">Additional Order Charges</h4>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Enable only the extra charges your restaurant collects—disabled charges stay hidden cleanly.
+                      </p>
                     </div>
 
-                    {/* Packaging Charge */}
-                    <div
-                      className={`rounded-xl border p-4 space-y-3 transition-colors ${
-                        settings.packaging_charge_enabled
-                          ? 'border-orange-200 bg-orange-50/30'
-                          : 'border-slate-200 bg-slate-50/60'
-                      }`}
-                    >
-                      <label className="flex items-center justify-between gap-2 cursor-pointer">
-                        <div>
-                          <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800 block">
-                            Packaging Charge
+                    <div className="space-y-2.5">
+                      {/* Service Charge */}
+                      <div
+                        className={`rounded-xl border transition-colors ${
+                          settings.service_charge_enabled
+                            ? 'border-orange-200 bg-orange-50/25'
+                            : 'border-slate-200 bg-slate-50/50'
+                        }`}
+                      >
+                        <label className="flex items-center justify-between gap-3 px-3.5 py-3 cursor-pointer">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <input
+                              type="checkbox"
+                              disabled={!canEdit}
+                              checked={Boolean(settings.service_charge_enabled)}
+                              onChange={(e) =>
+                                setSettings({ ...settings, service_charge_enabled: e.target.checked })
+                              }
+                              className="w-4 h-4 rounded border-slate-300 text-orange-600 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <span className="text-sm font-medium text-slate-800 block">
+                                Service Charge
+                              </span>
+                              <span className="text-xs text-slate-500">
+                                {settings.service_charge_enabled
+                                  ? `${settings.service_charge_percent ?? 0}% (${
+                                      settings.service_charge_dine_in_only ? 'Dine-In only' : 'All channels'
+                                    })`
+                                  : 'Optional percentage fee on bills'}
+                              </span>
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
+                              settings.service_charge_enabled
+                                ? 'bg-orange-100 text-orange-700'
+                                : 'bg-slate-200/80 text-slate-600'
+                            }`}
+                          >
+                            {settings.service_charge_enabled ? 'Enabled' : 'Off'}
                           </span>
-                          <span className="text-[11px] text-slate-500">
-                            {settings.packaging_charge_enabled ? 'Active on parcels' : 'Disabled'}
-                          </span>
-                        </div>
-                        <input
-                          type="checkbox"
-                          disabled={!canEdit}
-                          checked={Boolean(settings.packaging_charge_enabled)}
-                          onChange={(e) =>
-                            setSettings({ ...settings, packaging_charge_enabled: e.target.checked })
-                          }
-                          className="w-4 h-4 rounded border-slate-300 text-orange-600"
-                        />
-                      </label>
+                        </label>
 
+                        {settings.service_charge_enabled && (
+                          <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-200/70 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
+                                Charge Label
+                              </label>
+                              <input
+                                type="text"
+                                disabled={!canEdit}
+                                placeholder="Service Charge"
+                                value={settings.service_charge_label || 'Service Charge'}
+                                onChange={(e) =>
+                                  setSettings({ ...settings, service_charge_label: e.target.value })
+                                }
+                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
+                                Rate (%)
+                              </label>
+                              <input
+                                type="number"
+                                step="0.5"
+                                min="0"
+                                max="50"
+                                disabled={!canEdit}
+                                value={settings.service_charge_percent ?? 0}
+                                onChange={(e) =>
+                                  setSettings({ ...settings, service_charge_percent: e.target.value })
+                                }
+                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-mono"
+                              />
+                            </div>
+                            <div className="flex items-end pb-1.5">
+                              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  disabled={!canEdit}
+                                  checked={Boolean(settings.service_charge_dine_in_only)}
+                                  onChange={(e) =>
+                                    setSettings({ ...settings, service_charge_dine_in_only: e.target.checked })
+                                  }
+                                  className="rounded border-slate-300 text-orange-600"
+                                />
+                                <span>Dine-In orders only</span>
+                              </label>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Packaging Charge */}
+                      <div
+                        className={`rounded-xl border transition-colors ${
+                          settings.packaging_charge_enabled
+                            ? 'border-orange-200 bg-orange-50/25'
+                            : 'border-slate-200 bg-slate-50/50'
+                        }`}
+                      >
+                        <label className="flex items-center justify-between gap-3 px-3.5 py-3 cursor-pointer">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <input
+                              type="checkbox"
+                              disabled={!canEdit}
+                              checked={Boolean(settings.packaging_charge_enabled)}
+                              onChange={(e) =>
+                                setSettings({ ...settings, packaging_charge_enabled: e.target.checked })
+                              }
+                              className="w-4 h-4 rounded border-slate-300 text-orange-600 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <span className="text-sm font-medium text-slate-800 block">
+                                Packaging Charge
+                              </span>
+                              <span className="text-xs text-slate-500">
+                                {settings.packaging_charge_enabled
+                                  ? `${
+                                      settings.packaging_charge_type === 'percent'
+                                        ? `${settings.packaging_charge_value ?? 0}%`
+                                        : `₹${settings.packaging_charge_value ?? 0}`
+                                    } · ${
+                                      settings.packaging_charge_apply_to === 'all'
+                                        ? 'All orders'
+                                        : 'Takeaway & Delivery'
+                                    }`
+                                  : 'Parcel / container fee for takeaway & delivery'}
+                              </span>
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
+                              settings.packaging_charge_enabled
+                                ? 'bg-orange-100 text-orange-700'
+                                : 'bg-slate-200/80 text-slate-600'
+                            }`}
+                          >
+                            {settings.packaging_charge_enabled ? 'Enabled' : 'Off'}
+                          </span>
+                        </label>
+
+                        {settings.packaging_charge_enabled && (
+                          <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-200/70 grid grid-cols-1 sm:grid-cols-4 gap-3">
+                            <div>
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
+                                Charge Label
+                              </label>
+                              <input
+                                type="text"
+                                disabled={!canEdit}
+                                placeholder="Packaging Charge"
+                                value={settings.packaging_charge_label || 'Packaging Charge'}
+                                onChange={(e) =>
+                                  setSettings({ ...settings, packaging_charge_label: e.target.value })
+                                }
+                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
+                                Type
+                              </label>
+                              <select
+                                disabled={!canEdit}
+                                value={settings.packaging_charge_type || 'flat'}
+                                onChange={(e) =>
+                                  setSettings({ ...settings, packaging_charge_type: e.target.value })
+                                }
+                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                              >
+                                <option value="flat">Flat (₹)</option>
+                                <option value="percent">Percent (%)</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
+                                Amount
+                              </label>
+                              <input
+                                type="number"
+                                step="1"
+                                min="0"
+                                disabled={!canEdit}
+                                value={settings.packaging_charge_value ?? 0}
+                                onChange={(e) =>
+                                  setSettings({ ...settings, packaging_charge_value: e.target.value })
+                                }
+                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
+                                Apply To
+                              </label>
+                              <select
+                                disabled={!canEdit}
+                                value={settings.packaging_charge_apply_to || 'takeaway_delivery'}
+                                onChange={(e) =>
+                                  setSettings({ ...settings, packaging_charge_apply_to: e.target.value })
+                                }
+                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                              >
+                                <option value="takeaway_delivery">Takeaway &amp; Delivery</option>
+                                <option value="all">All Orders</option>
+                              </select>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Delivery Charge */}
+                      <div
+                        className={`rounded-xl border transition-colors ${
+                          settings.delivery_charge_enabled
+                            ? 'border-orange-200 bg-orange-50/25'
+                            : 'border-slate-200 bg-slate-50/50'
+                        }`}
+                      >
+                        <label className="flex items-center justify-between gap-3 px-3.5 py-3 cursor-pointer">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <input
+                              type="checkbox"
+                              disabled={!canEdit}
+                              checked={Boolean(settings.delivery_charge_enabled)}
+                              onChange={(e) =>
+                                setSettings({ ...settings, delivery_charge_enabled: e.target.checked })
+                              }
+                              className="w-4 h-4 rounded border-slate-300 text-orange-600 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <span className="text-sm font-medium text-slate-800 block">
+                                Delivery Charge
+                              </span>
+                              <span className="text-xs text-slate-500">
+                                {settings.delivery_charge_enabled
+                                  ? `${
+                                      settings.delivery_charge_type === 'percent'
+                                        ? `${settings.delivery_charge_value ?? 0}%`
+                                        : `₹${settings.delivery_charge_value ?? 0}`
+                                    }${
+                                      settings.delivery_charge_free_above
+                                        ? ` · Free above ₹${settings.delivery_charge_free_above}`
+                                        : ''
+                                    }`
+                                  : 'Optional delivery fee with free-delivery threshold'}
+                              </span>
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
+                              settings.delivery_charge_enabled
+                                ? 'bg-orange-100 text-orange-700'
+                                : 'bg-slate-200/80 text-slate-600'
+                            }`}
+                          >
+                            {settings.delivery_charge_enabled ? 'Enabled' : 'Off'}
+                          </span>
+                        </label>
+
+                        {settings.delivery_charge_enabled && (
+                          <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-200/70 grid grid-cols-1 sm:grid-cols-4 gap-3">
+                            <div>
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
+                                Charge Label
+                              </label>
+                              <input
+                                type="text"
+                                disabled={!canEdit}
+                                placeholder="Delivery Charge"
+                                value={settings.delivery_charge_label || 'Delivery Charge'}
+                                onChange={(e) =>
+                                  setSettings({ ...settings, delivery_charge_label: e.target.value })
+                                }
+                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
+                                Type
+                              </label>
+                              <select
+                                disabled={!canEdit}
+                                value={settings.delivery_charge_type || 'flat'}
+                                onChange={(e) =>
+                                  setSettings({ ...settings, delivery_charge_type: e.target.value })
+                                }
+                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                              >
+                                <option value="flat">Flat (₹)</option>
+                                <option value="percent">Percent (%)</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
+                                Amount
+                              </label>
+                              <input
+                                type="number"
+                                step="1"
+                                min="0"
+                                disabled={!canEdit}
+                                value={settings.delivery_charge_value ?? 0}
+                                onChange={(e) =>
+                                  setSettings({ ...settings, delivery_charge_value: e.target.value })
+                                }
+                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
+                                Free Above (₹)
+                              </label>
+                              <input
+                                type="number"
+                                step="10"
+                                min="0"
+                                disabled={!canEdit}
+                                placeholder="Optional"
+                                value={settings.delivery_charge_free_above ?? ''}
+                                onChange={(e) =>
+                                  setSettings({ ...settings, delivery_charge_free_above: e.target.value })
+                                }
+                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-mono"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 4: Receipt Text */}
+                  <div className="border-t border-slate-100 pt-5 space-y-4">
+                    <div className="text-sm font-semibold text-slate-800">
+                      Receipt Header &amp; Footer Text
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                          Label
+                        <label className="block text-sm font-medium text-slate-700 mb-1">
+                          Receipt Header
                         </label>
                         <input
                           type="text"
                           disabled={!canEdit}
-                          placeholder="Packaging Charge"
-                          value={settings.packaging_charge_label || 'Packaging Charge'}
-                          onChange={(e) =>
-                            setSettings({ ...settings, packaging_charge_label: e.target.value })
-                          }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                          placeholder="Optional message at bill top"
+                          value={settings.receipt_header || ''}
+                          onChange={(e) => setSettings({ ...settings, receipt_header: e.target.value })}
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                         />
                       </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Type
-                          </label>
-                          <select
-                            disabled={!canEdit}
-                            value={settings.packaging_charge_type || 'flat'}
-                            onChange={(e) =>
-                              setSettings({ ...settings, packaging_charge_type: e.target.value })
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                          >
-                            <option value="flat">Flat (₹)</option>
-                            <option value="percent">Percent (%)</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Amount
-                          </label>
-                          <input
-                            type="number"
-                            step="1"
-                            min="0"
-                            disabled={!canEdit}
-                            value={settings.packaging_charge_value ?? 0}
-                            onChange={(e) =>
-                              setSettings({ ...settings, packaging_charge_value: e.target.value })
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs tabular-nums"
-                          />
-                        </div>
-                      </div>
-
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                          Apply To
+                        <label className="block text-sm font-medium text-slate-700 mb-1">
+                          Receipt Footer
                         </label>
-                        <select
+                        <input
+                          type="text"
                           disabled={!canEdit}
-                          value={settings.packaging_charge_apply_to || 'takeaway_delivery'}
-                          onChange={(e) =>
-                            setSettings({ ...settings, packaging_charge_apply_to: e.target.value })
-                          }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                          placeholder="e.g. Thank you! Visit again"
+                          value={settings.receipt_footer || ''}
+                          onChange={(e) => setSettings({ ...settings, receipt_footer: e.target.value })}
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 5: Billing & Receipt Preferences */}
+                  <div className="border-t border-slate-100 pt-4 space-y-3">
+                    <div className="text-sm font-semibold text-slate-800">
+                      Payment &amp; Bill Print Preferences
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {[
+                        {
+                          key: 'enable_round_off',
+                          label: 'Auto-round payable bill to nearest ₹1'
+                        },
+                        {
+                          key: 'allow_split_payments',
+                          label: 'Allow Split Payments (Cash + UPI / Card)'
+                        },
+                        {
+                          key: 'allow_partial_payments',
+                          label: 'Allow Partial / Hold Due Payments'
+                        },
+                        {
+                          key: 'show_logo_on_receipt',
+                          label: 'Print Restaurant Square Logo on Bills'
+                        },
+                        {
+                          key: 'show_reprint_watermark',
+                          label: 'Stamp DUPLICATE Banner on Bill Reprints'
+                        }
+                      ].map((opt) => (
+                        <label
+                          key={opt.key}
+                          className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer"
                         >
-                          <option value="takeaway_delivery">Takeaway &amp; Delivery only</option>
-                          <option value="all">All orders (incl. Dine-In)</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    {/* Delivery Charge */}
-                    <div
-                      className={`rounded-xl border p-4 space-y-3 transition-colors ${
-                        settings.delivery_charge_enabled
-                          ? 'border-orange-200 bg-orange-50/30'
-                          : 'border-slate-200 bg-slate-50/60'
-                      }`}
-                    >
-                      <label className="flex items-center justify-between gap-2 cursor-pointer">
-                        <div>
-                          <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800 block">
-                            Delivery Charge
-                          </span>
-                          <span className="text-[11px] text-slate-500">
-                            {settings.delivery_charge_enabled ? 'Active on delivery' : 'Disabled'}
-                          </span>
-                        </div>
-                        <input
-                          type="checkbox"
-                          disabled={!canEdit}
-                          checked={Boolean(settings.delivery_charge_enabled)}
-                          onChange={(e) =>
-                            setSettings({ ...settings, delivery_charge_enabled: e.target.checked })
-                          }
-                          className="w-4 h-4 rounded border-slate-300 text-orange-600"
-                        />
-                      </label>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                          Label
-                        </label>
-                        <input
-                          type="text"
-                          disabled={!canEdit}
-                          placeholder="Delivery Charge"
-                          value={settings.delivery_charge_label || 'Delivery Charge'}
-                          onChange={(e) =>
-                            setSettings({ ...settings, delivery_charge_label: e.target.value })
-                          }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Type
-                          </label>
-                          <select
-                            disabled={!canEdit}
-                            value={settings.delivery_charge_type || 'flat'}
-                            onChange={(e) =>
-                              setSettings({ ...settings, delivery_charge_type: e.target.value })
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                          >
-                            <option value="flat">Flat (₹)</option>
-                            <option value="percent">Percent (%)</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Amount
-                          </label>
                           <input
-                            type="number"
-                            step="1"
-                            min="0"
+                            type="checkbox"
                             disabled={!canEdit}
-                            value={settings.delivery_charge_value ?? 0}
-                            onChange={(e) =>
-                              setSettings({ ...settings, delivery_charge_value: e.target.value })
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs tabular-nums"
+                            checked={Boolean(settings[opt.key])}
+                            onChange={(e) => setSettings({ ...settings, [opt.key]: e.target.checked })}
+                            className="rounded border-slate-300 text-orange-600"
                           />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                          Free Delivery Above (₹)
+                          <span>{opt.label}</span>
                         </label>
-                        <input
-                          type="number"
-                          step="10"
-                          min="0"
-                          disabled={!canEdit}
-                          placeholder="Optional threshold"
-                          value={settings.delivery_charge_free_above ?? ''}
-                          onChange={(e) =>
-                            setSettings({ ...settings, delivery_charge_free_above: e.target.value })
-                          }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs tabular-nums"
-                        />
-                      </div>
+                      ))}
                     </div>
                   </div>
                 </div>
 
-                {/* Section 3: Payment & Rounding Rules */}
-                <div className="space-y-3 pt-2 border-t border-slate-100">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900">Payment &amp; Rounding Rules</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Control bill round-off and checkout settlement flexibility.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {[
-                      {
-                        key: 'enable_round_off',
-                        label: 'Nearest Rupee Round-off',
-                        desc: 'Auto-round payable bill to nearest ₹1'
-                      },
-                      {
-                        key: 'allow_split_payments',
-                        label: 'Allow Split Payments',
-                        desc: 'Accept cash + UPI/card combinations'
-                      },
-                      {
-                        key: 'allow_partial_payments',
-                        label: 'Allow Partial / Hold Due',
-                        desc: 'Enable part-payments & customer Udhar'
-                      }
-                    ].map((chk) => (
-                      <label
-                        key={chk.key}
-                        className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/50 p-3 cursor-pointer hover:bg-slate-50"
-                      >
-                        <input
-                          type="checkbox"
-                          disabled={!canEdit}
-                          checked={Boolean(settings[chk.key])}
-                          onChange={(e) => setSettings({ ...settings, [chk.key]: e.target.checked })}
-                          className="mt-0.5 rounded border-slate-300 text-orange-600"
-                        />
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-slate-800">{chk.label}</div>
-                          <div className="text-[11px] text-slate-500 mt-0.5">{chk.desc}</div>
-                        </div>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Section 4: Invoice Format & Receipt Text */}
-                <div className="space-y-4 pt-2 border-t border-slate-100">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900">Bill Paper &amp; Receipt Layout</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Default thermal/A4 bill layout, header/footer message, and logo display.
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                        Default Paper Width
-                      </label>
-                      <select
-                        disabled={!canEdit}
-                        value={settings.print_paper_width || '80mm'}
-                        onChange={(e) => setSettings({ ...settings, print_paper_width: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                      >
-                        <option value="58mm">58mm Thermal</option>
-                        <option value="80mm">80mm Thermal</option>
-                        <option value="A4">A4 Laser / Tax Invoice</option>
-                      </select>
+                {/* Right Active Billing Configuration Card matching POS Settings */}
+                <div className="lg:col-span-4 lg:sticky lg:top-6 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3 shadow-sm">
+                  <h4 className="font-bold text-sm text-slate-900">Active GST &amp; Billing Summary</h4>
+                  <div className="space-y-2 text-xs text-slate-600">
+                    <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                      <span className="text-slate-400">GSTIN</span>
+                      <span className="font-semibold font-mono text-slate-900">
+                        {settings.gstin || 'Not Set'}
+                      </span>
                     </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                        Receipt Header
-                      </label>
-                      <input
-                        type="text"
-                        disabled={!canEdit}
-                        placeholder="Optional message at bill top"
-                        value={settings.receipt_header || ''}
-                        onChange={(e) => setSettings({ ...settings, receipt_header: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                      />
+                    <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                      <span className="text-slate-400">GST Mode</span>
+                      <span className="font-semibold text-slate-900">
+                        {settings.gst_mode === 'igst' ? 'IGST (Inter-State)' : 'CGST + SGST'}
+                      </span>
                     </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                        Receipt Footer
-                      </label>
-                      <input
-                        type="text"
-                        disabled={!canEdit}
-                        placeholder="e.g. Thank you! Visit again"
-                        value={settings.receipt_footer || ''}
-                        onChange={(e) => setSettings({ ...settings, receipt_footer: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                      />
+                    <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                      <span className="text-slate-400">Menu Pricing Rule</span>
+                      <span className="font-semibold text-slate-900">{pricingLabel}</span>
+                    </div>
+                    <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                      <span className="text-slate-400">Invoice Format</span>
+                      <span className="font-semibold font-mono text-slate-900">
+                        {(settings.invoice_prefix || 'INV').trim() || 'INV'}-00001
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                      <span className="text-slate-400">Bill Paper Size</span>
+                      <span className="font-semibold text-slate-900">
+                        {settings.print_paper_width || '80mm'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                      <span className="text-slate-400">Service Charge</span>
+                      <span className="font-semibold text-slate-900">
+                        {settings.service_charge_enabled
+                          ? `${settings.service_charge_percent ?? 0}%`
+                          : 'Off'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                      <span className="text-slate-400">Packaging Charge</span>
+                      <span className="font-semibold text-slate-900">
+                        {settings.packaging_charge_enabled
+                          ? settings.packaging_charge_type === 'percent'
+                            ? `${settings.packaging_charge_value ?? 0}%`
+                            : `₹${settings.packaging_charge_value ?? 0}`
+                          : 'Off'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                      <span className="text-slate-400">Delivery Charge</span>
+                      <span className="font-semibold text-slate-900">
+                        {settings.delivery_charge_enabled
+                          ? settings.delivery_charge_type === 'percent'
+                            ? `${settings.delivery_charge_value ?? 0}%`
+                            : `₹${settings.delivery_charge_value ?? 0}`
+                          : 'Off'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 py-1.5">
+                      <span className="text-slate-400">Round-off / Split / Hold</span>
+                      <span className="font-semibold text-slate-900">
+                        {[
+                          settings.enable_round_off ? 'Round' : null,
+                          settings.allow_split_payments ? 'Split' : null,
+                          settings.allow_partial_payments ? 'Hold' : null
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'Standard'}
+                      </span>
                     </div>
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {[
-                      {
-                        key: 'show_logo_on_receipt',
-                        label: 'Show Logo on Receipt',
-                        desc: 'Print uploaded restaurant square logo on bills'
-                      },
-                      {
-                        key: 'show_reprint_watermark',
-                        label: 'Mark Reprints as DUPLICATE',
-                        desc: 'Stamp DUPLICATE COPY banner when bill is reprinted'
-                      }
-                    ].map((chk) => (
-                      <label
-                        key={chk.key}
-                        className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/50 p-3 cursor-pointer hover:bg-slate-50"
-                      >
-                        <input
-                          type="checkbox"
-                          disabled={!canEdit}
-                          checked={Boolean(settings[chk.key])}
-                          onChange={(e) => setSettings({ ...settings, [chk.key]: e.target.checked })}
-                          className="mt-0.5 rounded border-slate-300 text-orange-600"
-                        />
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-slate-800">{chk.label}</div>
-                          <div className="text-[11px] text-slate-500 mt-0.5">{chk.desc}</div>
-                        </div>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {canEdit && (
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-6 py-2.5 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 disabled:opacity-50"
-                >
-                  {saving ? 'Saving...' : 'Save Changes'}
-                </button>
-              </div>
-            )}
-          </form>
-        )}
-
-        {tab === 'pos' && canViewSettings && (
-          <form onSubmit={handleSavePosSettings} className="space-y-6">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-6">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">POS Terminal & Kitchen Display Settings</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Customize billing speed, menu tile layout, touch tap behavior, auto-printing, and KOT display thresholds across your restaurant terminals.
+                  <p className="text-xs text-slate-500 leading-relaxed pt-1">
+                    Updated tax rules and charges apply immediately to new POS orders and printed bills.
                   </p>
                 </div>
+              </div>
+              </form>
+
+              {renderFloatingSaveBar({
+                title: 'GST & Billing Rules',
+                meta: `${settings.gst_mode === 'igst' ? 'IGST' : 'CGST + SGST'} · ${pricingLabel} · ${settings.print_paper_width || '80mm'}`,
+                saveLabel: 'Save GST & Billing Rules',
+                busy: saving,
+                formId: 'settings-billing-form'
+              })}
+                </>
+              ) : (
+                <DataTable
+                  title="Configured GST Slabs"
+                  subtitle="Configurable intra-state (CGST+SGST) and inter-state (IGST) tax slabs"
+                  rows={taxRates}
+                  rowKey={(tr) => tr.id}
+                  searchable
+                  searchPlaceholder="Search tax slab name or %..."
+                  searchAccessor={(tr) => `${tr.name} ${tr.rate_percent}`}
+                  toolbarRight={
+                    canEdit ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewTax({ name: '', ratePercent: '5', isDefault: false });
+                          setTaxModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm shrink-0"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Add GST Slab</span>
+                      </button>
+                    ) : undefined
+                  }
+                  columns={[
+                    { key: 'name', header: 'Slab Name', sortValue: (tr) => tr.name, render: (tr) => <span className="font-bold text-slate-900">{tr.name}</span> },
+                    { key: 'rate', header: 'Total GST %', align: 'right', sortValue: (tr) => Number(tr.rate_percent), render: (tr) => <strong>{tr.rate_percent}%</strong> },
+                    { key: 'cgst', header: 'CGST %', align: 'right', render: (tr) => `${tr.cgst_percent}%` },
+                    { key: 'sgst', header: 'SGST %', align: 'right', render: (tr) => `${tr.sgst_percent}%` },
+                    { key: 'igst', header: 'IGST %', align: 'right', render: (tr) => `${tr.igst_percent}%` },
+                    {
+                      key: 'default',
+                      header: 'Default',
+                      align: 'center',
+                      render: (tr) =>
+                        tr.is_default ? (
+                          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800">Default</span>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )
+                    }
+                  ]}
+                />
+              )}
+            </div>
+          );
+        })()}
+
+        {tab === 'pos' && canViewSettings && (
+          <div className="space-y-5 pb-6">
+            <Tabs
+              size="sm"
+              variant="underline"
+              value={posSubTab}
+              onChange={handlePosSubTabChange}
+              tabs={[
+                { id: 'settings' as PosSubTab, label: 'POS & KDS Settings', icon: <SlidersHorizontal className="w-4 h-4" /> },
+                { id: 'printers' as PosSubTab, label: 'Printers & Setup Guide', count: printers.length, icon: <Printer className="w-4 h-4" /> }
+              ]}
+            />
+
+            {posSubTab === 'settings' ? (
+              <>
+                <form id="settings-pos-form" onSubmit={handleSavePosSettings} className="space-y-5">
+                  {renderSectionActionHeader({
+                    title: 'POS Terminal & Kitchen Display Settings',
+                    subtitle: 'Customize billing speed, menu tile layout, touch tap behavior, auto-printing, and KOT display thresholds across your restaurant terminals.',
+                    saveLabel: 'Save POS Settings',
+                    busy: savingPosSettings,
+                    onResetClick: () => {
+                      setPosForm({ ...DEFAULT_POS_FORM });
+                      setSettings((prev: any) => ({
+                        ...prev,
+                        kot_prefix: 'KOT',
+                    order_prefix: 'ORD'
+                  }));
+                },
+                resetLabel: 'Reset Defaults'
+              })}
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-6">
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -1884,41 +2471,9 @@ export function SettingsPage() {
                     ))}
                   </div>
                 </div>
-
-                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                  {canEdit ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPosForm({ ...DEFAULT_POS_FORM });
-                          setSettings((prev: any) => ({
-                            ...prev,
-                            kot_prefix: 'KOT',
-                            order_prefix: 'ORD'
-                          }));
-                        }}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        <RotateCcw className="w-4 h-4" /> Reset Defaults
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={savingPosSettings}
-                        className="px-5 py-2.5 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm"
-                      >
-                        {savingPosSettings ? 'Saving...' : 'Save POS Settings'}
-                      </button>
-                    </>
-                  ) : (
-                    <span className="text-xs text-slate-500">
-                      Only owners or managers with Settings permission can modify POS settings.
-                    </span>
-                  )}
-                </div>
               </div>
 
-              <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3 shadow-sm">
+              <div className="lg:col-span-4 lg:sticky lg:top-6 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3 shadow-sm">
                 <h4 className="font-bold text-sm text-slate-900">Active POS Configuration</h4>
                 <div className="space-y-2 text-xs text-slate-600">
                   <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
@@ -1990,349 +2545,128 @@ export function SettingsPage() {
                 </p>
               </div>
             </div>
-          </form>
-        )}
+            </form>
 
-        {tab === 'taxes' && (
-          <div className="space-y-4">
-            <DataTable
-              title="Configured GST Slabs"
-              subtitle="Configurable intra-state (CGST+SGST) and inter-state (IGST) tax slabs"
-              rows={taxRates}
-              rowKey={(tr) => tr.id}
-              columns={[
-                { key: 'name', header: 'Slab Name', sortValue: (tr) => tr.name, render: (tr) => <span className="font-bold text-slate-900">{tr.name}</span> },
-                { key: 'rate', header: 'Total GST %', align: 'right', sortValue: (tr) => Number(tr.rate_percent), render: (tr) => <strong>{tr.rate_percent}%</strong> },
-                { key: 'cgst', header: 'CGST %', align: 'right', render: (tr) => `${tr.cgst_percent}%` },
-                { key: 'sgst', header: 'SGST %', align: 'right', render: (tr) => `${tr.sgst_percent}%` },
-                { key: 'igst', header: 'IGST %', align: 'right', render: (tr) => `${tr.igst_percent}%` },
-                {
-                  key: 'default',
-                  header: 'Default',
-                  align: 'center',
-                  render: (tr) =>
-                    tr.is_default ? (
-                      <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800">Default</span>
-                    ) : (
-                      <span className="text-xs text-slate-400">—</span>
-                    )
-                }
-              ]}
-            />
-
-            {canEdit && (
-              <form onSubmit={handleAddTaxRate} className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap gap-3 items-end shadow-sm">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Slab Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={newTax.name}
-                    onChange={(e) => setNewTax({ ...newTax, name: e.target.value })}
-                    placeholder="e.g. Restaurant GST 5%"
-                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Rate %</label>
-                  <input
-                    type="number"
-                    required
-                    min="0"
-                    max="100"
-                    step="0.5"
-                    value={newTax.ratePercent}
-                    onChange={(e) => setNewTax({ ...newTax, ratePercent: e.target.value })}
-                    className="w-24 rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                  />
-                </div>
-                <label className="flex items-center gap-2 text-sm pb-2">
-                  <input
-                    type="checkbox"
-                    checked={newTax.isDefault}
-                    onChange={(e) => setNewTax({ ...newTax, isDefault: e.target.checked })}
-                  />
-                  <span>Set as Default</span>
-                </label>
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold"
-                >
-                  <Plus className="w-4 h-4" /> Add GST Slab
-                </button>
-              </form>
-            )}
-          </div>
-        )}
-
-        {tab === 'branches' && (
-          <div className="space-y-4">
-            <DataTable
-              title="Outlet Branches"
-              rows={branches}
-              rowKey={(b) => b.id}
-              searchable
-              searchPlaceholder="Search branch name, code, or city..."
-              searchAccessor={(b) => `${b.name} ${b.code} ${b.city || ''} ${b.state || ''}`}
-              columns={[
-                { key: 'name', header: 'Branch Name', sortValue: (b) => b.name, render: (b) => <span className="font-bold text-slate-900">{b.name}</span> },
-                { key: 'code', header: 'Code', sortValue: (b) => b.code, render: (b) => <span className="text-xs font-mono bg-slate-100 px-2 py-0.5 rounded">{b.code}</span> },
-                { key: 'location', header: 'Location', render: (b) => [b.city, b.state].filter(Boolean).join(', ') || '—' },
-                { key: 'phone', header: 'Phone', render: (b) => b.phone || '—' },
-                {
-                  key: 'default',
-                  header: 'Primary',
-                  align: 'center',
-                  render: (b) => (b.is_default ? <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Primary</span> : '—')
-                }
-              ]}
-            />
-            {canEdit && (
-              <form onSubmit={handleAddBranch} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-sm">
-                <div className="text-sm font-bold text-slate-900">Add New Branch</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
-                  <div>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Branch Name *"
-                      value={newBranch.name}
-                      onChange={(e) => {
-                        setNewBranch({ ...newBranch, name: e.target.value });
-                        setBranchErrors((prev) => ({ ...prev, name: undefined }));
-                      }}
-                      className={`w-full rounded-xl border px-3 py-2 text-sm ${
-                        branchErrors.name ? 'border-red-400' : 'border-slate-300'
-                      }`}
-                    />
-                    {branchErrors.name && <p className="mt-1 text-xs text-red-600">{branchErrors.name}</p>}
-                  </div>
-                  <div>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Code * (e.g. BR2)"
-                      value={newBranch.code}
-                      onChange={(e) => {
-                        setNewBranch({ ...newBranch, code: e.target.value.toUpperCase() });
-                        setBranchErrors((prev) => ({ ...prev, code: undefined }));
-                      }}
-                      className={`w-full rounded-xl border px-3 py-2 text-sm font-mono uppercase ${
-                        branchErrors.code ? 'border-red-400' : 'border-slate-300'
-                      }`}
-                    />
-                    {branchErrors.code && <p className="mt-1 text-xs text-red-600">{branchErrors.code}</p>}
-                  </div>
-                  <div>
-                    <SearchableSelect
-                      size="sm"
-                      value={newBranch.state}
-                      options={INDIAN_STATE_NAMES}
-                      clearable
-                      onChange={(nextState) => {
-                        const validCities = getCitiesForState(nextState);
-                        const keepCity = nextState && validCities.includes(newBranch.city) ? newBranch.city : '';
-                        setNewBranch({ ...newBranch, state: nextState, city: keepCity });
-                      }}
-                      placeholder="State"
-                      searchPlaceholder="Search state..."
-                      ariaLabel="Branch State"
-                    />
-                  </div>
-                  <div>
-                    <SearchableSelect
-                      size="sm"
-                      value={newBranch.city}
-                      options={getCitiesForState(newBranch.state)}
-                      disabled={!newBranch.state}
-                      allowCustom
-                      clearable
-                      onChange={(nextCity) => setNewBranch({ ...newBranch, city: nextCity })}
-                      placeholder={newBranch.state ? 'City' : 'Select state first'}
-                      searchPlaceholder="Search city..."
-                      emptyText="Type your town to add"
-                      ariaLabel="Branch City"
-                    />
-                  </div>
-                  <div>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      placeholder="PIN Code (6 digits)"
-                      value={newBranch.pinCode}
-                      onChange={(e) => {
-                        const clean = sanitizeDigitsInput(e.target.value, 6);
-                        setNewBranch({ ...newBranch, pinCode: clean });
-                        setBranchErrors((prev) => ({ ...prev, pinCode: validatePinCode(clean) }));
-                      }}
-                      className={`w-full rounded-xl border px-3 py-2 text-sm font-mono ${
-                        branchErrors.pinCode ? 'border-red-400' : 'border-slate-300'
-                      }`}
-                    />
-                    {branchErrors.pinCode && <p className="mt-1 text-xs text-red-600">{branchErrors.pinCode}</p>}
-                  </div>
-                  <div>
-                    <input
-                      type="tel"
-                      inputMode="tel"
-                      placeholder="Phone"
-                      value={newBranch.phone}
-                      onChange={(e) => {
-                        setNewBranch({ ...newBranch, phone: sanitizePhoneInput(e.target.value) });
-                        setBranchErrors((prev) => ({ ...prev, phone: undefined }));
-                      }}
-                      onBlur={() =>
-                        setBranchErrors((prev) => ({ ...prev, phone: validateIndianPhone(newBranch.phone) }))
-                      }
-                      className={`w-full rounded-xl border px-3 py-2 text-sm ${
-                        branchErrors.phone ? 'border-red-400' : 'border-slate-300'
-                      }`}
-                    />
-                    {branchErrors.phone && <p className="mt-1 text-xs text-red-600">{branchErrors.phone}</p>}
-                  </div>
-                  <div>
-                    <input
-                      type="email"
-                      placeholder="Branch Email"
-                      value={newBranch.email}
-                      onChange={(e) => {
-                        setNewBranch({ ...newBranch, email: e.target.value });
-                        setBranchErrors((prev) => ({ ...prev, email: undefined }));
-                      }}
-                      onBlur={() =>
-                        setBranchErrors((prev) => ({ ...prev, email: validateEmail(newBranch.email) }))
-                      }
-                      className={`w-full rounded-xl border px-3 py-2 text-sm ${
-                        branchErrors.email ? 'border-red-400' : 'border-slate-300'
-                      }`}
-                    />
-                    {branchErrors.email && <p className="mt-1 text-xs text-red-600">{branchErrors.email}</p>}
-                  </div>
-                  <div>
-                    <button type="submit" className="w-full rounded-xl bg-slate-900 text-white text-sm font-semibold py-2 hover:bg-slate-800">
-                      + Add Branch
-                    </button>
-                  </div>
-                </div>
-              </form>
-            )}
-          </div>
-        )}
-
-        {tab === 'printers' && (
-          <div className="space-y-5">
-            <DataTable
-              title="Configured Printers & Kitchen Stations"
-              rows={printers}
-              rowKey={(p) => p.id}
-              columns={[
-                {
-                  key: 'name',
-                  header: 'Printer Name',
-                  sortValue: (p) => p.name,
-                  render: (p) => (
-                    <div className="flex items-center gap-2">
-                      <Printer className="w-4 h-4 text-orange-600 shrink-0" />
-                      <span className="font-bold text-slate-900">{p.name}</span>
-                    </div>
-                  )
-                },
-                { key: 'type', header: 'Type', sortValue: (p) => p.printer_type, render: (p) => <span className="uppercase text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100">{p.printer_type}</span> },
-                { key: 'station', header: 'Station', render: (p) => p.station_name || 'All' },
-                { key: 'width', header: 'Paper', align: 'center', render: (p) => <span className="font-mono text-xs">{p.paper_width}</span> },
-                { key: 'conn', header: 'Mode', render: (p) => <span className="text-xs text-slate-500">{p.connection_type}</span> },
-                {
-                  key: 'actions',
-                  header: 'Actions',
-                  align: 'right',
-                  render: (p) =>
+            {renderFloatingSaveBar({
+              title: 'POS & KDS Settings',
+              meta: `${posForm.defaultLandingView === 'menu' ? 'Quick Menu' : 'Tables & Floor'} · ${posForm.menuGridDensity} tiles · ${posForm.kdsAutoRefreshSeconds}s refresh`,
+              saveLabel: 'Save POS Settings',
+              busy: savingPosSettings,
+              formId: 'settings-pos-form',
+              onResetClick: () => {
+                setPosForm({ ...DEFAULT_POS_FORM });
+                setSettings((prev: any) => ({
+                  ...prev,
+                  kot_prefix: 'KOT',
+                  order_prefix: 'ORD'
+                }));
+              },
+              resetLabel: 'Reset Defaults'
+            })}
+              </>
+            ) : (
+              <div className="space-y-5">
+                <DataTable
+                  title="Configured Printers & Kitchen Stations"
+                  subtitle="Manage customer receipt, KOT station, and order token printers"
+                  rows={printers}
+                  rowKey={(p) => p.id}
+                  searchable
+                  searchPlaceholder="Search printer name, type, or station..."
+                  searchAccessor={(p) => `${p.name} ${p.printer_type} ${p.station_name || ''} ${p.paper_width}`}
+                  toolbarRight={
                     canEdit ? (
-                      <RowActionsMenu
-                        label={`Actions for ${p.name}`}
-                        items={[
-                          {
-                            key: 'remove',
-                            label: 'Remove Printer',
-                            icon: <Trash2 className="w-3.5 h-3.5" />,
-                            variant: 'danger',
-                            onClick: () => setDeletePrinterTarget(p)
-                          }
-                        ]}
-                      />
-                    ) : null
-                }
-              ]}
-            />
-
-            {canEdit && (
-              <form onSubmit={handleAddPrinter} className="bg-white rounded-2xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-5 gap-3 shadow-sm">
-                <input
-                  type="text"
-                  required
-                  placeholder="Printer Name"
-                  value={newPrinter.name}
-                  onChange={(e) => setNewPrinter({ ...newPrinter, name: e.target.value })}
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewPrinter({
+                            name: '',
+                            printerType: 'receipt',
+                            stationName: '',
+                            paperWidth: '80mm',
+                            isDefault: false
+                          });
+                          setPrinterModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm shrink-0"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Add Printer</span>
+                      </button>
+                    ) : undefined
+                  }
+                  columns={[
+                    {
+                      key: 'name',
+                      header: 'Printer Name',
+                      sortValue: (p) => p.name,
+                      render: (p) => (
+                        <div className="flex items-center gap-2">
+                          <Printer className="w-4 h-4 text-orange-600 shrink-0" />
+                          <span className="font-bold text-slate-900">{p.name}</span>
+                        </div>
+                      )
+                    },
+                    { key: 'type', header: 'Type', sortValue: (p) => p.printer_type, render: (p) => <span className="uppercase text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100">{p.printer_type}</span> },
+                    { key: 'station', header: 'Station', render: (p) => p.station_name || 'All' },
+                    { key: 'width', header: 'Paper', align: 'center', render: (p) => <span className="font-mono text-xs">{p.paper_width}</span> },
+                    { key: 'conn', header: 'Mode', render: (p) => <span className="text-xs text-slate-500">{p.connection_type}</span> },
+                    {
+                      key: 'actions',
+                      header: 'Actions',
+                      align: 'right',
+                      render: (p) =>
+                        canEdit ? (
+                          <RowActionsMenu
+                            label={`Actions for ${p.name}`}
+                            items={[
+                              {
+                                key: 'remove',
+                                label: 'Remove Printer',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                variant: 'danger',
+                                onClick: () => setDeletePrinterTarget(p)
+                              }
+                            ]}
+                          />
+                        ) : null
+                    }
+                  ]}
                 />
-                <select
-                  value={newPrinter.printerType}
-                  onChange={(e) => setNewPrinter({ ...newPrinter, printerType: e.target.value as any })}
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-                >
-                  <option value="receipt">Customer Receipt</option>
-                  <option value="kot">Kitchen KOT</option>
-                  <option value="token">Order Token</option>
-                </select>
-                <input
-                  type="text"
-                  placeholder="Station (e.g. Tandoor)"
-                  value={newPrinter.stationName}
-                  onChange={(e) => setNewPrinter({ ...newPrinter, stationName: e.target.value })}
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
-                <select
-                  value={newPrinter.paperWidth}
-                  onChange={(e) => setNewPrinter({ ...newPrinter, paperWidth: e.target.value as any })}
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-                >
-                  <option value="58mm">58mm</option>
-                  <option value="80mm">80mm</option>
-                  <option value="A4">A4</option>
-                </select>
-                <button type="submit" className="rounded-xl bg-slate-900 text-white text-sm font-semibold py-2">
-                  + Add Printer
-                </button>
-              </form>
-            )}
 
-            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 text-sm text-amber-950 space-y-2">
-              <div className="flex items-center gap-2 font-bold">
-                <Info className="w-5 h-5 text-amber-700" />
-                Thermal Printer Setup Guide (Browser Print vs Silent ESC/POS)
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 text-sm text-amber-950 space-y-2">
+                  <div className="flex items-center gap-2 font-bold">
+                    <Info className="w-5 h-5 text-amber-700" />
+                    Thermal Printer Setup Guide (Browser Print vs Silent ESC/POS)
+                  </div>
+                  <ul className="list-disc pl-5 space-y-1 text-xs leading-relaxed">
+                    <li>
+                      <strong>Browser Printing (Supported Now):</strong> Install your 58mm or 80mm thermal printer OS driver (USB/LAN), set it as your system default printer, disable Headers/Footers and set Margins to None in the browser print dialog.
+                    </li>
+                    <li>
+                      <strong>Silent One-Click Printing:</strong> Standard web browsers require a confirmation dialog for security. True silent background ESC/POS printing to multiple kitchen printers requires a local desktop print-bridge helper (planned phase; not falsely claimed as browser-native).
+                    </li>
+                  </ul>
+                </div>
               </div>
-              <ul className="list-disc pl-5 space-y-1 text-xs leading-relaxed">
-                <li>
-                  <strong>Browser Printing (Supported Now):</strong> Install your 58mm or 80mm thermal printer OS driver (USB/LAN), set it as your system default printer, disable Headers/Footers and set Margins to None in the browser print dialog.
-                </li>
-                <li>
-                  <strong>Silent One-Click Printing:</strong> Standard web browsers require a confirmation dialog for security. True silent background ESC/POS printing to multiple kitchen printers requires a local desktop print-bridge helper (planned phase; not falsely claimed as browser-native).
-                </li>
-              </ul>
-            </div>
+            )}
           </div>
         )}
 
         {tab === 'theme' && canViewSettings && (
-          <div className="space-y-6">
+          <div className="space-y-5 pb-6">
+            {renderSectionActionHeader({
+              title: 'Restaurant UI Theme Customization',
+              subtitle: 'Click any option to preview live across the POS, header, and sidebar. Saving syncs the theme across all devices in your restaurant.',
+              saveLabel: 'Save Theme for Restaurant',
+              busy: savingTheme,
+              onSaveClick: handleSaveTheme,
+              onResetClick: handleResetTheme,
+              resetLabel: 'Reset to Default'
+            })}
+
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-6">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">Restaurant UI Theme Customization</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Click any option to preview live across the POS, header, and sidebar. Saving syncs the theme across all devices in your restaurant.
-                  </p>
-                </div>
 
                 {/* Surface Mode */}
                 <div className="space-y-2.5">
@@ -2494,33 +2828,6 @@ export function SettingsPage() {
                     })}
                   </div>
                 </div>
-
-                {/* Actions */}
-                <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    disabled={!canEdit || savingTheme}
-                    onClick={handleResetTheme}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                  >
-                    <RotateCcw className="w-4 h-4" /> Reset to Default
-                  </button>
-
-                  {canEdit ? (
-                    <button
-                      type="button"
-                      disabled={savingTheme}
-                      onClick={handleSaveTheme}
-                      className="px-5 py-2.5 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm"
-                    >
-                      {savingTheme ? 'Saving Theme...' : 'Save Theme for Restaurant'}
-                    </button>
-                  ) : (
-                    <span className="text-xs text-slate-500">
-                      Only owners or managers with Settings permission can save theme changes.
-                    </span>
-                  )}
-                </div>
               </div>
 
               {/* Live Preview Card */}
@@ -2574,18 +2881,228 @@ export function SettingsPage() {
                 </p>
               </div>
             </div>
+
+            {renderFloatingSaveBar({
+              title: 'Restaurant UI Theme',
+              meta: `${themeForm.mode} mode · ${themeForm.accent} accent · ${themeForm.sidebar} sidebar`,
+              saveLabel: 'Save Theme for Restaurant',
+              busy: savingTheme,
+              onSaveClick: handleSaveTheme,
+              onResetClick: handleResetTheme,
+              resetLabel: 'Reset to Default'
+            })}
           </div>
         )}
 
-        {tab === 'password' && (
-          <div className="max-w-md bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4">
-            <div>
-              <h3 className="font-bold text-slate-900">Change Account Password</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Updating your password signs you out across all sessions.
-              </p>
-            </div>
-            <form onSubmit={handleChangePassword} className="space-y-4">
+        {tab === 'account' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start pb-6">
+            {/* Left 7 cols: Logged-in User Profile */}
+            <form
+              onSubmit={handleSaveUserProfile}
+              className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-6 shadow-sm"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">My User Profile</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Update your personal display name, photo, designation, and contact info.
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-mono font-semibold">
+                  @{session?.username}
+                </span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-5 pb-5 border-b border-slate-100">
+                <div className="relative w-20 h-20 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0">
+                  {session?.photoUrl ? (
+                    <img
+                      src={resolveAssetUrl(session.photoUrl)}
+                      alt={session.fullName || session.username}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span className="text-xl font-extrabold text-slate-700">
+                      {(session?.fullName || session?.username || 'U').slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                  {uploadingUserPhoto && (
+                    <div className="absolute inset-0 bg-white/80 flex items-center justify-center">
+                      <Loader2 className="w-5 h-5 animate-spin text-orange-600" />
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(session?.roles || []).map((r) => (
+                      <span
+                        key={r.id}
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-orange-700 text-[11px] font-bold"
+                      >
+                        <BadgeCheck className="w-3 h-3" />
+                        {r.name}
+                      </span>
+                    ))}
+                    {session?.branchName && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                        <Building2 className="w-3 h-3" />
+                        {session.branchName}
+                      </span>
+                    )}
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold">
+                      <Shield className="w-3 h-3" />
+                      Max Discount: {session?.maxDiscountPercent ?? 0}%
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <label
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 cursor-pointer hover:bg-slate-50 ${
+                        uploadingUserPhoto ? 'opacity-60 pointer-events-none' : ''
+                      }`}
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{uploadingUserPhoto ? 'Uploading...' : 'Change Photo (1:1 Crop)'}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        disabled={uploadingUserPhoto}
+                        onChange={handleUserPhotoPick}
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={userProfileForm.fullName}
+                    onChange={(e) => {
+                      setUserProfileForm({ ...userProfileForm, fullName: e.target.value });
+                      setUserProfileErrors((p) => ({ ...p, fullName: undefined }));
+                    }}
+                    placeholder="Your full name"
+                    className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${
+                      userProfileErrors.fullName ? 'border-red-400' : 'border-slate-300'
+                    }`}
+                  />
+                  {userProfileErrors.fullName && (
+                    <p className="mt-1 text-xs text-red-600">{userProfileErrors.fullName}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Designation / Role Title
+                  </label>
+                  <input
+                    type="text"
+                    value={userProfileForm.designation}
+                    onChange={(e) =>
+                      setUserProfileForm({ ...userProfileForm, designation: e.target.value })
+                    }
+                    placeholder="e.g. Store Owner, Floor Manager"
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Mobile Number</label>
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    value={userProfileForm.mobile}
+                    onChange={(e) => {
+                      setUserProfileForm({
+                        ...userProfileForm,
+                        mobile: sanitizePhoneInput(e.target.value)
+                      });
+                      setUserProfileErrors((p) => ({ ...p, mobile: undefined }));
+                    }}
+                    onBlur={() =>
+                      setUserProfileErrors((p) => ({
+                        ...p,
+                        mobile: userProfileForm.mobile.trim()
+                          ? validateIndianPhone(userProfileForm.mobile.trim())
+                          : undefined
+                      }))
+                    }
+                    placeholder="e.g. 9876543210"
+                    className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${
+                      userProfileErrors.mobile ? 'border-red-400' : 'border-slate-300'
+                    }`}
+                  />
+                  {userProfileErrors.mobile && (
+                    <p className="mt-1 text-xs text-red-600">{userProfileErrors.mobile}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Email Address</label>
+                  <input
+                    type="email"
+                    value={userProfileForm.email}
+                    onChange={(e) => {
+                      setUserProfileForm({ ...userProfileForm, email: e.target.value });
+                      setUserProfileErrors((p) => ({ ...p, email: undefined }));
+                    }}
+                    onBlur={() =>
+                      setUserProfileErrors((p) => ({
+                        ...p,
+                        email: userProfileForm.email.trim()
+                          ? validateEmail(userProfileForm.email.trim())
+                          : undefined
+                      }))
+                    }
+                    placeholder="you@restaurant.in"
+                    className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${
+                      userProfileErrors.email ? 'border-red-400' : 'border-slate-300'
+                    }`}
+                  />
+                  {userProfileErrors.email && (
+                    <p className="mt-1 text-xs text-red-600">{userProfileErrors.email}</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingUserProfile}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 shadow-sm disabled:opacity-60"
+                >
+                  {savingUserProfile ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Saving Profile...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-4 h-4" />
+                      <span>Save User Profile</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+
+            {/* Right 5 cols: Password & Security */}
+            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 shadow-sm">
+              <div className="flex items-start gap-2.5">
+                <KeyRound className="w-5 h-5 text-orange-600 shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Change Password &amp; Security</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Updating your password signs you out across all sessions.
+                  </p>
+                </div>
+              </div>
+              <form onSubmit={handleChangePassword} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Current Password</label>
                 <div className="relative">
@@ -2707,14 +3224,373 @@ export function SettingsPage() {
               <button
                 type="submit"
                 disabled={savingPassword}
-                className="w-full py-2.5 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 disabled:opacity-50"
+                className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 disabled:opacity-50"
               >
                 {savingPassword ? 'Updating...' : 'Update Password'}
               </button>
             </form>
+            </div>
           </div>
         )}
       </div>
+
+      <Modal
+        isOpen={taxModalOpen}
+        onClose={() => !savingTax && setTaxModalOpen(false)}
+        title="Add GST Slab"
+        size="sm"
+      >
+        <form onSubmit={handleAddTaxRate} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Slab Name *</label>
+            <input
+              type="text"
+              required
+              disabled={savingTax}
+              value={newTax.name}
+              onChange={(e) => setNewTax({ ...newTax, name: e.target.value })}
+              placeholder="e.g. Restaurant GST 5%"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Total GST Rate (%) *</label>
+            <input
+              type="number"
+              required
+              min="0"
+              max="100"
+              step="0.5"
+              disabled={savingTax}
+              value={newTax.ratePercent}
+              onChange={(e) => setNewTax({ ...newTax, ratePercent: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono"
+            />
+            <p className="mt-1 text-[11px] text-slate-400">
+              Intra-state auto-splits equally into CGST + SGST; inter-state applies full IGST.
+            </p>
+          </div>
+          <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              disabled={savingTax}
+              checked={newTax.isDefault}
+              onChange={(e) => setNewTax({ ...newTax, isDefault: e.target.checked })}
+              className="rounded border-slate-300 text-orange-600"
+            />
+            <span>Set as default GST slab for new items</span>
+          </label>
+          <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              disabled={savingTax}
+              onClick={() => setTaxModalOpen(false)}
+              className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingTax}
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 shadow-sm disabled:opacity-60"
+            >
+              {savingTax ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Adding Slab...</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="w-4 h-4" />
+                  <span>Add GST Slab</span>
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={branchModalOpen}
+        onClose={() => !savingBranch && setBranchModalOpen(false)}
+        title="Add New Branch"
+        size="md"
+      >
+        <form onSubmit={handleAddBranch} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Branch Name *</label>
+              <input
+                type="text"
+                required
+                disabled={savingBranch}
+                placeholder="e.g. Indiranagar Outlet"
+                value={newBranch.name}
+                onChange={(e) => {
+                  setNewBranch({ ...newBranch, name: e.target.value });
+                  setBranchErrors((prev) => ({ ...prev, name: undefined }));
+                }}
+                className={`w-full rounded-xl border px-3.5 py-2 text-sm ${
+                  branchErrors.name ? 'border-red-400' : 'border-slate-300'
+                }`}
+              />
+              {branchErrors.name && <p className="mt-1 text-xs text-red-600">{branchErrors.name}</p>}
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Branch Code *</label>
+              <input
+                type="text"
+                required
+                disabled={savingBranch}
+                placeholder="e.g. BR2"
+                value={newBranch.code}
+                onChange={(e) => {
+                  setNewBranch({ ...newBranch, code: e.target.value.toUpperCase() });
+                  setBranchErrors((prev) => ({ ...prev, code: undefined }));
+                }}
+                className={`w-full rounded-xl border px-3.5 py-2 text-sm font-mono uppercase ${
+                  branchErrors.code ? 'border-red-400' : 'border-slate-300'
+                }`}
+              />
+              {branchErrors.code && <p className="mt-1 text-xs text-red-600">{branchErrors.code}</p>}
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">State / UT</label>
+              <SearchableSelect
+                value={newBranch.state}
+                options={INDIAN_STATE_NAMES}
+                clearable
+                disabled={savingBranch}
+                onChange={(nextState) => {
+                  const validCities = getCitiesForState(nextState);
+                  const keepCity = nextState && validCities.includes(newBranch.city) ? newBranch.city : '';
+                  setNewBranch({ ...newBranch, state: nextState, city: keepCity });
+                }}
+                placeholder="Select state"
+                searchPlaceholder="Search state..."
+                ariaLabel="Branch State"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">City</label>
+              <SearchableSelect
+                value={newBranch.city}
+                options={getCitiesForState(newBranch.state)}
+                disabled={savingBranch || !newBranch.state}
+                allowCustom
+                clearable
+                onChange={(nextCity) => setNewBranch({ ...newBranch, city: nextCity })}
+                placeholder={newBranch.state ? 'Select city' : 'Select state first'}
+                searchPlaceholder="Search city..."
+                emptyText="Type your town to add"
+                ariaLabel="Branch City"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">PIN Code (6 digits)</label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                disabled={savingBranch}
+                placeholder="e.g. 560038"
+                value={newBranch.pinCode}
+                onChange={(e) => {
+                  const clean = sanitizeDigitsInput(e.target.value, 6);
+                  setNewBranch({ ...newBranch, pinCode: clean });
+                  setBranchErrors((prev) => ({ ...prev, pinCode: validatePinCode(clean) }));
+                }}
+                className={`w-full rounded-xl border px-3.5 py-2 text-sm font-mono ${
+                  branchErrors.pinCode ? 'border-red-400' : 'border-slate-300'
+                }`}
+              />
+              {branchErrors.pinCode && <p className="mt-1 text-xs text-red-600">{branchErrors.pinCode}</p>}
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Phone</label>
+              <input
+                type="tel"
+                inputMode="tel"
+                disabled={savingBranch}
+                placeholder="e.g. 9876543210"
+                value={newBranch.phone}
+                onChange={(e) => {
+                  setNewBranch({ ...newBranch, phone: sanitizePhoneInput(e.target.value) });
+                  setBranchErrors((prev) => ({ ...prev, phone: undefined }));
+                }}
+                onBlur={() =>
+                  setBranchErrors((prev) => ({ ...prev, phone: validateIndianPhone(newBranch.phone) }))
+                }
+                className={`w-full rounded-xl border px-3.5 py-2 text-sm ${
+                  branchErrors.phone ? 'border-red-400' : 'border-slate-300'
+                }`}
+              />
+              {branchErrors.phone && <p className="mt-1 text-xs text-red-600">{branchErrors.phone}</p>}
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-sm font-medium text-slate-700 mb-1">Branch Email</label>
+              <input
+                type="email"
+                disabled={savingBranch}
+                placeholder="branch@restaurant.in"
+                value={newBranch.email}
+                onChange={(e) => {
+                  setNewBranch({ ...newBranch, email: e.target.value });
+                  setBranchErrors((prev) => ({ ...prev, email: undefined }));
+                }}
+                onBlur={() =>
+                  setBranchErrors((prev) => ({ ...prev, email: validateEmail(newBranch.email) }))
+                }
+                className={`w-full rounded-xl border px-3.5 py-2 text-sm ${
+                  branchErrors.email ? 'border-red-400' : 'border-slate-300'
+                }`}
+              />
+              {branchErrors.email && <p className="mt-1 text-xs text-red-600">{branchErrors.email}</p>}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              disabled={savingBranch}
+              onClick={() => setBranchModalOpen(false)}
+              className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingBranch}
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 shadow-sm disabled:opacity-60"
+            >
+              {savingBranch ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Creating Branch...</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="w-4 h-4" />
+                  <span>Create Branch</span>
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={printerModalOpen}
+        onClose={() => !savingPrinter && setPrinterModalOpen(false)}
+        title="Add Printer"
+        size="md"
+      >
+        <form onSubmit={handleAddPrinter} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="sm:col-span-2">
+              <label className="block text-sm font-medium text-slate-700 mb-1">Printer Name *</label>
+              <input
+                type="text"
+                required
+                disabled={savingPrinter}
+                placeholder="e.g. Counter Thermal 80mm"
+                value={newPrinter.name}
+                onChange={(e) => setNewPrinter({ ...newPrinter, name: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Printer Purpose</label>
+              <select
+                disabled={savingPrinter}
+                value={newPrinter.printerType}
+                onChange={(e) => setNewPrinter({ ...newPrinter, printerType: e.target.value as any })}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm bg-white"
+              >
+                <option value="receipt">Customer Receipt</option>
+                <option value="kot">Kitchen KOT</option>
+                <option value="token">Order Token</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Paper Width</label>
+              <select
+                disabled={savingPrinter}
+                value={newPrinter.paperWidth}
+                onChange={(e) => setNewPrinter({ ...newPrinter, paperWidth: e.target.value as any })}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm bg-white"
+              >
+                <option value="58mm">58mm Thermal</option>
+                <option value="80mm">80mm Thermal</option>
+                <option value="A4">A4 Tax Invoice</option>
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Kitchen Station (Optional)
+              </label>
+              <input
+                type="text"
+                disabled={savingPrinter}
+                placeholder="e.g. Main Kitchen, Tandoor, Beverages (leave blank for All)"
+                value={newPrinter.stationName}
+                onChange={(e) => setNewPrinter({ ...newPrinter, stationName: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  disabled={savingPrinter}
+                  checked={newPrinter.isDefault}
+                  onChange={(e) => setNewPrinter({ ...newPrinter, isDefault: e.target.checked })}
+                  className="rounded border-slate-300 text-orange-600"
+                />
+                <span>Set as default printer for this type</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              disabled={savingPrinter}
+              onClick={() => setPrinterModalOpen(false)}
+              className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingPrinter}
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 shadow-sm disabled:opacity-60"
+            >
+              {savingPrinter ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Adding Printer...</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="w-4 h-4" />
+                  <span>Add Printer</span>
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       <ImageCropResizeModal
         file={logoCropFile}
@@ -2728,6 +3604,21 @@ export function SettingsPage() {
         onConfirm={(croppedFile) => {
           setLogoCropFile(null);
           void uploadCroppedLogo(croppedFile);
+        }}
+      />
+
+      <ImageCropResizeModal
+        file={userPhotoCropFile}
+        title="Crop & Resize Profile Photo (1:1)"
+        subtitle="Frame your square user profile photo."
+        confirmLabel="Crop & Save Photo"
+        defaultFitMode="cover"
+        defaultBgColor="transparent"
+        defaultOutputSize={512}
+        onCancel={() => setUserPhotoCropFile(null)}
+        onConfirm={(croppedFile) => {
+          setUserPhotoCropFile(null);
+          void uploadCroppedUserPhoto(croppedFile);
         }}
       />
 

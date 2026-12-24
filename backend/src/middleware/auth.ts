@@ -10,6 +10,10 @@ export interface AuthContext {
   userId: string;
   username: string;
   fullName: string;
+  mobile?: string | null;
+  email?: string | null;
+  photoUrl?: string | null;
+  designation?: string | null;
   scope: 'super_admin' | 'tenant_user';
   tenantId: string | null;
   branchId: string | null;
@@ -70,11 +74,17 @@ export async function loadUserAuthContext(userId: string): Promise<AuthContext |
       user_scope: 'super_admin' | 'tenant_user';
       username: string;
       full_name: string;
+      mobile: string | null;
+      email: string | null;
+      photo_url: string | null;
+      designation: string | null;
       is_active: boolean;
       must_change_password: boolean;
       archived_at: string | null;
     }>(
-      `SELECT id, tenant_id, branch_id, user_scope, username, full_name, is_active, must_change_password, archived_at
+      `SELECT id, tenant_id, branch_id, user_scope, username, full_name,
+              mobile, email, photo_url, designation,
+              is_active, must_change_password, archived_at
        FROM app_users WHERE id = $1`,
       [userId]
     );
@@ -89,6 +99,10 @@ export async function loadUserAuthContext(userId: string): Promise<AuthContext |
         userId: user.id,
         username: user.username,
         fullName: user.full_name,
+        mobile: user.mobile,
+        email: user.email,
+        photoUrl: user.photo_url,
+        designation: user.designation,
         scope: 'super_admin',
         tenantId: null,
         branchId: null,
@@ -238,6 +252,10 @@ export async function loadUserAuthContext(userId: string): Promise<AuthContext |
       userId: user.id,
       username: user.username,
       fullName: user.full_name,
+      mobile: user.mobile,
+      email: user.email,
+      photoUrl: user.photo_url,
+      designation: user.designation,
       scope: 'tenant_user',
       tenantId: tenant.id,
       branchId: user.branch_id,

@@ -128,6 +128,10 @@ export interface SessionData {
   userId: string;
   username: string;
   fullName: string;
+  mobile?: string | null;
+  email?: string | null;
+  photoUrl?: string | null;
+  designation?: string | null;
   scope: 'super_admin' | 'tenant_user';
   tenantId: string | null;
   branchId: string | null;
