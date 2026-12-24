@@ -65,7 +65,7 @@ function resolveDefaultStaleTimeMs(path: string): number {
   if (path.startsWith('/subscriptions/')) return 60_000;
   if (path.startsWith('/reports/')) return 45_000;
   if (path.startsWith('/auth/me')) return 30_000;
-  if (path.startsWith('/tables') || path.startsWith('/orders') || path.startsWith('/kot') || path.startsWith('/billing')) {
+  if (path.startsWith('/tables') || path.startsWith('/orders') || path.startsWith('/pos-drafts') || path.startsWith('/kot') || path.startsWith('/billing')) {
     return 15_000;
   }
   return 20_000;
@@ -73,8 +73,9 @@ function resolveDefaultStaleTimeMs(path: string): number {
 
 const MUTATION_INVALIDATIONS: Array<{ match: string; invalidate: string[] }> = [
   { match: '/menu', invalidate: ['/menu', '/subscriptions'] },
-  { match: '/tables', invalidate: ['/tables', '/orders', '/subscriptions'] },
-  { match: '/orders', invalidate: ['/orders', '/tables', '/kot', '/customers', '/reports', '/subscriptions'] },
+  { match: '/tables', invalidate: ['/tables', '/orders', '/pos-drafts', '/subscriptions'] },
+  { match: '/orders', invalidate: ['/orders', '/pos-drafts', '/tables', '/kot', '/customers', '/reports', '/subscriptions'] },
+  { match: '/pos-drafts', invalidate: ['/pos-drafts'] },
   { match: '/kot', invalidate: ['/kot', '/orders', '/tables'] },
   { match: '/billing', invalidate: ['/billing', '/orders', '/tables', '/kot', '/customers', '/reports'] },
   { match: '/customers', invalidate: ['/customers', '/orders', '/tables', '/kot', '/billing', '/reports'] },

@@ -72,11 +72,108 @@ type PosPendingOp =
       itemId: string;
     };
 
+interface DraftLineItem {
+  clientLineId: string;
+  menuItemId: string;
+  variantId: string | null;
+  modifierOptionIds: string[];
+  quantity: number;
+  customUnitPrice: number | null;
+  itemNotes: string | null;
+  itemName: string;
+  variantName: string | null;
+  unitPrice: number;
+  modifiersUnitTotal: number;
+  modifiers: Array<{ id: string; modifier_name: string; option_name: string; price_delta: number }>;
+  taxRatePercent: number;
+  taxInclusive: boolean;
+}
+
+interface LocalDraftState {
+  id: string | null;
+  orderType: 'dine_in' | 'takeaway' | 'delivery';
+  tableId: string | null;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  customerGstin: string;
+  deliveryAddress: string;
+  orderNotes: string;
+  taxMode: 'cgst_sgst' | 'igst';
+  discountType: 'none' | 'percent' | 'fixed';
+  discountValue: number;
+  discountReason: string | null;
+  serviceChargeOverride: boolean | null;
+  packagingChargeOverride: number | null;
+  deliveryChargeOverride: number | null;
+  items: DraftLineItem[];
+}
+
+function makeClientLineId() {
+  return `line-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function makeCheckoutIdempKey() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `chk-${crypto.randomUUID()}`;
+  }
+  return `chk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function hydrateLocalDraftFromServer(srv: any, fallbackTaxMode: 'cgst_sgst' | 'igst' = 'cgst_sgst'): LocalDraftState {
+  const rawItems = Array.isArray(srv?.items) ? srv.items : [];
+  return {
+    id: srv?.id || null,
+    orderType: srv?.order_type || 'dine_in',
+    tableId: srv?.table_id || null,
+    customerId: srv?.customer_id || '',
+    customerName: srv?.customer_name || '',
+    customerPhone: srv?.customer_phone || '',
+    customerGstin: srv?.customer_gstin || '',
+    deliveryAddress: srv?.delivery_address || '',
+    orderNotes: srv?.order_notes || '',
+    taxMode: srv?.tax_mode === 'igst' ? 'igst' : fallbackTaxMode,
+    discountType:
+      srv?.discount_type === 'percent' || srv?.discount_type === 'fixed' ? srv.discount_type : 'none',
+    discountValue: Number(srv?.discount_value || 0),
+    discountReason: srv?.discount_reason || null,
+    serviceChargeOverride:
+      srv?.service_charge_override === true || srv?.service_charge_override === false
+        ? srv.service_charge_override
+        : null,
+    packagingChargeOverride:
+      srv?.packaging_charge_override !== null && srv?.packaging_charge_override !== undefined
+        ? Number(srv.packaging_charge_override)
+        : null,
+    deliveryChargeOverride:
+      srv?.delivery_charge_override !== null && srv?.delivery_charge_override !== undefined
+        ? Number(srv.delivery_charge_override)
+        : null,
+    items: rawItems.map((it: any) => ({
+      clientLineId: it.id || makeClientLineId(),
+      menuItemId: it.menu_item_id,
+      variantId: it.variant_id || null,
+      modifierOptionIds: Array.isArray(it.modifiers) ? it.modifiers.map((m: any) => m.id).filter(Boolean) : [],
+      quantity: Number(it.quantity || 1),
+      customUnitPrice: null,
+      itemNotes: it.item_notes || null,
+      itemName: it.item_name_snapshot,
+      variantName: it.variant_name_snapshot || null,
+      unitPrice: Number(it.unit_price || 0),
+      modifiersUnitTotal: Number(it.modifiers_unit_total || 0),
+      modifiers: Array.isArray(it.modifiers) ? it.modifiers : [],
+      taxRatePercent: Number(it.tax_rate_percent || 0),
+      taxInclusive: Boolean(it.tax_inclusive)
+    }))
+  };
+}
+
 function getInitialPosWorkspace() {
   const cats = api.peek<any[]>('/menu/categories?activeOnly=true');
   const items = api.peek<any[]>('/menu/items?available=true');
   const tbls = api.peek<any[]>('/tables');
   const activeOrds = api.peek<{ items: any[] }>('/orders?activeOnly=true&limit=100');
+  const draftsPeek = api.peek<any[]>('/pos-drafts');
   const heldOrds = api.peek<{ items: any[] }>('/orders?heldOnly=true&limit=100');
   const takeawayRes = api.peek<{ items: any[]; total?: number }>('/orders?orderType=takeaway&limit=100');
   const deliveryRes = api.peek<{ items: any[]; total?: number }>('/orders?orderType=delivery&limit=100');
@@ -96,6 +193,7 @@ function getInitialPosWorkspace() {
     menuItems: items || [],
     tables: tbls || [],
     activeOrders: activeOrds?.items || [],
+    posDrafts: draftsPeek || [],
     heldOrders: heldOrds?.items || [],
     tdOrders: combinedTd,
     tdSummary: {
@@ -141,6 +239,10 @@ export function PosPage() {
   });
   const mutationQueueRef = useRef<Promise<void>>(Promise.resolve());
   const activeSyncOpsRef = useRef(0);
+  const activeDraftRef = useRef<LocalDraftState | null>(null);
+  const draftSyncTimerRef = useRef<number | null>(null);
+  const draftVersionRef = useRef(0);
+  const checkoutKeyRef = useRef<string | null>(null);
 
   const [initialWarm] = useState(getInitialPosWorkspace);
   const [loading, setLoading] = useState(!initialWarm.ready);
@@ -149,21 +251,27 @@ export function PosPage() {
   const [orderLoadError, setOrderLoadError] = useState<{ orderId: string; message: string } | null>(null);
   const [pendingOrderLabel, setPendingOrderLabel] = useState('');
   const [busy, setBusy] = useState(false);
+  const [checkoutMode, setCheckoutMode] = useState<'kot' | 'bill' | null>(null);
 
   const [categories, setCategories] = useState<any[]>(initialWarm.categories);
   const [menuItems, setMenuItems] = useState<any[]>(initialWarm.menuItems);
   const [tables, setTables] = useState<any[]>(initialWarm.tables);
   const [activeOrders, setActiveOrders] = useState<any[]>(initialWarm.activeOrders);
+  const [posDrafts, setPosDrafts] = useState<any[]>(initialWarm.posDrafts);
   const [heldOrders, setHeldOrders] = useState<any[]>(initialWarm.heldOrders);
   const [collectingOrderId, setCollectingOrderId] = useState<string | null>(null);
   const [tdOrders, setTdOrders] = useState<any[]>(initialWarm.tdOrders);
   const [tdSummary, setTdSummary] = useState(initialWarm.tdSummary);
-  const [tdFilter, setTdFilter] = useState<'all' | 'takeaway' | 'delivery' | 'hold'>('all');
+  const [tdFilter, setTdFilter] = useState<'all' | 'takeaway' | 'delivery' | 'drafts' | 'hold'>('all');
   const [tdSearch, setTdSearch] = useState('');
   const [customers, setCustomers] = useState<any[]>(initialWarm.customers);
   const [totalCustomers, setTotalCustomers] = useState<number>(initialWarm.totalCustomers);
 
   const [committedOrder, setCommittedOrderState] = useState<any>(null);
+  const [activeDraft, setActiveDraftState] = useState<LocalDraftState | null>(null);
+  const [draftSaveState, setDraftSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [deleteDraftTarget, setDeleteDraftTarget] = useState<any>(null);
+  const [deletingDraft, setDeletingDraft] = useState(false);
   const [pendingOps, setPendingOps] = useState<PosPendingOp[]>([]);
   const [syncingCount, setSyncingCount] = useState(0);
   const [orderType, setOrderType] = useState<'dine_in' | 'takeaway' | 'delivery'>(
@@ -248,14 +356,159 @@ export function PosPage() {
       order
     };
     setCommittedOrderState(order);
+    if (order) {
+      if (draftSyncTimerRef.current !== null) {
+        window.clearTimeout(draftSyncTimerRef.current);
+        draftSyncTimerRef.current = null;
+      }
+      activeDraftRef.current = null;
+      setActiveDraftState(null);
+      setDraftSaveState('idle');
+    }
   };
 
-  const resetOrderSession = (initialOrder: any | null = null) => {
+  const setLocalDraft = (draft: LocalDraftState | null) => {
+    activeDraftRef.current = draft;
+    setActiveDraftState(draft);
+    if (!draft) {
+      setDraftSaveState('idle');
+    }
+  };
+
+  const resetOrderSession = (initialOrder: any | null = null, initialDraft: LocalDraftState | null = null) => {
+    if (draftSyncTimerRef.current !== null) {
+      window.clearTimeout(draftSyncTimerRef.current);
+      draftSyncTimerRef.current = null;
+    }
     const sid = ++orderSessionRef.current;
+    draftVersionRef.current += 1;
+    checkoutKeyRef.current = null;
     sessionCommittedRef.current = { sessionId: sid, order: initialOrder };
     setCommittedOrderState(initialOrder);
+    setLocalDraft(initialOrder ? null : initialDraft);
     setPendingOps([]);
     return sid;
+  };
+
+  const syncTempDraftToServer = async (sessionId: number, version: number, snapshot: LocalDraftState) => {
+    if (orderSessionRef.current !== sessionId || sessionCommittedRef.current.order) return;
+    const hasContent =
+      snapshot.items.length > 0 ||
+      Boolean(snapshot.customerId || snapshot.customerName.trim() || snapshot.customerPhone.trim() || snapshot.orderNotes.trim() || snapshot.deliveryAddress.trim()) ||
+      (snapshot.discountType !== 'none' && snapshot.discountValue > 0);
+
+    setDraftSaveState('saving');
+    try {
+      if (!hasContent) {
+        if (snapshot.id) {
+          await api.delete(`/pos-drafts/${snapshot.id}`);
+          setPosDrafts((prev) => prev.filter((d) => d.id !== snapshot.id));
+        }
+        if (orderSessionRef.current === sessionId && activeDraftRef.current && draftVersionRef.current === version) {
+          const cleared = { ...activeDraftRef.current, id: null };
+          activeDraftRef.current = cleared;
+          setActiveDraftState(cleared);
+          setDraftSaveState('idle');
+        }
+        return;
+      }
+
+      const saved = await api.put<any>('/pos-drafts', {
+        id: snapshot.id || null,
+        orderType: snapshot.orderType,
+        tableId: snapshot.orderType === 'dine_in' ? snapshot.tableId : null,
+        customerId: snapshot.customerId || null,
+        customerName: snapshot.customerName.trim() || null,
+        customerPhone: snapshot.customerPhone.trim() || null,
+        customerGstin: snapshot.customerGstin.trim().toUpperCase() || null,
+        deliveryAddress: snapshot.deliveryAddress.trim() || null,
+        orderNotes: snapshot.orderNotes.trim() || null,
+        taxMode: snapshot.taxMode,
+        discountType: snapshot.discountType,
+        discountValue: snapshot.discountValue,
+        discountReason: snapshot.discountReason,
+        serviceChargeOverride: snapshot.serviceChargeOverride,
+        packagingChargeOverride: snapshot.packagingChargeOverride,
+        deliveryChargeOverride: snapshot.deliveryChargeOverride,
+        items: snapshot.items.map((it) => ({
+          clientLineId: it.clientLineId,
+          menuItemId: it.menuItemId,
+          variantId: it.variantId,
+          modifierOptionIds: it.modifierOptionIds,
+          quantity: it.quantity,
+          customUnitPrice: it.customUnitPrice,
+          itemNotes: it.itemNotes
+        }))
+      });
+
+      if (saved && saved.id) {
+        setPosDrafts((prev) => {
+          const others = prev.filter(
+            (d) =>
+              d.id !== saved.id &&
+              !(saved.order_type === 'dine_in' && saved.table_id && d.table_id === saved.table_id)
+          );
+          return [saved, ...others];
+        });
+        if (orderSessionRef.current === sessionId && activeDraftRef.current && !sessionCommittedRef.current.order) {
+          const updatedDraft = { ...activeDraftRef.current, id: saved.id };
+          activeDraftRef.current = updatedDraft;
+          setActiveDraftState(updatedDraft);
+        }
+      }
+      if (orderSessionRef.current === sessionId) {
+        setDraftSaveState('saved');
+      }
+    } catch {
+      if (orderSessionRef.current === sessionId && !sessionCommittedRef.current.order) {
+        setDraftSaveState('error');
+      }
+    }
+  };
+
+  const mutateActiveDraft = (
+    updater: (cur: LocalDraftState) => LocalDraftState,
+    immediate = false
+  ) => {
+    const cur: LocalDraftState = activeDraftRef.current || {
+      id: null,
+      orderType,
+      tableId: orderType === 'dine_in' ? selectedTableId || null : null,
+      customerId: selectedCustomerId,
+      customerName,
+      customerPhone,
+      customerGstin,
+      deliveryAddress,
+      orderNotes,
+      taxMode: 'cgst_sgst',
+      discountType: 'none',
+      discountValue: 0,
+      discountReason: null,
+      serviceChargeOverride: null,
+      packagingChargeOverride: null,
+      deliveryChargeOverride: null,
+      items: []
+    };
+    const next = updater(cur);
+    const sid = orderSessionRef.current;
+    const nextVersion = ++draftVersionRef.current;
+    checkoutKeyRef.current = null;
+    activeDraftRef.current = next;
+    setActiveDraftState(next);
+
+    if (draftSyncTimerRef.current !== null) {
+      window.clearTimeout(draftSyncTimerRef.current);
+      draftSyncTimerRef.current = null;
+    }
+
+    if (immediate) {
+      void syncTempDraftToServer(sid, nextVersion, next);
+    } else {
+      draftSyncTimerRef.current = window.setTimeout(() => {
+        draftSyncTimerRef.current = null;
+        void syncTempDraftToServer(sid, nextVersion, next);
+      }, 220);
+    }
   };
 
   const isOrderSyncing = syncingCount > 0 || pendingOps.length > 0;
@@ -283,11 +536,12 @@ export function PosPage() {
     try {
       const liveOpts = forceRefresh ? { forceRefresh: true } : { staleTimeMs: 5_000 };
       const staticOpts = forceRefresh ? { forceRefresh: true } : undefined;
-      const [cats, items, tbls, ords, heldRes, takeawayRes, deliveryRes, custs] = await Promise.all([
+      const [cats, items, tbls, ords, draftsRes, heldRes, takeawayRes, deliveryRes, custs] = await Promise.all([
         api.get<any[]>('/menu/categories?activeOnly=true', staticOpts),
         api.get<any[]>('/menu/items?available=true', staticOpts),
         api.get<any[]>('/tables', liveOpts),
         api.get<{ items: any[] }>('/orders?activeOnly=true&limit=100', liveOpts),
+        api.get<any[]>('/pos-drafts', liveOpts).catch(() => []),
         api.get<{ items: any[] }>('/orders?heldOnly=true&limit=100', liveOpts).catch(() => ({ items: [] })),
         api.get<{ items: any[]; total?: number }>('/orders?orderType=takeaway&limit=100', liveOpts),
         api.get<{ items: any[]; total?: number }>('/orders?orderType=delivery&limit=100', liveOpts),
@@ -300,6 +554,7 @@ export function PosPage() {
       setMenuItems(items);
       setTables(tbls);
       setActiveOrders(ords.items || []);
+      setPosDrafts(Array.isArray(draftsRes) ? draftsRes : []);
       setHeldOrders(heldRes.items || []);
       const takeawayItems = takeawayRes.items || [];
       const deliveryItems = deliveryRes.items || [];
@@ -339,32 +594,204 @@ export function PosPage() {
 
   useEffect(() => {
     loadWorkspace(undefined, initialWarm.ready);
+    return () => {
+      if (draftSyncTimerRef.current !== null) {
+        window.clearTimeout(draftSyncTimerRef.current);
+      }
+    };
   }, []);
 
-  // Build live optimistic view of the active order so UI responds at 0ms even on slow networks
+  // Build live view of either committed order OR temp draft so UI updates instantaneously at 0ms
   const selectedOrder = useMemo(() => {
+    if (!committedOrder) {
+      if (!activeDraft && posView !== 'menu') return null;
+      const draftObj: LocalDraftState = activeDraft || {
+        id: null,
+        orderType,
+        tableId: orderType === 'dine_in' ? selectedTableId || null : null,
+        customerId: selectedCustomerId,
+        customerName,
+        customerPhone,
+        customerGstin,
+        deliveryAddress,
+        orderNotes,
+        taxMode: 'cgst_sgst',
+        discountType: 'none',
+        discountValue: 0,
+        discountReason: null,
+        serviceChargeOverride: null,
+        packagingChargeOverride: null,
+        deliveryChargeOverride: null,
+        items: []
+      };
+
+      const hasAnyDraftState =
+        draftObj.items.length > 0 ||
+        Boolean(draftObj.id || draftObj.customerName.trim() || draftObj.customerPhone.trim() || draftObj.orderNotes.trim());
+      if (!hasAnyDraftState) return null;
+
+      const currentTable = tables.find((t) => t.id === draftObj.tableId);
+      const effectiveOrderType = draftObj.orderType;
+      const gstPricingMode = billingSettings?.gstPricingMode || 'product_wise';
+
+      let subtotal = 0;
+      const computedItems = draftObj.items.map((it) => {
+        const lineGross = (Number(it.unitPrice || 0) + Number(it.modifiersUnitTotal || 0)) * Number(it.quantity || 0);
+        subtotal += lineGross;
+        const rate = Number(it.taxRatePercent || 0);
+        const itemTaxIncl =
+          gstPricingMode === 'included'
+            ? true
+            : gstPricingMode === 'excluded'
+            ? false
+            : Boolean(it.taxInclusive);
+        const lineTotal = itemTaxIncl ? lineGross : lineGross * (1 + rate / 100);
+        return {
+          id: it.clientLineId,
+          _isDraftItem: true,
+          menu_item_id: it.menuItemId,
+          variant_id: it.variantId,
+          item_name_snapshot: it.itemName,
+          variant_name_snapshot: it.variantName,
+          modifiers: it.modifiers || [],
+          unit_price: Number(it.unitPrice || 0).toFixed(2),
+          modifiers_unit_total: Number(it.modifiersUnitTotal || 0).toFixed(2),
+          tax_rate_percent: String(rate),
+          tax_inclusive: itemTaxIncl,
+          quantity: it.quantity,
+          kot_sent_qty: 0,
+          prep_status: 'pending',
+          item_notes: it.itemNotes,
+          line_total: lineTotal.toFixed(2)
+        };
+      });
+
+      const billDiscAmt =
+        draftObj.discountType === 'percent'
+          ? Math.min(subtotal, (subtotal * Number(draftObj.discountValue || 0)) / 100)
+          : draftObj.discountType === 'fixed'
+          ? Math.min(subtotal, Math.max(0, Number(draftObj.discountValue || 0)))
+          : 0;
+      const discRatio = subtotal > 0 ? Math.max(0, subtotal - billDiscAmt) / subtotal : 1;
+
+      let taxableAmt = 0;
+      let taxTotal = 0;
+      for (const it of computedItems) {
+        const lineGross =
+          (Number(it.unit_price || 0) + Number(it.modifiers_unit_total || 0)) * Number(it.quantity || 0);
+        const netLine = lineGross * discRatio;
+        const rate = Number(it.tax_rate_percent || 0);
+        if (it.tax_inclusive && rate > 0) {
+          const baseLine = netLine / (1 + rate / 100);
+          taxableAmt += baseLine;
+          taxTotal += netLine - baseLine;
+        } else {
+          taxableAmt += netLine;
+          taxTotal += netLine * (rate / 100);
+        }
+      }
+
+      const postDiscBase = Math.max(0, subtotal - billDiscAmt);
+      let serviceChargeAmt = 0;
+      if (subtotal > 0) {
+        const svcPct = Number(billingSettings?.serviceChargePercent || 0);
+        const svcAllowed =
+          draftObj.serviceChargeOverride === true
+            ? true
+            : draftObj.serviceChargeOverride === false
+            ? false
+            : Boolean(billingSettings?.serviceChargeEnabled) &&
+              (!billingSettings?.serviceChargeDineInOnly || effectiveOrderType === 'dine_in');
+        if (svcAllowed && svcPct > 0 && postDiscBase > 0) {
+          serviceChargeAmt = Number(((postDiscBase * svcPct) / 100).toFixed(2));
+        }
+      }
+
+      let packagingChargeAmt = 0;
+      if (subtotal > 0) {
+        if (draftObj.packagingChargeOverride !== null && draftObj.packagingChargeOverride !== undefined) {
+          packagingChargeAmt = Math.max(0, Number(draftObj.packagingChargeOverride));
+        } else if (billingSettings?.packagingChargeEnabled) {
+          const pkgApplies =
+            billingSettings.packagingChargeApplyTo === 'all' ||
+            effectiveOrderType === 'takeaway' ||
+            effectiveOrderType === 'delivery';
+          const val = Number(billingSettings.packagingChargeValue || 0);
+          if (pkgApplies && val > 0) {
+            packagingChargeAmt =
+              billingSettings.packagingChargeType === 'percent'
+                ? Number(((postDiscBase * val) / 100).toFixed(2))
+                : val;
+          }
+        }
+      }
+
+      let deliveryChargeAmt = 0;
+      if (subtotal > 0) {
+        if (draftObj.deliveryChargeOverride !== null && draftObj.deliveryChargeOverride !== undefined) {
+          deliveryChargeAmt = Math.max(0, Number(draftObj.deliveryChargeOverride));
+        } else if (billingSettings?.deliveryChargeEnabled && effectiveOrderType === 'delivery') {
+          const freeAbove = billingSettings.deliveryChargeFreeAbove;
+          const isFree = freeAbove !== null && freeAbove > 0 && postDiscBase >= freeAbove;
+          const val = Number(billingSettings.deliveryChargeValue || 0);
+          if (!isFree && val > 0) {
+            deliveryChargeAmt =
+              billingSettings.deliveryChargeType === 'percent'
+                ? Number(((postDiscBase * val) / 100).toFixed(2))
+                : val;
+          }
+        }
+      }
+
+      const estRawGrand = Math.max(
+        0,
+        taxableAmt + taxTotal + serviceChargeAmt + packagingChargeAmt + deliveryChargeAmt
+      );
+      const estGrand =
+        billingSettings?.enableRoundOff !== false ? Math.round(estRawGrand) : Number(estRawGrand.toFixed(2));
+
+      return {
+        id: draftObj.id || '__temp_draft__',
+        _isTempDraft: true,
+        order_number: null,
+        order_serial_number: null,
+        order_type: effectiveOrderType,
+        status: 'draft',
+        table_id: draftObj.tableId,
+        table_number: currentTable?.table_number || null,
+        customer_id: draftObj.customerId || null,
+        customer_name: draftObj.customerName.trim() || null,
+        customer_phone: draftObj.customerPhone.trim() || null,
+        customer_gstin: draftObj.customerGstin.trim() || null,
+        delivery_address: draftObj.deliveryAddress.trim() || null,
+        order_notes: draftObj.orderNotes.trim() || null,
+        tax_mode: draftObj.taxMode,
+        discount_type: draftObj.discountType,
+        discount_value: String(draftObj.discountValue || 0),
+        discount_reason: draftObj.discountReason || null,
+        item_discount_total: '0.00',
+        bill_discount_total: billDiscAmt.toFixed(2),
+        discount_amount: billDiscAmt.toFixed(2),
+        service_charge_override: draftObj.serviceChargeOverride,
+        packaging_charge_override: draftObj.packagingChargeOverride,
+        delivery_charge_override: draftObj.deliveryChargeOverride,
+        subtotal: subtotal.toFixed(2),
+        taxable_amount: taxableAmt.toFixed(2),
+        cgst_amount: (taxTotal / 2).toFixed(2),
+        sgst_amount: (taxTotal / 2).toFixed(2),
+        igst_amount: taxTotal.toFixed(2),
+        service_charge_amount: serviceChargeAmt.toFixed(2),
+        packaging_charge_amount: packagingChargeAmt.toFixed(2),
+        delivery_charge_amount: deliveryChargeAmt.toFixed(2),
+        grand_total: estGrand.toFixed(2),
+        items: computedItems
+      };
+    }
+
     if (pendingOps.length === 0) return committedOrder;
 
     const currentTable = tables.find((t) => t.id === selectedTableId);
-    const base = committedOrder
-      ? { ...committedOrder, items: [...(committedOrder.items || [])] }
-      : {
-          id: '__optimistic__',
-          order_number: pendingOrderLabel || 'New Order',
-          order_type: orderType,
-          status: 'draft',
-          table_id: orderType === 'dine_in' ? selectedTableId || null : null,
-          table_number: currentTable?.table_number || null,
-          customer_id: selectedCustomerId || null,
-          customer_name: customerName.trim() || null,
-          customer_phone: customerPhone.trim() || null,
-          order_notes: orderNotes.trim() || null,
-          tax_mode: 'cgst_sgst',
-          discount_amount: '0.00',
-          service_charge_amount: '0.00',
-          items: [],
-          _optimistic: true
-        };
+    const base = { ...committedOrder, items: [...(committedOrder.items || [])] };
 
     let items = [...(base.items || [])];
 
@@ -517,14 +944,17 @@ export function PosPage() {
     };
   }, [
     committedOrder,
+    activeDraft,
+    posView,
     pendingOps,
     tables,
     selectedTableId,
-    pendingOrderLabel,
     orderType,
     selectedCustomerId,
     customerName,
     customerPhone,
+    customerGstin,
+    deliveryAddress,
     billingSettings,
     orderNotes
   ]);
@@ -536,24 +966,28 @@ export function PosPage() {
   useEffect(() => {
     if (!platformCaps.showShortcuts) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      const hasCheckoutItems = Boolean(selectedOrder && (selectedOrder.items || []).some((i: any) => i.prep_status !== 'cancelled'));
+      const ticketLocked = Boolean(committedOrder && ['paid', 'cancelled', 'partially_paid'].includes(committedOrder.status));
       if (e.key === 'F2' || ((e.metaKey || e.ctrlKey) && e.key === '/')) {
         e.preventDefault();
         searchInputRef.current?.focus();
       } else if (
         (e.key === 'F9' || (e.altKey && e.code === 'KeyK')) &&
-        committedOrder &&
+        hasCheckoutItems &&
+        !busy &&
         !isOrderSyncing &&
-        hasPermission('kot:send') &&
-        !['paid', 'cancelled', 'partially_paid'].includes(committedOrder.status)
+        !ticketLocked &&
+        hasPermission('kot:send')
       ) {
         e.preventDefault();
         handleSendKot();
       } else if (
         (e.key === 'F10' || (e.altKey && e.code === 'KeyP')) &&
-        committedOrder &&
+        hasCheckoutItems &&
+        !busy &&
         !isOrderSyncing &&
-        hasPermission('billing:generate_invoice') &&
-        !['paid', 'cancelled', 'partially_paid'].includes(committedOrder.status)
+        !ticketLocked &&
+        hasPermission('billing:generate_invoice')
       ) {
         e.preventDefault();
         handleOpenBilling();
@@ -561,7 +995,7 @@ export function PosPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [committedOrder, isOrderSyncing, platformCaps.showShortcuts]);
+  }, [committedOrder, activeDraft, selectedOrder, busy, isOrderSyncing, platformCaps.showShortcuts]);
 
   const handleManualRefresh = async () => {
     if (refreshing || isOrderSyncing) return;
@@ -641,8 +1075,37 @@ export function PosPage() {
     setOrderLoading(false);
     setOrderLoadError(null);
     setPendingOrderLabel('');
-    resetOrderSession(null);
-    clearDraftCustomer();
+    const existingTableDraft = posDrafts.find(
+      (d) => d.order_type === 'dine_in' && d.table_id === table.id
+    );
+    const hydratedDraft: LocalDraftState = existingTableDraft
+      ? hydrateLocalDraftFromServer(existingTableDraft)
+      : {
+          id: null,
+          orderType: 'dine_in',
+          tableId: table.id,
+          customerId: '',
+          customerName: '',
+          customerPhone: '',
+          customerGstin: '',
+          deliveryAddress: '',
+          orderNotes: '',
+          taxMode: 'cgst_sgst',
+          discountType: 'none',
+          discountValue: 0,
+          discountReason: null,
+          serviceChargeOverride: null,
+          packagingChargeOverride: null,
+          deliveryChargeOverride: null,
+          items: []
+        };
+    resetOrderSession(null, hydratedDraft);
+    setSelectedCustomerId(hydratedDraft.customerId);
+    setCustomerName(hydratedDraft.customerName);
+    setCustomerPhone(hydratedDraft.customerPhone);
+    setCustomerGstin(hydratedDraft.customerGstin);
+    setDeliveryAddress(hydratedDraft.deliveryAddress);
+    setOrderNotes(hydratedDraft.orderNotes);
     setOrderType('dine_in');
     setSelectedTableId(table.id);
     setPosView('menu');
@@ -653,7 +1116,29 @@ export function PosPage() {
     setOrderLoading(false);
     setOrderLoadError(null);
     setPendingOrderLabel('');
-    resetOrderSession(null);
+    const freshDraft: LocalDraftState | null =
+      type === 'dine_in'
+        ? null
+        : {
+            id: null,
+            orderType: type,
+            tableId: null,
+            customerId: '',
+            customerName: '',
+            customerPhone: '',
+            customerGstin: '',
+            deliveryAddress: '',
+            orderNotes: '',
+            taxMode: 'cgst_sgst',
+            discountType: 'none',
+            discountValue: 0,
+            discountReason: null,
+            serviceChargeOverride: null,
+            packagingChargeOverride: null,
+            deliveryChargeOverride: null,
+            items: []
+          };
+    resetOrderSession(null, freshDraft);
     clearDraftCustomer();
     setOrderType(type);
     if (type !== 'dine_in') {
@@ -661,6 +1146,55 @@ export function PosPage() {
       setPosView('menu');
     } else {
       setPosView('tables');
+    }
+  };
+
+  const openSavedDraft = (srvDraft: any) => {
+    ++orderRequestSeqRef.current;
+    setOrderLoading(false);
+    setOrderLoadError(null);
+    setPendingOrderLabel('');
+    const hydratedDraft = hydrateLocalDraftFromServer(srvDraft);
+    resetOrderSession(null, hydratedDraft);
+    setOrderType(hydratedDraft.orderType);
+    setSelectedTableId(hydratedDraft.tableId || '');
+    setSelectedCustomerId(hydratedDraft.customerId);
+    setCustomerName(hydratedDraft.customerName);
+    setCustomerPhone(hydratedDraft.customerPhone);
+    setCustomerGstin(hydratedDraft.customerGstin);
+    setDeliveryAddress(hydratedDraft.deliveryAddress);
+    setOrderNotes(hydratedDraft.orderNotes);
+    setPosView('menu');
+  };
+
+  const handleConfirmDeleteDraft = async () => {
+    if (!deleteDraftTarget || deletingDraft) return;
+    setDeletingDraft(true);
+    try {
+      const targetId = deleteDraftTarget.id && deleteDraftTarget.id !== '__temp_draft__' ? deleteDraftTarget.id : null;
+      if (targetId) {
+        await api.delete(`/pos-drafts/${targetId}`);
+        setPosDrafts((prev) => prev.filter((d) => d.id !== targetId));
+      }
+      if (
+        !committedOrder &&
+        activeDraftRef.current &&
+        ((targetId && activeDraftRef.current.id === targetId) ||
+          deleteDraftTarget.id === '__temp_draft__' ||
+          (activeDraftRef.current.tableId && activeDraftRef.current.tableId === deleteDraftTarget.table_id))
+      ) {
+        resetOrderSession(null, null);
+        clearDraftCustomer();
+        setSelectedTableId('');
+        setMobileCartOpen(false);
+        setPosView('tables');
+      }
+      showToast('Draft removed', 'success');
+      setDeleteDraftTarget(null);
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Failed to remove draft', 'error');
+    } finally {
+      setDeletingDraft(false);
     }
   };
 
@@ -727,12 +1261,55 @@ export function PosPage() {
     // Close modal immediately for instant 0ms touch response
     setCustomizingItem(null);
 
-    const opId = `op-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const tempId = `temp-${opId}`;
-    const unitGross = previewMeta.unitPrice + previewMeta.modifiersUnitTotal;
     const gstMode = billingSettings?.gstPricingMode || 'product_wise';
     const effectiveInclusive =
       gstMode === 'included' ? true : gstMode === 'excluded' ? false : previewMeta.taxInclusive;
+
+    // 1. Draft Mode (no official Order # yet — saves into pos_drafts temp table!)
+    if (!hasCommittedForSession) {
+      mutateActiveDraft((cur) => {
+        const modSig = [...(itemPayload.modifierOptionIds || [])].sort().join(',');
+        const existingIdx = cur.items.findIndex(
+          (it) =>
+            it.menuItemId === itemPayload.menuItemId &&
+            (it.variantId || null) === (itemPayload.variantId || null) &&
+            [...it.modifierOptionIds].sort().join(',') === modSig &&
+            (it.itemNotes || null) === (itemPayload.itemNotes || null) &&
+            (it.customUnitPrice ?? null) === (itemPayload.customUnitPrice ?? null)
+        );
+        if (existingIdx >= 0) {
+          const nextItems = cur.items.map((it, idx) =>
+            idx === existingIdx ? { ...it, quantity: it.quantity + itemPayload.quantity } : it
+          );
+          return { ...cur, items: nextItems };
+        }
+        const nextLine: DraftLineItem = {
+          clientLineId: makeClientLineId(),
+          menuItemId: itemPayload.menuItemId,
+          variantId: itemPayload.variantId || null,
+          modifierOptionIds: itemPayload.modifierOptionIds || [],
+          quantity: itemPayload.quantity,
+          customUnitPrice: itemPayload.customUnitPrice ?? null,
+          itemNotes: itemPayload.itemNotes || null,
+          itemName: previewMeta.itemName,
+          variantName: previewMeta.variantName,
+          unitPrice: previewMeta.unitPrice,
+          modifiersUnitTotal: previewMeta.modifiersUnitTotal,
+          modifiers: previewMeta.selectedModifiers,
+          taxRatePercent: previewMeta.taxRatePercent,
+          taxInclusive: effectiveInclusive
+        };
+        return { ...cur, items: [...cur.items, nextLine] };
+      });
+      return;
+    }
+
+    // 2. Existing Official Order Mode (adding extra items onto already-active order)
+    setCustomizingItem(null);
+
+    const opId = `op-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const tempId = `temp-${opId}`;
+    const unitGross = previewMeta.unitPrice + previewMeta.modifiersUnitTotal;
     const estLineTotal = effectiveInclusive
       ? unitGross * itemPayload.quantity
       : unitGross * itemPayload.quantity * (1 + previewMeta.taxRatePercent / 100);
@@ -756,17 +1333,6 @@ export function PosPage() {
       line_total: estLineTotal.toFixed(2)
     };
 
-    const draftContext = {
-      orderType,
-      tableId: orderType === 'dine_in' ? selectedTableId : null,
-      customerId: selectedCustomerId || null,
-      customerName: customerName.trim() || null,
-      customerPhone: customerPhone.trim() || null,
-      customerGstin: customerGstin.trim().toUpperCase() || null,
-      deliveryAddress: deliveryAddress.trim() || null,
-      orderNotes: orderNotes.trim() || null
-    };
-
     setPendingOps((prev) => [
       ...prev,
       {
@@ -784,35 +1350,11 @@ export function PosPage() {
           sessionCommittedRef.current.sessionId === currentSessionId
             ? sessionCommittedRef.current.order
             : null;
+        if (!latestCommitted) return;
 
-        let updatedOrder: any;
-        if (!latestCommitted) {
-          updatedOrder = await api.post<any>('/orders', {
-            ...draftContext,
-            items: [itemPayload]
-          });
-          if (orderSessionRef.current === currentSessionId) {
-            clearDraftCustomer();
-            if (draftContext.orderType === 'dine_in' && draftContext.tableId) {
-              setTables((prev) =>
-                prev.map((t) =>
-                  t.id === draftContext.tableId
-                    ? {
-                        ...t,
-                        status: 'occupied',
-                        active_order_id: updatedOrder.id,
-                        active_order_number: updatedOrder.order_number
-                      }
-                    : t
-                )
-              );
-            }
-          }
-        } else {
-          updatedOrder = await api.post<any>(`/orders/${latestCommitted.id}/items`, {
-            items: [itemPayload]
-          });
-        }
+        const updatedOrder = await api.post<any>(`/orders/${latestCommitted.id}/items`, {
+          items: [itemPayload]
+        });
 
         if (orderSessionRef.current === currentSessionId) {
           sessionCommittedRef.current = { sessionId: currentSessionId, order: updatedOrder };
@@ -830,6 +1372,20 @@ export function PosPage() {
 
   const handleQtyDelta = (orderItem: any, delta: number) => {
     if (!orderItem || orderItem._optimistic) return;
+    if (orderItem._isDraftItem || !sessionCommittedRef.current.order) {
+      const nextQty = Number(orderItem.quantity) + delta;
+      mutateActiveDraft((cur) => ({
+        ...cur,
+        items:
+          nextQty <= 0
+            ? cur.items.filter((it) => it.clientLineId !== orderItem.id)
+            : cur.items.map((it) =>
+                it.clientLineId === orderItem.id ? { ...it, quantity: nextQty } : it
+              )
+      }));
+      return;
+    }
+
     const currentSessionId = orderSessionRef.current;
     const latestCommitted =
       sessionCommittedRef.current.sessionId === currentSessionId
@@ -896,6 +1452,14 @@ export function PosPage() {
   const executeRemoveItem = (orderItem: any, reason?: string) => {
     const itemId = orderItem?.id;
     if (!itemId || orderItem?._optimistic) return;
+    if (orderItem._isDraftItem || !sessionCommittedRef.current.order) {
+      mutateActiveDraft((cur) => ({
+        ...cur,
+        items: cur.items.filter((it) => it.clientLineId !== itemId)
+      }));
+      return;
+    }
+
     const currentSessionId = orderSessionRef.current;
     const latestCommitted =
       sessionCommittedRef.current.sessionId === currentSessionId
@@ -934,19 +1498,21 @@ export function PosPage() {
 
   const handleRemoveItem = (orderItem: any) => {
     if (!orderItem || orderItem._optimistic) return;
-    const latestCommitted = sessionCommittedRef.current.order;
-    if (latestCommitted && ['paid', 'cancelled', 'partially_paid'].includes(latestCommitted.status)) {
-      showToast(`Order is ${latestCommitted.status.replace('_', ' ')} and locked`, 'error');
-      return;
-    }
-    if (latestCommitted?.status === 'billed') {
-      showToast('Bill already issued. Click "Reopen to Edit" first.', 'info');
-      return;
-    }
-    if (Number(orderItem.kot_sent_qty || 0) > 0) {
-      setVoidItemReason('');
-      setVoidItemTarget(orderItem);
-      return;
+    if (!orderItem._isDraftItem) {
+      const latestCommitted = sessionCommittedRef.current.order;
+      if (latestCommitted && ['paid', 'cancelled', 'partially_paid'].includes(latestCommitted.status)) {
+        showToast(`Order is ${latestCommitted.status.replace('_', ' ')} and locked`, 'error');
+        return;
+      }
+      if (latestCommitted?.status === 'billed') {
+        showToast('Bill already issued. Click "Reopen to Edit" first.', 'info');
+        return;
+      }
+      if (Number(orderItem.kot_sent_qty || 0) > 0) {
+        setVoidItemReason('');
+        setVoidItemTarget(orderItem);
+        return;
+      }
     }
     setRemoveItemTarget(orderItem);
   };
@@ -977,7 +1543,14 @@ export function PosPage() {
   };
 
   const handleToggleTaxMode = async () => {
-    if (!committedOrder || busy || isOrderSyncing) return;
+    if (busy || isOrderSyncing) return;
+    if (!committedOrder) {
+      const curMode = activeDraftRef.current?.taxMode || 'cgst_sgst';
+      const nextMode = curMode === 'cgst_sgst' ? 'igst' : 'cgst_sgst';
+      mutateActiveDraft((cur) => ({ ...cur, taxMode: nextMode }), true);
+      showToast(`Tax mode switched to ${nextMode === 'igst' ? 'IGST' : 'CGST + SGST'}`, 'info');
+      return;
+    }
     const nextMode = committedOrder.tax_mode === 'cgst_sgst' ? 'igst' : 'cgst_sgst';
     setBusy(true);
     try {
@@ -1034,8 +1607,20 @@ export function PosPage() {
         setCustomerGstin(custForm.customerGstin);
         setDeliveryAddress(custForm.deliveryAddress);
         setOrderNotes(custForm.orderNotes);
+        mutateActiveDraft(
+          (cur) => ({
+            ...cur,
+            customerId: custForm.customerId,
+            customerName: custForm.customerName.trim(),
+            customerPhone: custForm.customerPhone.trim(),
+            customerGstin: custForm.customerGstin.trim().toUpperCase(),
+            deliveryAddress: custForm.deliveryAddress.trim(),
+            orderNotes: custForm.orderNotes.trim()
+          }),
+          true
+        );
         setCustomerModalOpen(false);
-        showToast('Customer updated for this order', 'success');
+        showToast('Customer updated on draft', 'success');
         return;
       }
 
@@ -1060,61 +1645,167 @@ export function PosPage() {
     }
   };
 
-  const handleSendKot = async () => {
-    if (!committedOrder || busy || isOrderSyncing) return;
-    setBusy(true);
-    try {
-      const tickets = await api.post<any[]>('/kot/send', { orderId: committedOrder.id });
-      showToast(`Sent ${tickets.length} KOT ticket(s) to kitchen`, 'success');
-      await loadWorkspace(committedOrder.id);
-      if (tickets[0] && posSettings?.autoPrintKot !== false) {
-        setPrintState({ open: true, type: 'kot', data: tickets[0] });
+  /**
+   * Single atomic transactional checkout for BOTH KOT and Bill & Pay.
+   * Commits official order + KOT tickets + Invoice (if billing) and deletes pos_drafts row
+   * inside 1 PostgreSQL transaction. Opens Payment modal ONLY after valid server response.
+   */
+  const runAtomicCheckout = async (action: 'kot' | 'bill') => {
+    if (busy || isOrderSyncing) return;
+
+    const currentOrder = sessionCommittedRef.current.order;
+    const currentDraft = activeDraftRef.current;
+
+    if (!currentOrder) {
+      if (!currentDraft || currentDraft.items.length === 0) {
+        showToast('Add at least one item before proceeding', 'error');
+        return;
       }
+      if (currentDraft.orderType === 'dine_in' && !currentDraft.tableId) {
+        showToast('Please select a dining table first', 'error');
+        return;
+      }
+    } else if (['paid', 'cancelled', 'partially_paid'].includes(currentOrder.status)) {
+      return;
+    }
+
+    if (action === 'kot' && !hasPermission('kot:send', 'pos:create_order')) return;
+    if (action === 'bill' && !hasPermission('billing:generate_invoice')) return;
+
+    if (draftSyncTimerRef.current !== null) {
+      window.clearTimeout(draftSyncTimerRef.current);
+      draftSyncTimerRef.current = null;
+    }
+
+    if (!checkoutKeyRef.current) {
+      checkoutKeyRef.current = makeCheckoutIdempKey();
+    }
+    const idempotencyKey = checkoutKeyRef.current;
+
+    setBusy(true);
+    setCheckoutMode(action);
+    try {
+      const payload = currentOrder
+        ? {
+            action,
+            idempotencyKey,
+            existingOrderId: currentOrder.id
+          }
+        : {
+            action,
+            idempotencyKey,
+            draftId: currentDraft!.id || null,
+            orderType: currentDraft!.orderType,
+            tableId: currentDraft!.orderType === 'dine_in' ? currentDraft!.tableId : null,
+            customerId: currentDraft!.customerId || null,
+            customerName: currentDraft!.customerName.trim() || null,
+            customerPhone: currentDraft!.customerPhone.trim() || null,
+            customerGstin: currentDraft!.customerGstin.trim().toUpperCase() || null,
+            deliveryAddress: currentDraft!.deliveryAddress.trim() || null,
+            orderNotes: currentDraft!.orderNotes.trim() || null,
+            taxMode: currentDraft!.taxMode,
+            discountType: currentDraft!.discountType,
+            discountValue: currentDraft!.discountValue,
+            discountReason: currentDraft!.discountReason,
+            serviceChargeOverride: currentDraft!.serviceChargeOverride,
+            packagingChargeOverride: currentDraft!.packagingChargeOverride,
+            deliveryChargeOverride: currentDraft!.deliveryChargeOverride,
+            items: currentDraft!.items.map((it) => ({
+              menuItemId: it.menuItemId,
+              variantId: it.variantId,
+              modifierOptionIds: it.modifierOptionIds,
+              quantity: it.quantity,
+              customUnitPrice: it.customUnitPrice,
+              itemNotes: it.itemNotes
+            }))
+          };
+
+      const res = await api.post<{
+        order: any;
+        kotTickets: any[];
+        invoice: any | null;
+        draftDeleted?: boolean;
+        deletedDraftId?: string | null;
+      }>('/orders/checkout', payload, { 'Idempotency-Key': idempotencyKey });
+
+      checkoutKeyRef.current = null;
+
+      // Clear local temp draft cleanly since server already deleted pos_drafts in the same TX
+      if (!currentOrder) {
+        const deletedId = res.deletedDraftId || currentDraft?.id || null;
+        setPosDrafts((prev) =>
+          prev.filter(
+            (d) =>
+              d.id !== deletedId &&
+              !(res.order.order_type === 'dine_in' && res.order.table_id && d.table_id === res.order.table_id)
+          )
+        );
+        clearDraftCustomer();
+      }
+
+      if (res.order.order_type === 'dine_in' && res.order.table_id) {
+        setTables((prev) =>
+          prev.map((t) =>
+            t.id === res.order.table_id
+              ? {
+                  ...t,
+                  status: 'occupied',
+                  active_order_id: res.order.id,
+                  active_order_number: res.order.order_number,
+                  active_order_serial_number: res.order.order_serial_number,
+                  active_order_total: res.order.grand_total
+                }
+              : t
+          )
+        );
+      }
+
+      setSelectedOrder(res.order);
+
+      if (action === 'kot') {
+        const kotCount = Array.isArray(res.kotTickets) ? res.kotTickets.length : 0;
+        showToast(
+          !currentOrder
+            ? `Order ${res.order.order_number} created · Sent ${kotCount} KOT ticket(s)`
+            : `Sent ${kotCount} KOT ticket(s) to kitchen`,
+          'success'
+        );
+        if (res.kotTickets?.[0] && posSettings?.autoPrintKot !== false) {
+          setPrintState({ open: true, type: 'kot', data: res.kotTickets[0] });
+        }
+      } else if (res.invoice) {
+        const kotCount = Array.isArray(res.kotTickets) ? res.kotTickets.length : 0;
+        if (kotCount > 0) {
+          showToast(
+            `${kotCount} KOT ticket(s) sent · Bill ${res.invoice.invoice_number} ready`,
+            'success'
+          );
+        }
+        // Only open Bill Payment popup AFTER full atomic server response succeeds!
+        setActiveInvoice(res.invoice);
+        setPayModalOpen(true);
+      }
+
+      await loadWorkspace(res.order.id, true, true);
     } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Failed to send KOT', 'error');
+      showToast(
+        err instanceof ApiError
+          ? err.message
+          : 'Connection interrupted — draft is safe, please retry.',
+        'error'
+      );
     } finally {
       setBusy(false);
+      setCheckoutMode(null);
     }
   };
 
+  const handleSendKot = async () => {
+    await runAtomicCheckout('kot');
+  };
+
   const handleOpenBilling = async () => {
-    if (
-      !committedOrder ||
-      busy ||
-      isOrderSyncing ||
-      !hasPermission('billing:generate_invoice') ||
-      ['paid', 'cancelled', 'partially_paid'].includes(committedOrder.status)
-    ) {
-      return;
-    }
-    setBusy(true);
-    try {
-      const invVersion = (committedOrder.invoices || []).length + 1;
-      const invKey = `inv-${committedOrder.id}-v${invVersion}`;
-      const canAutoKot = hasPermission('kot:send') || hasPermission('pos:create_order');
-      const inv = await api.post<any>(
-        '/billing/invoices',
-        {
-          orderId: committedOrder.id,
-          idempotencyKey: invKey,
-          sendPendingKot: canAutoKot
-        },
-        { 'Idempotency-Key': invKey }
-      );
-      if (Array.isArray(inv.generatedKotTickets) && inv.generatedKotTickets.length > 0) {
-        showToast(
-          `Sent ${inv.generatedKotTickets.length} KOT ticket(s) & bill ${inv.invoice_number} ready`,
-          'success'
-        );
-      }
-      setActiveInvoice(inv);
-      setPayModalOpen(true);
-      await loadWorkspace(committedOrder.id);
-    } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Could not generate bill', 'error');
-    } finally {
-      setBusy(false);
-    }
+    await runAtomicCheckout('bill');
   };
 
   const handlePaymentSettled = async (
@@ -1130,11 +1821,10 @@ export function PosPage() {
     const detachedFromTicket = settledInv.status === 'paid' || Boolean(meta?.releasedTable);
     if (detachedFromTicket) {
       const settledType = committedOrder?.order_type || orderType;
-      resetOrderSession(null);
+      resetOrderSession(null, null);
       setSelectedTableId('');
       clearDraftCustomer();
       setMobileCartOpen(false);
-      // Keep counter staff right on the menu for continuous Takeaway / Delivery orders; return to floor for Dine-In or released tables
       if (posView === 'menu') {
         if (settledType === 'dine_in' || meta?.releasedTable) {
           setPosView('tables');
@@ -1151,7 +1841,7 @@ export function PosPage() {
     setPayModalOpen(false);
     setActiveInvoice(null);
     if (meta.releaseTable) {
-      resetOrderSession(null);
+      resetOrderSession(null, null);
       setSelectedTableId('');
       clearDraftCustomer();
       setMobileCartOpen(false);
@@ -1166,19 +1856,26 @@ export function PosPage() {
     if (collectingOrderId) return;
     setCollectingOrderId(orderId);
     try {
-      const canAutoKot = hasPermission('kot:send') || hasPermission('pos:create_order');
-      const inv = await api.post<any>('/billing/invoices', {
-        orderId,
-        sendPendingKot: canAutoKot
-      });
-      if (Array.isArray(inv.generatedKotTickets) && inv.generatedKotTickets.length > 0) {
-        showToast(`Sent ${inv.generatedKotTickets.length} pending KOT ticket(s) to kitchen`, 'success');
+      const idempKey = makeCheckoutIdempKey();
+      const res = await api.post<{ order: any; kotTickets: any[]; invoice: any }>(
+        '/orders/checkout',
+        {
+          action: 'bill',
+          existingOrderId: orderId,
+          idempotencyKey: idempKey
+        },
+        { 'Idempotency-Key': idempKey }
+      );
+      if (Array.isArray(res.kotTickets) && res.kotTickets.length > 0) {
+        showToast(`Sent ${res.kotTickets.length} pending KOT ticket(s) to kitchen`, 'success');
         if (posView === 'menu' && committedOrder?.id === orderId) {
-          await loadWorkspace(orderId);
+          await loadWorkspace(orderId, true, true);
         }
       }
-      setActiveInvoice(inv);
-      setPayModalOpen(true);
+      if (res.invoice) {
+        setActiveInvoice(res.invoice);
+        setPayModalOpen(true);
+      }
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Could not open payment for bill', 'error');
     } finally {
@@ -1341,33 +2038,63 @@ export function PosPage() {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="font-extrabold text-base text-slate-900 truncate">
-                {selectedOrder ? selectedOrder.order_number : pendingOrderLabel || 'New Order'}
+                {committedOrder
+                  ? committedOrder.order_number
+                  : pendingOrderLabel
+                  ? pendingOrderLabel
+                  : `${
+                      (selectedOrder?.order_type || orderType) === 'dine_in'
+                        ? selectedTableObj
+                          ? `Table ${selectedTableObj.table_number}`
+                          : 'Dine-In'
+                        : (selectedOrder?.order_type || orderType) === 'delivery'
+                        ? 'Delivery'
+                        : 'Takeaway'
+                    } Draft`}
               </span>
-              {selectedOrder?.order_serial_number !== undefined &&
-                selectedOrder?.order_serial_number !== null && (
+              {committedOrder?.order_serial_number !== undefined &&
+                committedOrder?.order_serial_number !== null && (
                   <span
                     className="px-1.5 py-0.5 rounded bg-slate-200/80 text-[10px] font-mono font-bold text-slate-700 shrink-0"
                     title="Lifetime running order serial (day-independent)"
                   >
-                    #{selectedOrder.order_serial_number}
+                    #{committedOrder.order_serial_number}
                   </span>
                 )}
-              {selectedOrder && (
+              {committedOrder ? (
                 <>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-orange-100 text-orange-800 shrink-0">
-                    {String(selectedOrder.status || '').replace('_', ' ')}
+                    {String(committedOrder.status || '').replace('_', ' ')}
                   </span>
-                  {selectedOrder.is_payment_held && (
+                  {committedOrder.is_payment_held && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-800 shrink-0">
                       <PauseCircle className="w-3 h-3" /> Hold
                     </span>
                   )}
                 </>
+              ) : (
+                <span
+                  className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-200 text-slate-700 shrink-0"
+                  title="Temp draft — order number and invoice are generated only on KOT / Bill"
+                >
+                  Draft
+                </span>
               )}
-              {(orderLoading || busy || isOrderSyncing) && (
+              {(orderLoading || busy || isOrderSyncing || draftSaveState === 'saving') && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 shrink-0">
                   <Loader2 className="w-3 h-3 animate-spin" />
-                  {orderLoading ? 'Loading' : 'Saving...'}
+                  {orderLoading
+                    ? 'Loading'
+                    : checkoutMode === 'kot'
+                    ? 'Sending KOT...'
+                    : checkoutMode === 'bill'
+                    ? 'Creating Bill...'
+                    : 'Saving...'}
+                </span>
+              )}
+              {!committedOrder && draftSaveState === 'error' && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-100 text-rose-700 shrink-0">
+                  Local Draft
                 </span>
               )}
             </div>
@@ -1381,10 +2108,30 @@ export function PosPage() {
               {visibleItems.length > 0
                 ? ` · ${visibleItems.reduce((s: number, i: any) => s + Number(i.quantity || 0), 0)} items`
                 : ''}
+              {!committedOrder ? ' · No Order # Yet' : ''}
             </div>
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            {!committedOrder && selectedOrder && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  setDeleteDraftTarget({
+                    id: activeDraft?.id || '__temp_draft__',
+                    order_type: activeDraft?.orderType || orderType,
+                    table_id: activeDraft?.tableId || selectedTableId || null,
+                    table_number: selectedTableObj?.table_number || null,
+                    grand_total: selectedOrder.grand_total
+                  })
+                }
+                title="Discard Draft"
+                className="p-2 rounded-lg text-red-500 hover:bg-red-50 border border-transparent hover:border-red-200 transition-colors disabled:opacity-40"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
             {committedOrder && !isOrderSyncing && (
               <>
                 <button
@@ -1781,27 +2528,27 @@ export function PosPage() {
                           : 'Discount'}
                       </button>
                     )}
-                    {committedOrder && hasPermission('pos:update_order') && (
+                    {hasPermission('pos:update_order', 'pos:create_order') && (
                       <button
                         type="button"
                         disabled={busy || isOrderSyncing || !canEditTicketItems}
                         onClick={() => {
                           setChargeForm({
                             serviceMode:
-                              committedOrder.service_charge_override === true
+                              selectedOrder?.service_charge_override === true
                                 ? 'enabled'
-                                : committedOrder.service_charge_override === false
+                                : selectedOrder?.service_charge_override === false
                                 ? 'waived'
                                 : 'default',
                             packagingOverride:
-                              committedOrder.packaging_charge_override !== null &&
-                              committedOrder.packaging_charge_override !== undefined
-                                ? String(committedOrder.packaging_charge_override)
+                              selectedOrder?.packaging_charge_override !== null &&
+                              selectedOrder?.packaging_charge_override !== undefined
+                                ? String(selectedOrder.packaging_charge_override)
                                 : '',
                             deliveryOverride:
-                              committedOrder.delivery_charge_override !== null &&
-                              committedOrder.delivery_charge_override !== undefined
-                                ? String(committedOrder.delivery_charge_override)
+                              selectedOrder?.delivery_charge_override !== null &&
+                              selectedOrder?.delivery_charge_override !== undefined
+                                ? String(selectedOrder.delivery_charge_override)
                                 : ''
                           });
                           setChargesModalOpen(true);
@@ -1878,15 +2625,19 @@ export function PosPage() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-0.5">
-                  {hasPermission('kot:send') && (
+                  {hasPermission('kot:send', 'pos:create_order') && (
                     <button
                       type="button"
                       disabled={busy || isOrderSyncing || orderClosed || pendingKotCount === 0}
                       onClick={handleSendKot}
                       className="min-h-[46px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-bold hover:bg-slate-800 disabled:opacity-40 active:scale-[0.98] transition-all"
                     >
-                      <ChefHat className="w-4 h-4 shrink-0" />
-                      <span>KOT ({pendingKotCount})</span>
+                      {busy && checkoutMode === 'kot' ? (
+                        <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                      ) : (
+                        <ChefHat className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>{busy && checkoutMode === 'kot' ? 'Sending...' : `KOT (${pendingKotCount})`}</span>
                     </button>
                   )}
                   {hasPermission('billing:generate_invoice') && (
@@ -1896,9 +2647,19 @@ export function PosPage() {
                       onClick={handleOpenBilling}
                       className="min-h-[46px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-bold hover:bg-orange-700 disabled:opacity-40 active:scale-[0.98] transition-all"
                     >
-                      <Receipt className="w-4 h-4 shrink-0" />
+                      {busy && checkoutMode === 'bill' ? (
+                        <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                      ) : (
+                        <Receipt className="w-4 h-4 shrink-0" />
+                      )}
                       <span>
-                        {isOrderSyncing ? 'Saving...' : orderBilled ? 'Collect Payment' : 'Bill & Pay'}
+                        {busy && checkoutMode === 'bill'
+                          ? 'Generating...'
+                          : isOrderSyncing
+                          ? 'Saving...'
+                          : orderBilled
+                          ? 'Collect Payment'
+                          : 'Bill & Pay'}
                       </span>
                     </button>
                   )}
@@ -1906,7 +2667,7 @@ export function PosPage() {
               </div>
             ) : (
               <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 text-center text-xs text-slate-400 shrink-0">
-                Add an item to create this order and enable KOT / Billing.
+                Add items to stage a draft — Order # and Bill generate only on KOT / Bill &amp; Pay.
               </div>
             )}
           </>
@@ -2042,6 +2803,10 @@ export function PosPage() {
                             const isOccupied = Boolean(t.active_order_id) || t.status === 'occupied';
                             const isReserved = !isOccupied && t.status === 'reserved';
                             const isCleaning = !isOccupied && t.status === 'cleaning';
+                            const tableDraft = !isOccupied
+                              ? posDrafts.find((d) => d.order_type === 'dine_in' && d.table_id === t.id)
+                              : null;
+                            const hasDraft = Boolean(tableDraft && (tableDraft.items?.length || 0) > 0);
                             const linkedOrder = t.active_order_id
                               ? activeOrders.find((o) => o.id === t.active_order_id)
                               : null;
@@ -2061,11 +2826,15 @@ export function PosPage() {
                                 : isBilled
                                 ? 'Billed'
                                 : 'Occupied'
+                              : hasDraft
+                              ? 'Draft'
                               : t.status;
                             const badgeStyle = isOccupied
                               ? isPartial || isHeld
                                 ? 'bg-amber-600 text-white'
                                 : 'bg-rose-600 text-white'
+                              : hasDraft
+                              ? 'bg-slate-900 text-white'
                               : isReserved
                               ? 'bg-blue-600 text-white'
                               : isCleaning
@@ -2076,6 +2845,8 @@ export function PosPage() {
                               ? useAmberSurface
                                 ? 'bg-amber-50/75 border-amber-300 hover:border-amber-500 text-slate-900'
                                 : 'bg-rose-50/80 border-rose-300 hover:border-rose-500 text-slate-900'
+                              : hasDraft
+                              ? 'bg-amber-50/60 border-amber-300 hover:border-orange-500 text-slate-900'
                               : isReserved
                               ? 'bg-blue-50/80 border-blue-300 hover:border-blue-500 text-slate-900'
                               : isCleaning
@@ -2166,6 +2937,15 @@ export function PosPage() {
                                         </div>
                                       )}
                                     </>
+                                  ) : hasDraft && tableDraft ? (
+                                    <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                                      <span className="text-slate-700 truncate">
+                                        {tableDraft.items.reduce((s: number, it: any) => s + Number(it.quantity || 0), 0)} item(s) saved
+                                      </span>
+                                      <span className="text-sm font-extrabold tabular-nums text-orange-700 shrink-0">
+                                        {formatInr(tableDraft.grand_total)}
+                                      </span>
+                                    </div>
                                   ) : (
                                     <div className="text-xs font-semibold text-emerald-700">
                                       Tap to open menu →
@@ -2233,6 +3013,7 @@ export function PosPage() {
                     ...(publicConfig?.features.enableDelivery !== false
                       ? [{ id: 'delivery' as const, label: `Delivery (${tdSummary.deliveryOrders})` }]
                       : []),
+                    { id: 'drafts' as const, label: `Drafts (${posDrafts.length})` },
                     { id: 'hold' as const, label: `Hold / Due (${holdBills.length})` }
                   ].map((tab) => (
                     <button
@@ -2246,6 +3027,8 @@ export function PosPage() {
                             : 'bg-slate-900 text-white'
                           : tab.id === 'hold' && holdBills.length > 0
                           ? 'text-amber-700 bg-amber-50/70 hover:bg-amber-100/70'
+                          : tab.id === 'drafts' && posDrafts.length > 0
+                          ? 'text-orange-700 bg-orange-50/70 hover:bg-orange-100/70'
                           : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                       }`}
                     >
@@ -2254,7 +3037,11 @@ export function PosPage() {
                   ))}
                 </div>
 
-                {(tdFilter === 'hold' ? holdBills.length > 0 : tdOrders.length > 0) && (
+                {(tdFilter === 'hold'
+                  ? holdBills.length > 0
+                  : tdFilter === 'drafts'
+                  ? posDrafts.length > 0
+                  : tdOrders.length > 0) && (
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
@@ -2264,6 +3051,8 @@ export function PosPage() {
                       placeholder={
                         tdFilter === 'hold'
                           ? 'Search held bill #, table, guest, note...'
+                          : tdFilter === 'drafts'
+                          ? 'Search draft table, guest, mobile...'
                           : 'Search order #, guest, mobile...'
                       }
                       className="w-full pl-8 pr-8 py-1.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
@@ -2282,8 +3071,89 @@ export function PosPage() {
                 )}
               </div>
 
-              {/* Orders List or Hold / Due List */}
-              {tdFilter === 'hold' ? (
+              {/* Orders List, Saved Temp Drafts, or Hold / Due List */}
+              {tdFilter === 'drafts' ? (
+                (() => {
+                  const q = tdSearch.trim().toLowerCase();
+                  const filteredDrafts = q
+                    ? posDrafts.filter(
+                        (d) =>
+                          (d.table_number || '').toLowerCase().includes(q) ||
+                          (d.order_type || '').toLowerCase().includes(q) ||
+                          (d.customer_name || '').toLowerCase().includes(q) ||
+                          (d.customer_phone || '').toLowerCase().includes(q)
+                      )
+                    : posDrafts;
+                  return filteredDrafts.length === 0 ? (
+                    <div className="p-8 text-center space-y-2">
+                      <ShoppingCart className="w-7 h-7 text-slate-300 mx-auto" />
+                      <div className="text-sm font-bold text-slate-700">
+                        {posDrafts.length === 0 ? 'No unsent drafts' : 'No drafts match this search'}
+                      </div>
+                      <p className="text-xs text-slate-500 max-w-[260px] mx-auto">
+                        Unsent cart drafts stay cleanly in temporary storage without generating Order # or Invoices until you click KOT or Bill &amp; Pay.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100 max-h-[480px] lg:max-h-[calc(100dvh-20rem)] overflow-y-auto">
+                      {filteredDrafts.map((d) => {
+                        const qtyCount = Array.isArray(d.items)
+                          ? d.items.reduce((s: number, it: any) => s + Number(it.quantity || 0), 0)
+                          : 0;
+                        return (
+                          <div key={d.id} className="px-4 py-3 hover:bg-slate-50 transition-colors flex items-center justify-between gap-3">
+                            <button
+                              type="button"
+                              onClick={() => openSavedDraft(d)}
+                              className="min-w-0 flex-1 text-left space-y-1"
+                            >
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-slate-900 text-white">
+                                  {d.order_type === 'dine_in' && d.table_number
+                                    ? `Table ${d.table_number}`
+                                    : d.order_type}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                  Temp Draft
+                                </span>
+                              </div>
+                              <div className="text-xs font-medium text-slate-700 truncate">
+                                {d.customer_name || 'Walk-in Customer'}
+                                {d.customer_phone ? ` · ${d.customer_phone}` : ''}
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                {qtyCount} item(s) · {formatDateTimeIst(d.updated_at || d.created_at)}
+                              </div>
+                            </button>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <div className="text-right">
+                                <div className="text-sm font-extrabold text-slate-900 tabular-nums">
+                                  {formatInr(d.grand_total)}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => openSavedDraft(d)}
+                                  className="text-[11px] font-bold text-orange-600 hover:underline"
+                                >
+                                  Resume →
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteDraftTarget(d)}
+                                title="Delete draft"
+                                className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200 transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()
+              ) : tdFilter === 'hold' ? (
                 filteredHoldBills.length === 0 ? (
                   <div className="p-8 text-center space-y-2">
                     <PauseCircle className="w-7 h-7 text-slate-300 mx-auto" />
@@ -2895,6 +3765,17 @@ export function PosPage() {
         maxDiscountAmount={session?.maxDiscountAmount ?? null}
         onClose={() => setDiscountModalOpen(false)}
         onApplied={(updated) => setSelectedOrder(updated)}
+        onDraftDiscount={async ({ discountType, discountValue, discountReason }) => {
+          mutateActiveDraft(
+            (cur) => ({
+              ...cur,
+              discountType,
+              discountValue,
+              discountReason
+            }),
+            true
+          );
+        }}
       />
 
       {/* Transfer / Merge Table Modal */}
@@ -3087,30 +3968,49 @@ export function PosPage() {
         isOpen={chargesModalOpen}
         onClose={() => setChargesModalOpen(false)}
         title="Order Charges (Service / Packaging / Delivery)"
-        subtitle={committedOrder ? `Order ${committedOrder.order_number}` : undefined}
+        subtitle={committedOrder ? `Order ${committedOrder.order_number}` : 'Temporary Draft'}
         size="sm"
       >
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            if (!committedOrder || chargesSaving) return;
+            if (chargesSaving) return;
+            const serviceChargeOverride =
+              chargeForm.serviceMode === 'enabled'
+                ? true
+                : chargeForm.serviceMode === 'waived'
+                ? false
+                : null;
+            const packagingChargeOverride =
+              chargeForm.packagingOverride.trim() === ''
+                ? null
+                : Number(chargeForm.packagingOverride);
+            const deliveryChargeOverride =
+              chargeForm.deliveryOverride.trim() === ''
+                ? null
+                : Number(chargeForm.deliveryOverride);
+
+            if (!committedOrder) {
+              mutateActiveDraft(
+                (cur) => ({
+                  ...cur,
+                  serviceChargeOverride,
+                  packagingChargeOverride,
+                  deliveryChargeOverride
+                }),
+                true
+              );
+              setChargesModalOpen(false);
+              showToast('Charges updated on draft', 'success');
+              return;
+            }
+
             setChargesSaving(true);
             try {
               const res = await api.patch<any>(`/orders/${committedOrder.id}/charges`, {
-                serviceChargeOverride:
-                  chargeForm.serviceMode === 'enabled'
-                    ? true
-                    : chargeForm.serviceMode === 'waived'
-                    ? false
-                    : null,
-                packagingChargeOverride:
-                  chargeForm.packagingOverride.trim() === ''
-                    ? null
-                    : Number(chargeForm.packagingOverride),
-                deliveryChargeOverride:
-                  chargeForm.deliveryOverride.trim() === ''
-                    ? null
-                    : Number(chargeForm.deliveryOverride)
+                serviceChargeOverride,
+                packagingChargeOverride,
+                deliveryChargeOverride
               });
               setSelectedOrder(res);
               setChargesModalOpen(false);
@@ -3219,6 +4119,26 @@ export function PosPage() {
                 {removeItemTarget.quantity}× {removeItemTarget.item_name_snapshot}
               </strong>{' '}
               from this ticket?
+            </>
+          ) : null
+        }
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteDraftTarget)}
+        onClose={() => !deletingDraft && setDeleteDraftTarget(null)}
+        onConfirm={handleConfirmDeleteDraft}
+        loading={deletingDraft}
+        title="Discard Temporary Draft"
+        confirmLabel="Yes, Discard Draft"
+        description={
+          deleteDraftTarget ? (
+            <>
+              Are you sure you want to discard this draft
+              {deleteDraftTarget.table_number ? (
+                <> for <strong>Table {deleteDraftTarget.table_number}</strong></>
+              ) : null}{' '}
+              ({formatInr(deleteDraftTarget.grand_total || 0)})? No Order # or Invoice was generated.
             </>
           ) : null
         }
