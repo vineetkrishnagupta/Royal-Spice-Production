@@ -22,7 +22,6 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
 import { Modal } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/ToastContext';
-import { useAuth } from '../../app/AuthContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
 import { formatInr } from '../../utils/format';
 
@@ -106,10 +105,8 @@ export function MenuItemFormPage() {
   const { itemId } = useParams<{ itemId: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { session } = useAuth();
   const { showToast } = useToast();
   const isEdit = Boolean(itemId);
-  const storeGstMode = session?.tenant?.billingSettings?.gstPricingMode || 'product_wise';
 
   const nameInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -234,7 +231,7 @@ export function MenuItemFormPage() {
         setExistingImageUrl(null);
         setForm({
           ...makeEmptyForm(initialCatId, defaultTaxId),
-          taxInclusive: storeGstMode === 'included'
+          taxInclusive: false
         });
       }
     } catch (err) {
@@ -903,13 +900,6 @@ export function MenuItemFormPage() {
                         </div>
                       </button>
                     </div>
-                    {storeGstMode !== 'product_wise' && (
-                      <p className="mt-1.5 text-[11px] text-amber-700 font-medium">
-                        Note: Restaurant GST Rule is set to{' '}
-                        <strong>{storeGstMode === 'included' ? 'GST Included' : 'GST Excluded'}</strong>{' '}
-                        globally in Settings. Switch Settings to <strong>Product Wise</strong> to use this item-level rule.
-                      </p>
-                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

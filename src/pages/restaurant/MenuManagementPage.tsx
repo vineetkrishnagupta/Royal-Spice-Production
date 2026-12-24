@@ -42,10 +42,9 @@ const FOOD_TYPE_STYLE: Record<string, string> = {
 export function MenuManagementPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { session, hasPermission } = useAuth();
+  const { hasPermission } = useAuth();
   const { showToast } = useToast();
   const canManage = hasPermission('menu:manage');
-  const storeGstMode = session?.tenant?.billingSettings?.gstPricingMode || 'product_wise';
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pendingImageItemIdRef = useRef<string | null>(null);
   const [cropTarget, setCropTarget] = useState<{ itemId: string; file: File } | null>(null);
@@ -652,13 +651,7 @@ export function MenuManagementPage() {
 
             <DataTable
             title="Menu Items"
-            subtitle={`Store GST Pricing Rule: ${
-              storeGstMode === 'included'
-                ? 'All Excluded overridden -> GST Included globally'
-                : storeGstMode === 'excluded'
-                ? 'All prices GST Excluded globally'
-                : 'Product Wise (uses each item Incl./Excl. setting)'
-            }`}
+            subtitle="Product Wise GST (uses each item's Included / Excluded setting)"
             rows={filteredItems}
             rowKey={(it) => it.id}
             searchable

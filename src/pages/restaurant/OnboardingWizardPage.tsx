@@ -143,7 +143,6 @@ export function OnboardingWizardPage() {
     kotPrefix: 'KOT',
     orderPrefix: 'ORD',
     gstMode: 'cgst_sgst' as 'cgst_sgst' | 'igst',
-    gstPricingMode: 'product_wise' as 'included' | 'excluded' | 'product_wise',
     receiptFooter: 'Thank you for dining with us!',
     logoUrl: ''
   });
@@ -259,9 +258,6 @@ export function OnboardingWizardPage() {
           kotPrefix: prof.settings?.kot_prefix || 'KOT',
           orderPrefix: prof.settings?.order_prefix || 'ORD',
           gstMode: prof.settings?.gst_mode || 'cgst_sgst',
-          gstPricingMode:
-            prof.settings?.gst_pricing_mode ||
-            (prof.settings?.tax_inclusive_default ? 'included' : 'product_wise'),
           receiptFooter: prof.settings?.receipt_footer || 'Thank you for dining with us!',
           logoUrl: prof.settings?.logo_url || ''
         });
@@ -364,8 +360,8 @@ export function OnboardingWizardPage() {
         kotPrefix: (profile.kotPrefix || 'KOT').trim().toUpperCase() || 'KOT',
         orderPrefix: (profile.orderPrefix || 'ORD').trim().toUpperCase() || 'ORD',
         gstMode: profile.gstMode,
-        gstPricingMode: profile.gstPricingMode,
-        taxInclusiveDefault: profile.gstPricingMode === 'included',
+        gstPricingMode: 'product_wise',
+        taxInclusiveDefault: false,
         receiptFooter: profile.receiptFooter.trim() || null
       });
       await api.post('/restaurant/onboarding', { step: nextStep });
@@ -968,10 +964,10 @@ export function OnboardingWizardPage() {
               {step === 2 && (
                 <div className="space-y-5">
                   <div className="rounded-xl bg-blue-50 border border-blue-200 px-4 py-3 text-xs text-blue-900">
-                    Tax settings control CGST+SGST vs IGST breakdown and how item prices calculate GST on POS bills. You can fine-tune slabs &amp; extra charges anytime in Settings.
+                    Tax settings control CGST+SGST vs IGST breakdown and invoice/KOT numbering. GST applies Product Wise using each dish&apos;s Included/Excluded setting. You can fine-tune slabs &amp; extra charges anytime in Settings.
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1">
                         GSTIN (Optional)
@@ -1042,26 +1038,6 @@ export function OnboardingWizardPage() {
                       >
                         <option value="cgst_sgst">CGST + SGST (Intra-State)</option>
                         <option value="igst">IGST (Inter-State)</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium text-slate-700 mb-1">
-                        Menu GST Pricing Mode
-                      </label>
-                      <select
-                        value={profile.gstPricingMode}
-                        onChange={(e) =>
-                          setProfile({
-                            ...profile,
-                            gstPricingMode: e.target.value as 'included' | 'excluded' | 'product_wise'
-                          })
-                        }
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                      >
-                        <option value="product_wise">Product-Wise (Per Item Setting)</option>
-                        <option value="included">All Items GST Included (MRP)</option>
-                        <option value="excluded">All Items GST Excluded (+ Tax)</option>
                       </select>
                     </div>
                   </div>

@@ -142,7 +142,7 @@ const REPORT_CARDS: ReportCardMeta[] = [
     group: 'finance_tax',
     category: 'Taxes',
     title: 'GST Tax Summary',
-    description: 'Inspect GST collected across 0%–28% tax slabs with CGST, SGST, and IGST breakup.',
+    description: 'Inspect GST collected across 0%–40% tax slabs with CGST, SGST, and IGST breakup.',
     hasCharts: true,
     icon: <Percent className="w-4 h-4" />,
     accentClass: 'bg-violet-50 text-violet-600'
