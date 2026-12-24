@@ -47,7 +47,17 @@ restaurantRouter.get('/profile', requirePermission('settings:view', 'pos:view', 
         [req.auth!.tenantId]
       );
       const taxRatesRes = await client.query(
-        `SELECT * FROM tax_rates WHERE tenant_id = $1 ORDER BY rate_percent ASC`,
+        `SELECT tr.*,
+                COALESCE(mi.cnt, 0)::int AS menu_items_count
+         FROM tax_rates tr
+         LEFT JOIN (
+           SELECT tax_rate_id, COUNT(*)::int AS cnt
+           FROM menu_items
+           WHERE tenant_id = $1 AND archived_at IS NULL
+           GROUP BY tax_rate_id
+         ) mi ON mi.tax_rate_id = tr.id
+         WHERE tr.tenant_id = $1
+         ORDER BY tr.rate_percent ASC, tr.name ASC`,
         [req.auth!.tenantId]
       );
       const printersRes = await client.query(
@@ -163,10 +173,8 @@ restaurantRouter.patch(
           key: K
         ) => (incoming !== undefined ? (incoming || null) : (cur?.[key] ?? null));
 
-        const resolvedTaxInclusiveDefault =
-          b.gstPricingMode !== undefined
-            ? b.gstPricingMode === 'included'
-            : (b.taxInclusiveDefault ?? null);
+        const resolvedTaxInclusiveDefault = false;
+        const resolvedGstPricingMode = 'product_wise';
 
         const settingsRes = await client.query(
           `UPDATE restaurant_settings
@@ -246,7 +254,7 @@ restaurantRouter.patch(
             b.uiThemeMode ?? null,
             b.uiThemeAccent ?? null,
             b.uiThemeSidebar ?? null,
-            b.gstPricingMode ?? null,
+            resolvedGstPricingMode,
             b.serviceChargeDineInOnly ?? null,
             b.packagingChargeEnabled ?? null,
             b.packagingChargeType ?? null,
@@ -422,7 +430,17 @@ restaurantRouter.get('/tax-rates', requirePermission('settings:view', 'menu:view
   try {
     const rows = await withReqTenant(req, async (client) => {
       const r = await client.query(
-        `SELECT * FROM tax_rates WHERE tenant_id = $1 ORDER BY rate_percent ASC`,
+        `SELECT tr.*,
+                COALESCE(mi.cnt, 0)::int AS menu_items_count
+         FROM tax_rates tr
+         LEFT JOIN (
+           SELECT tax_rate_id, COUNT(*)::int AS cnt
+           FROM menu_items
+           WHERE tenant_id = $1 AND archived_at IS NULL
+           GROUP BY tax_rate_id
+         ) mi ON mi.tax_rate_id = tr.id
+         WHERE tr.tenant_id = $1
+         ORDER BY tr.rate_percent ASC, tr.name ASC`,
         [req.auth!.tenantId]
       );
       return r.rows;
@@ -482,15 +500,22 @@ restaurantRouter.patch(
   validateBody(TaxRateSchema.partial()),
   async (req, res, next) => {
     try {
+      const cfg = loadAppConfig();
+      if (!cfg.gst.allowRestaurantOverrides) {
+        throw new ForbiddenError('Tax slab overrides are disabled in platform configuration');
+      }
       const row = await withReqTenant(req, async (client) => {
-        if (req.body.isDefault) {
-          await client.query(`UPDATE tax_rates SET is_default = FALSE WHERE tenant_id = $1`, [req.auth!.tenantId]);
-        }
-        const existing = await client.query(`SELECT * FROM tax_rates WHERE id = $1 AND tenant_id = $2`, [
+        const existing = await client.query(`SELECT * FROM tax_rates WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, [
           req.params.id,
           req.auth!.tenantId
         ]);
         if (!existing.rows[0]) throw new NotFoundError('Tax rate not found');
+        if (req.body.isDefault === false && existing.rows[0].is_default) {
+          throw new BadRequestError('Default GST slab cannot be unset directly. Mark another slab as default instead.');
+        }
+        if (req.body.isDefault) {
+          await client.query(`UPDATE tax_rates SET is_default = FALSE WHERE tenant_id = $1`, [req.auth!.tenantId]);
+        }
 
         const rate = req.body.ratePercent ?? Number(existing.rows[0].rate_percent);
         const half = Number((rate / 2).toFixed(2));
@@ -528,6 +553,89 @@ restaurantRouter.patch(
         return r.rows[0];
       });
       res.json({ success: true, data: row });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+restaurantRouter.delete(
+  '/tax-rates/:id',
+  requireActiveSubscription,
+  requirePermission('settings:manage'),
+  async (req, res, next) => {
+    try {
+      const cfg = loadAppConfig();
+      if (!cfg.gst.allowRestaurantOverrides) {
+        throw new ForbiddenError('Tax slab overrides are disabled in platform configuration');
+      }
+      const result = await withReqTenant(req, async (client) => {
+        const curRes = await client.query(
+          `SELECT * FROM tax_rates WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [req.params.id, req.auth!.tenantId]
+        );
+        const cur = curRes.rows[0];
+        if (!cur) throw new NotFoundError('GST slab not found');
+
+        const countRes = await client.query<{ cnt: number }>(
+          `SELECT COUNT(*)::int AS cnt FROM tax_rates WHERE tenant_id = $1`,
+          [req.auth!.tenantId]
+        );
+        if ((countRes.rows[0]?.cnt ?? 0) <= 1) {
+          throw new BadRequestError('At least one GST slab is required.');
+        }
+
+        if (cur.is_default) {
+          throw new BadRequestError('Default GST slab cannot be deleted. Set another slab as default first.');
+        }
+
+        const fallbackRes = await client.query<{ id: string; name: string }>(
+          `SELECT id, name FROM tax_rates
+           WHERE tenant_id = $1 AND id <> $2
+           ORDER BY is_default DESC, rate_percent ASC
+           LIMIT 1`,
+          [req.auth!.tenantId, cur.id]
+        );
+        const fallback = fallbackRes.rows[0] ?? null;
+
+        let reassignedItems = 0;
+        if (fallback) {
+          const moveRes = await client.query(
+            `UPDATE menu_items SET tax_rate_id = $1
+             WHERE tenant_id = $2 AND tax_rate_id = $3`,
+            [fallback.id, req.auth!.tenantId, cur.id]
+          );
+          reassignedItems = moveRes.rowCount || 0;
+        }
+
+        await client.query(`DELETE FROM tax_rates WHERE id = $1 AND tenant_id = $2`, [
+          cur.id,
+          req.auth!.tenantId
+        ]);
+
+        await writeAuditLog(client, {
+          tenantId: req.auth!.tenantId!,
+          actorUserId: req.auth!.userId,
+          actorUsername: req.auth!.username,
+          actorScope: 'tenant_user',
+          action: 'TAX_RATE_DELETED',
+          entityType: 'tax_rate',
+          entityId: cur.id,
+          summary: `Deleted GST slab "${cur.name}" (${cur.rate_percent}%)${
+            reassignedItems > 0 && fallback
+              ? ` and reassigned ${reassignedItems} menu item(s) to "${fallback.name}"`
+              : ''
+          }`,
+          ipAddress: req.ip
+        });
+
+        return {
+          deleted: true,
+          reassignedItems,
+          fallbackSlabName: fallback?.name || null
+        };
+      });
+      res.json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

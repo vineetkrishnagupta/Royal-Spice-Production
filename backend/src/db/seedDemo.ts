@@ -94,7 +94,7 @@ export async function seedDemoRestaurant(): Promise<{ created: boolean; slug: st
     }
 
     const gst5Id = defaultTaxRates.get(5) ?? null;
-    const gst12Id = defaultTaxRates.get(12) ?? gst5Id;
+    const gst18Id = defaultTaxRates.get(18) ?? gst5Id;
 
     // Seed Categories
     const catDefs = [
@@ -157,7 +157,7 @@ export async function seedDemoRestaurant(): Promise<{ created: boolean; slug: st
       { cat: 'Breads & Rice', name: 'Hyderabadi Veg Biryani', sku: 'BR-03', price: 250, food: 'veg', station: 'Main Kitchen', taxId: gst5Id, modIds: [spiceModId] },
       { cat: 'Breads & Rice', name: 'Chicken Dum Biryani', sku: 'BR-04', price: 310, food: 'non_veg', station: 'Main Kitchen', taxId: gst5Id, variants: [{ name: 'Regular', price: 310, def: true }, { name: 'Jumbo', price: 480, def: false }], modIds: [spiceModId] },
       { cat: 'Beverages', name: 'Sweet Punjabi Lassi', sku: 'BEV-01', price: 90, food: 'veg', station: 'Beverage Bar', taxId: gst5Id, modIds: [] },
-      { cat: 'Beverages', name: 'Fresh Lime Soda', sku: 'BEV-02', price: 70, food: 'veg', station: 'Beverage Bar', taxId: gst12Id, modIds: [] },
+      { cat: 'Beverages', name: 'Fresh Lime Soda', sku: 'BEV-02', price: 70, food: 'veg', station: 'Beverage Bar', taxId: gst18Id, modIds: [] },
       { cat: 'Beverages', name: 'Masala Chai', sku: 'BEV-03', price: 40, food: 'veg', station: 'Beverage Bar', taxId: gst5Id, modIds: [] },
       { cat: 'Desserts', name: 'Gulab Jamun (2 Pcs)', sku: 'DES-01', price: 80, food: 'veg', station: 'Main Kitchen', taxId: gst5Id, modIds: [] }
     ];

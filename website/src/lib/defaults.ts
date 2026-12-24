@@ -163,7 +163,7 @@ export const FALLBACK_SETTINGS: WebsiteSettings = {
       title: 'Engineered specifically for busy hospitality operations',
       subtitle: 'Reduce cashier keystrokes while keeping billing, inventory, and staff permissions airtight.',
       items: [
-        { icon: 'receipt', title: 'GST Included, Excluded & Product-Wise Pricing', description: 'Configure 0%, 5%, 12%, 18%, or 28% GST slabs, CGST+SGST or IGST, service, packaging, and delivery charges.' },
+        { icon: 'receipt', title: 'Product-Wise GST & Flexible Tax Slabs', description: 'Configure 0%, 5%, 18%, or 40% GST slabs, CGST+SGST or IGST, service, packaging, and delivery charges.' },
         { icon: 'chef-hat', title: 'Incremental KOT & Late-Night Shift Cutoff', description: 'Route dish items to stations and set overnight cutoffs like 6 PM – 3 AM without false midnight resets.' },
         { icon: 'layout-grid', title: 'Smart Table Floor & QR Verification', description: 'Live table status, transfers, merging, encrypted QR verification IDs, and bulk CSV floor imports.' },
         { icon: 'credit-card', title: 'Partial, Split & Hold Payments', description: 'Settle Cash + UPI + Card splits cleanly or release occupied tables on payment hold with customer due ledgers.' },
@@ -444,9 +444,9 @@ export function makeFallbackPage(slug: string): WebsitePage {
       subtitle: 'Step-by-step guides for onboarding outlets, configuring tax modes, and printer layouts.',
       pageType: 'core',
       contentHtml:
-        '<h2>Outlet Configuration Checklists</h2><p>Follow these structured setup modules to prepare your restaurant profile, tax preferences, menu imports, and print formats before peak service.</p><ul><li><strong>Step 1:</strong> Configure restaurant legal name, GSTIN, FSSAI, and invoice prefixes under Settings.</li><li><strong>Step 2:</strong> Choose Global GST Included, Excluded, or Product-Wise Mode in billing settings.</li><li><strong>Step 3:</strong> Upload dishes, categories, tables, and staff roles cleanly using CSV templates.</li></ul>',
+        '<h2>Outlet Configuration Checklists</h2><p>Follow these structured setup modules to prepare your restaurant profile, tax preferences, menu imports, and print formats before peak service.</p><ul><li><strong>Step 1:</strong> Configure restaurant legal name, GSTIN, FSSAI, and invoice prefixes under Settings.</li><li><strong>Step 2:</strong> Configure GST slabs (0%, 5%, 18%, 40%) and dish-level tax preferences cleanly.</li><li><strong>Step 3:</strong> Upload dishes, categories, tables, and staff roles cleanly using CSV templates.</li></ul>',
       sections: [
-        { id: 'doc-1', tag: 'GST & Billing', heading: 'Tax Modes & Charges', body: 'Configure 0%–28% GST slabs, CGST+SGST or IGST output, packaging fees, delivery charges, and service charge rules.' },
+        { id: 'doc-1', tag: 'GST & Billing', heading: 'Tax Modes & Charges', body: 'Configure 0%–40% GST slabs, CGST+SGST or IGST output, packaging fees, delivery charges, and service charge rules.' },
         { id: 'doc-2', tag: 'Printing', heading: '58mm, 80mm & A4 Templates', body: 'Preview customer tax invoices, thermal kitchen slips, and reprint watermarks across standard printers.' },
         { id: 'doc-3', tag: 'KOT Cutoffs', heading: 'Overnight Business Day Timing', body: 'Set opening, closing, and daily reset cutoff (e.g. 04:00 AM) so late-night orders stay unified.' }
       ]

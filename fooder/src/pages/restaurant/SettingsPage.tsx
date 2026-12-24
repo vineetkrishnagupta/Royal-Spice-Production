@@ -4,6 +4,7 @@ import {
   ArrowUp,
   Upload,
   Plus,
+  Pencil,
   Trash2,
   Printer,
   Info,
@@ -211,9 +212,12 @@ export function SettingsPage() {
   const [branches, setBranches] = useState<any[]>(() => initialProfile?.branches || []);
   const [printers, setPrinters] = useState<any[]>(() => initialProfile?.printers || []);
 
-  const [newTax, setNewTax] = useState({ name: '', ratePercent: '5', isDefault: false });
+  const [editingTax, setEditingTax] = useState<any | null>(null);
+  const [taxForm, setTaxForm] = useState({ name: '', ratePercent: '5', isDefault: false });
   const [taxModalOpen, setTaxModalOpen] = useState(false);
   const [savingTax, setSavingTax] = useState(false);
+  const [deleteTaxTarget, setDeleteTaxTarget] = useState<any | null>(null);
+  const [deletingTax, setDeletingTax] = useState(false);
   const [newBranch, setNewBranch] = useState({
     name: '',
     code: '',
@@ -757,12 +761,8 @@ export function SettingsPage() {
         receiptHeader: settings.receipt_header,
         receiptFooter: settings.receipt_footer,
         gstMode: settings.gst_mode,
-        gstPricingMode:
-          settings.gst_pricing_mode ||
-          (settings.tax_inclusive_default ? 'included' : 'product_wise'),
-        taxInclusiveDefault:
-          (settings.gst_pricing_mode || (settings.tax_inclusive_default ? 'included' : 'product_wise')) ===
-          'included',
+        gstPricingMode: 'product_wise',
+        taxInclusiveDefault: false,
         serviceChargeEnabled: Boolean(settings.service_charge_enabled),
         serviceChargePercent: Number(settings.service_charge_percent || 0),
         serviceChargeLabel: settings.service_charge_label || 'Service Charge',
@@ -823,23 +823,90 @@ export function SettingsPage() {
     }
   };
 
-  const handleAddTaxRate = async (e: React.FormEvent) => {
+  const openAddTaxModal = () => {
+    setEditingTax(null);
+    setTaxForm({ name: '', ratePercent: '5', isDefault: false });
+    setTaxModalOpen(true);
+  };
+
+  const openEditTaxModal = (tr: any) => {
+    setEditingTax(tr);
+    setTaxForm({
+      name: tr.name || '',
+      ratePercent: String(tr.rate_percent ?? 0),
+      isDefault: Boolean(tr.is_default)
+    });
+    setTaxModalOpen(true);
+  };
+
+  const handleSaveTaxRate = async (e: React.FormEvent) => {
     e.preventDefault();
+    const rateNum = Number(taxForm.ratePercent);
+    if (!Number.isFinite(rateNum) || rateNum < 0 || rateNum > 100) {
+      showToast('Enter a valid GST rate between 0% and 100%', 'error');
+      return;
+    }
     setSavingTax(true);
     try {
-      await api.post('/restaurant/tax-rates', {
-        name: newTax.name.trim(),
-        ratePercent: Number(newTax.ratePercent),
-        isDefault: newTax.isDefault
-      });
-      setNewTax({ name: '', ratePercent: '5', isDefault: false });
+      if (editingTax) {
+        await api.patch(`/restaurant/tax-rates/${editingTax.id}`, {
+          name: taxForm.name.trim(),
+          ratePercent: rateNum,
+          ...(editingTax.is_default ? {} : { isDefault: taxForm.isDefault })
+        });
+        showToast('GST slab updated', 'success');
+      } else {
+        await api.post('/restaurant/tax-rates', {
+          name: taxForm.name.trim(),
+          ratePercent: rateNum,
+          isDefault: taxForm.isDefault
+        });
+        showToast('GST slab added', 'success');
+      }
+      setEditingTax(null);
+      setTaxForm({ name: '', ratePercent: '5', isDefault: false });
       setTaxModalOpen(false);
-      showToast('Tax slab added', 'success');
+      api.invalidate(['/restaurant/profile', '/restaurant/tax-rates', '/menu']);
       loadAll();
     } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Failed to add tax slab', 'error');
+      showToast(err instanceof ApiError ? err.message : 'Failed to save GST slab', 'error');
     } finally {
       setSavingTax(false);
+    }
+  };
+
+  const handleSetDefaultTaxRate = async (tr: any) => {
+    try {
+      await api.patch(`/restaurant/tax-rates/${tr.id}`, { isDefault: true });
+      api.invalidate(['/restaurant/profile', '/restaurant/tax-rates', '/menu']);
+      showToast(`"${tr.name}" set as default GST slab`, 'success');
+      loadAll();
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Failed to set default GST slab', 'error');
+    }
+  };
+
+  const handleConfirmDeleteTax = async () => {
+    if (!deleteTaxTarget || deletingTax) return;
+    setDeletingTax(true);
+    try {
+      const res = await api.delete<{ reassignedItems?: number; fallbackSlabName?: string | null }>(
+        `/restaurant/tax-rates/${deleteTaxTarget.id}`
+      );
+      api.invalidate(['/restaurant/profile', '/restaurant/tax-rates', '/menu']);
+      const moved = Number(res?.reassignedItems || 0);
+      showToast(
+        moved > 0 && res?.fallbackSlabName
+          ? `Removed "${deleteTaxTarget.name}" (${moved} item(s) moved to ${res.fallbackSlabName})`
+          : `Removed GST slab "${deleteTaxTarget.name}"`,
+        'success'
+      );
+      setDeleteTaxTarget(null);
+      loadAll();
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Failed to remove GST slab', 'error');
+    } finally {
+      setDeletingTax(false);
     }
   };
 
@@ -1243,19 +1310,8 @@ export function SettingsPage() {
           </div>
         )}
 
-        {tab === 'billing' && (() => {
-          const activePricingMode =
-            settings.gst_pricing_mode ||
-            (settings.tax_inclusive_default ? 'included' : 'product_wise');
-          const pricingLabel =
-            activePricingMode === 'included'
-              ? 'GST Included'
-              : activePricingMode === 'excluded'
-              ? 'GST Excluded'
-              : 'Product Wise';
-
-          return (
-            <div className="space-y-5 pb-6">
+        {tab === 'billing' && (
+          <div className="space-y-5 pb-6">
               <Tabs
                 size="sm"
                 variant="underline"
@@ -1272,7 +1328,7 @@ export function SettingsPage() {
                   <form id="settings-billing-form" onSubmit={handleSaveProfile} className="space-y-5">
                     {renderSectionActionHeader({
                       title: 'GST & Billing Rules',
-                      subtitle: 'Configure tax identity, menu GST pricing rule, optional order charges, payment rules, and receipt defaults. Confirm GST applicability with your CA.',
+                      subtitle: 'Configure tax identity, optional order charges, payment rules, and receipt defaults. GST applies Product Wise per menu item. Confirm tax applicability with your CA.',
                       saveLabel: 'Save GST & Billing Rules',
                       busy: saving
                 })}
@@ -1363,65 +1419,7 @@ export function SettingsPage() {
                     </div>
                   </div>
 
-                  {/* Section 2: Menu Pricing & GST Rule */}
-                  <div className="border-t border-slate-100 pt-5 space-y-3">
-                    <div>
-                      <h4 className="text-sm font-bold text-slate-900">
-                        Menu Pricing &amp; GST Calculation Rule
-                      </h4>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Choose whether menu prices exclude tax, already include GST, or follow each dish setting.
-                      </p>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      {([
-                        {
-                          value: 'excluded',
-                          title: 'GST Excluded',
-                          desc: 'Add GST % on top of item prices'
-                        },
-                        {
-                          value: 'included',
-                          title: 'GST Included',
-                          desc: 'Item prices already include GST'
-                        },
-                        {
-                          value: 'product_wise',
-                          title: 'Product Wise',
-                          desc: 'Use each dish setting individually'
-                        }
-                      ] as const).map((opt) => {
-                        const selected = activePricingMode === opt.value;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            disabled={!canEdit}
-                            onClick={() =>
-                              setSettings({
-                                ...settings,
-                                gst_pricing_mode: opt.value,
-                                tax_inclusive_default: opt.value === 'included'
-                              })
-                            }
-                            className={`text-left rounded-xl border-2 p-3 transition flex items-start justify-between gap-2 ${
-                              selected
-                                ? 'border-orange-600 bg-orange-50/70'
-                                : 'border-slate-200 bg-white hover:border-slate-300'
-                            } disabled:opacity-60`}
-                          >
-                            <div>
-                              <div className="text-xs font-bold text-slate-900">{opt.title}</div>
-                              <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">{opt.desc}</div>
-                            </div>
-                            {selected && <Check className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Section 3: Optional Order Charges (Progressive Disclosure) */}
+                  {/* Section 2: Optional Order Charges (Progressive Disclosure) */}
                   <div className="border-t border-slate-100 pt-5 space-y-3">
                     <div>
                       <h4 className="text-sm font-bold text-slate-900">Additional Order Charges</h4>
@@ -1863,8 +1861,8 @@ export function SettingsPage() {
                       </span>
                     </div>
                     <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
-                      <span className="text-slate-400">Menu Pricing Rule</span>
-                      <span className="font-semibold text-slate-900">{pricingLabel}</span>
+                      <span className="text-slate-400">Tax Calculation</span>
+                      <span className="font-semibold text-slate-900">Product Wise</span>
                     </div>
                     <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
                       <span className="text-slate-400">Invoice Format</span>
@@ -1928,7 +1926,7 @@ export function SettingsPage() {
 
               {renderFloatingSaveBar({
                 title: 'GST & Billing Rules',
-                meta: `${settings.gst_mode === 'igst' ? 'IGST' : 'CGST + SGST'} · ${pricingLabel} · ${settings.print_paper_width || '80mm'}`,
+                meta: `${settings.gst_mode === 'igst' ? 'IGST' : 'CGST + SGST'} · Product Wise · ${settings.print_paper_width || '80mm'}`,
                 saveLabel: 'Save GST & Billing Rules',
                 busy: saving,
                 formId: 'settings-billing-form'
@@ -1947,10 +1945,7 @@ export function SettingsPage() {
                     canEdit ? (
                       <button
                         type="button"
-                        onClick={() => {
-                          setNewTax({ name: '', ratePercent: '5', isDefault: false });
-                          setTaxModalOpen(true);
-                        }}
+                        onClick={openAddTaxModal}
                         className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm shrink-0"
                       >
                         <Plus className="w-4 h-4" />
@@ -1965,6 +1960,17 @@ export function SettingsPage() {
                     { key: 'sgst', header: 'SGST %', align: 'right', render: (tr) => `${tr.sgst_percent}%` },
                     { key: 'igst', header: 'IGST %', align: 'right', render: (tr) => `${tr.igst_percent}%` },
                     {
+                      key: 'items',
+                      header: 'Items',
+                      align: 'center',
+                      sortValue: (tr) => Number(tr.menu_items_count ?? 0),
+                      render: (tr) => (
+                        <span className="text-xs font-medium text-slate-600">
+                          {Number(tr.menu_items_count ?? 0)}
+                        </span>
+                      )
+                    },
+                    {
                       key: 'default',
                       header: 'Default',
                       align: 'center',
@@ -1974,13 +1980,50 @@ export function SettingsPage() {
                         ) : (
                           <span className="text-xs text-slate-400">—</span>
                         )
+                    },
+                    {
+                      key: 'actions',
+                      header: 'Actions',
+                      align: 'right',
+                      render: (tr) =>
+                        canEdit ? (
+                          <RowActionsMenu
+                            label={`Actions for ${tr.name}`}
+                            items={[
+                              {
+                                key: 'edit',
+                                label: 'Edit GST Slab',
+                                icon: <Pencil className="w-3.5 h-3.5" />,
+                                onClick: () => openEditTaxModal(tr)
+                              },
+                              ...(!tr.is_default
+                                ? [
+                                    {
+                                      key: 'set-default',
+                                      label: 'Set as Default',
+                                      icon: <Check className="w-3.5 h-3.5" />,
+                                      onClick: () => void handleSetDefaultTaxRate(tr)
+                                    }
+                                  ]
+                                : []),
+                              {
+                                key: 'remove',
+                                label: 'Remove Slab',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                variant: 'danger' as const,
+                                dividerBefore: true,
+                                disabled: Boolean(tr.is_default) || taxRates.length <= 1,
+                                onClick: () => setDeleteTaxTarget(tr)
+                              }
+                            ]}
+                          />
+                        ) : null
                     }
                   ]}
                 />
               )}
             </div>
-          );
-        })()}
+        )}
 
         {tab === 'pos' && canViewSettings && (
           <div className="space-y-5 pb-6">
@@ -3236,19 +3279,24 @@ export function SettingsPage() {
 
       <Modal
         isOpen={taxModalOpen}
-        onClose={() => !savingTax && setTaxModalOpen(false)}
-        title="Add GST Slab"
+        onClose={() => {
+          if (!savingTax) {
+            setTaxModalOpen(false);
+            setEditingTax(null);
+          }
+        }}
+        title={editingTax ? 'Edit GST Slab' : 'Add GST Slab'}
         size="sm"
       >
-        <form onSubmit={handleAddTaxRate} className="space-y-4">
+        <form onSubmit={handleSaveTaxRate} className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Slab Name *</label>
             <input
               type="text"
               required
               disabled={savingTax}
-              value={newTax.name}
-              onChange={(e) => setNewTax({ ...newTax, name: e.target.value })}
+              value={taxForm.name}
+              onChange={(e) => setTaxForm({ ...taxForm, name: e.target.value })}
               placeholder="e.g. Restaurant GST 5%"
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
             />
@@ -3262,29 +3310,41 @@ export function SettingsPage() {
               max="100"
               step="0.5"
               disabled={savingTax}
-              value={newTax.ratePercent}
-              onChange={(e) => setNewTax({ ...newTax, ratePercent: e.target.value })}
+              value={taxForm.ratePercent}
+              onChange={(e) => setTaxForm({ ...taxForm, ratePercent: e.target.value })}
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono"
             />
-            <p className="mt-1 text-[11px] text-slate-400">
-              Intra-state auto-splits equally into CGST + SGST; inter-state applies full IGST.
-            </p>
+            {Number.isFinite(Number(taxForm.ratePercent)) && (
+              <p className="mt-1 text-[11px] text-slate-500 font-mono">
+                CGST {(Number(taxForm.ratePercent) / 2).toFixed(2)}% + SGST {(Number(taxForm.ratePercent) / 2).toFixed(2)}% · IGST {Number(taxForm.ratePercent).toFixed(2)}%
+              </p>
+            )}
           </div>
-          <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              disabled={savingTax}
-              checked={newTax.isDefault}
-              onChange={(e) => setNewTax({ ...newTax, isDefault: e.target.checked })}
-              className="rounded border-slate-300 text-orange-600"
-            />
-            <span>Set as default GST slab for new items</span>
-          </label>
+          <div>
+            <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                disabled={savingTax || Boolean(editingTax?.is_default)}
+                checked={taxForm.isDefault}
+                onChange={(e) => setTaxForm({ ...taxForm, isDefault: e.target.checked })}
+                className="rounded border-slate-300 text-orange-600 disabled:opacity-60"
+              />
+              <span>Set as default GST slab for new items</span>
+            </label>
+            {editingTax?.is_default && (
+              <p className="mt-1 text-[11px] text-slate-400">
+                Currently default. Mark another slab as default to switch.
+              </p>
+            )}
+          </div>
           <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
             <button
               type="button"
               disabled={savingTax}
-              onClick={() => setTaxModalOpen(false)}
+              onClick={() => {
+                setTaxModalOpen(false);
+                setEditingTax(null);
+              }}
               className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               Cancel
@@ -3297,7 +3357,12 @@ export function SettingsPage() {
               {savingTax ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Adding Slab...</span>
+                  <span>{editingTax ? 'Saving...' : 'Adding Slab...'}</span>
+                </>
+              ) : editingTax ? (
+                <>
+                  <Save className="w-4 h-4" />
+                  <span>Save Changes</span>
                 </>
               ) : (
                 <>
@@ -3635,6 +3700,30 @@ export function SettingsPage() {
               Are you sure you want to delete printer <strong>{deletePrinterTarget.name}</strong> (
               {deletePrinterTarget.printer_type})?
             </>
+          ) : null
+        }
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteTaxTarget)}
+        onClose={() => !deletingTax && setDeleteTaxTarget(null)}
+        onConfirm={handleConfirmDeleteTax}
+        loading={deletingTax}
+        title="Remove GST Slab"
+        confirmLabel="Yes, Remove Slab"
+        description={
+          deleteTaxTarget ? (
+            <div className="space-y-1.5">
+              <p>
+                Are you sure you want to remove GST slab <strong>{deleteTaxTarget.name}</strong> (
+                {deleteTaxTarget.rate_percent}%)?
+              </p>
+              {Number(deleteTaxTarget.menu_items_count || 0) > 0 && (
+                <p className="text-xs font-medium text-amber-700">
+                  {deleteTaxTarget.menu_items_count} active menu item(s) using this slab will automatically be reassigned to your default GST slab.
+                </p>
+              )}
+            </div>
           ) : null
         }
       />

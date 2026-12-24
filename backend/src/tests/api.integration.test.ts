@@ -1755,4 +1755,59 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
     expect(meRes.body.data.session.fullName).toBe('Alpha Owner Updated');
     expect(meRes.body.data.session.photoUrl).toBe(photoRes.body.data.photoUrl);
   });
+
+  it('31. Restaurant signup seeds 4 default GST slabs (0, 5, 18, 40) and supports editing & deleting slabs with item reassignment', async () => {
+    const listRes = await request(app)
+      .get('/api/v1/restaurant/tax-rates')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(listRes.status).toBe(200);
+    const rates = listRes.body.data.map((r: any) => Number(r.rate_percent));
+    expect(rates).toEqual([0, 5, 18, 40]);
+
+    const gst5 = listRes.body.data.find((r: any) => Number(r.rate_percent) === 5);
+    const gst40 = listRes.body.data.find((r: any) => Number(r.rate_percent) === 40);
+    expect(gst5?.is_default).toBe(true);
+    expect(gst40).toBeTruthy();
+
+    // Edit 40% slab name/rate and confirm cgst/sgst/igst update
+    const patchRes = await request(app)
+      .patch(`/api/v1/restaurant/tax-rates/${gst40.id}`)
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ name: 'Luxury Beverage GST 40%', ratePercent: 40 });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.data.name).toBe('Luxury Beverage GST 40%');
+    expect(Number(patchRes.body.data.cgst_percent)).toBe(20);
+    expect(Number(patchRes.body.data.sgst_percent)).toBe(20);
+
+    // Cannot delete default slab directly
+    const delDefaultRes = await request(app)
+      .delete(`/api/v1/restaurant/tax-rates/${gst5.id}`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(delDefaultRes.status).toBe(400);
+
+    // Assign an item to the 40% slab, delete slab, and verify reassignment back to default 5% slab
+    const taxedItem = await request(app)
+      .post('/api/v1/menu/items')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        categoryId: tenantACatId,
+        name: 'Aerated Craft Cola',
+        basePrice: 120,
+        taxRateId: gst40.id,
+        foodType: 'veg'
+      });
+    expect(taxedItem.status).toBe(201);
+
+    const delCustomRes = await request(app)
+      .delete(`/api/v1/restaurant/tax-rates/${gst40.id}`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(delCustomRes.status).toBe(200);
+    expect(delCustomRes.body.data.reassignedItems).toBeGreaterThanOrEqual(1);
+
+    const verifyItems = await request(app)
+      .get('/api/v1/menu/items')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    const movedItem = verifyItems.body.data.find((i: any) => i.id === taxedItem.body.data.id);
+    expect(movedItem.tax_rate_id).toBe(gst5.id);
+  });
 });
