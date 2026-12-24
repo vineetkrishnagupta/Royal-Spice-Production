@@ -46,7 +46,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { NetworkStatusBanner } from './NetworkStatusBanner';
 import { ResizeHandle, useMemoryToggle, useResizablePanel } from './Resizable';
 import { RouteContentSkeleton } from './StateViews';
-import { api } from '../../services/api';
+import { api, resolveAssetUrl } from '../../services/api';
 import { formatDateIst, todayDateInputIst } from '../../utils/format';
 import { usePlatformCapabilities } from '../../utils/platform';
 
@@ -440,7 +440,7 @@ function AppLayoutShellView({
       ...(hasPermission('settings:manage')
         ? [{ label: 'Theme & Appearance', to: '/app/settings?tab=theme', icon: <Palette className="w-4 h-4 text-slate-500" /> }]
         : []),
-      { label: 'Change Password', to: '/app/settings?tab=password', icon: <KeyRound className="w-4 h-4 text-slate-500" /> },
+      { label: 'My Profile & Password', to: '/app/settings?tab=account', icon: <KeyRound className="w-4 h-4 text-slate-500" /> },
       ...(hasPermission('subscription:view')
         ? [{ label: 'Subscription', to: '/app/subscription', icon: <CreditCard className="w-4 h-4 text-slate-500" /> }]
         : [])
@@ -534,13 +534,13 @@ function AppLayoutShellView({
         <div className="border-t border-slate-100 pt-1">
           {isPosOrKotScreen && (
             <Link
-              to="/app/settings?tab=password"
+              to="/app/settings?tab=account"
               onClick={() => setAccountOpen(false)}
               role="menuitem"
               className="flex items-center gap-2.5 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 font-medium"
             >
               <KeyRound className="w-4 h-4 text-slate-500" />
-              <span>Change Password</span>
+              <span>My Profile &amp; Password</span>
             </Link>
           )}
           <button
@@ -1032,9 +1032,17 @@ function AppLayoutShellView({
                 title={`${session?.fullName || session?.username} (${roleNames})`}
                 className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 sm:px-2.5 py-1 hover:bg-slate-50 transition-colors"
               >
-                <span className="w-7 h-7 rounded-lg bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
-                  {initials}
-                </span>
+                {session?.photoUrl ? (
+                  <img
+                    src={resolveAssetUrl(session.photoUrl)}
+                    alt={session.fullName || session.username}
+                    className="w-7 h-7 rounded-lg object-cover border border-slate-200 shrink-0"
+                  />
+                ) : (
+                  <span className="w-7 h-7 rounded-lg bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                    {initials}
+                  </span>
+                )}
                 <span className="hidden sm:flex flex-col text-left leading-tight max-w-[125px]">
                   <span className="text-xs font-bold text-slate-900 truncate">
                     {session?.fullName || session?.username}

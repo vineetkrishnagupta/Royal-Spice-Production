@@ -548,6 +548,61 @@ export function FormSkeleton({
   );
 }
 
+export function OnboardingSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading setup wizard" className="max-w-6xl mx-auto space-y-6">
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-2">
+            <Skeleton className="h-5 w-60" />
+            <Skeleton className="h-3.5 w-80 bg-slate-200/60" />
+          </div>
+          <Skeleton className="h-7 w-24 rounded-full" />
+        </div>
+        <Skeleton className="h-2 w-full rounded-full" />
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <Skeleton key={idx} className="h-11 w-full rounded-xl" />
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/60 flex items-center gap-3">
+            <Skeleton className="w-10 h-10 rounded-xl shrink-0" />
+            <div className="space-y-1.5">
+              <Skeleton className="h-4 w-48" />
+              <Skeleton className="h-3 w-64 bg-slate-200/60" />
+            </div>
+          </div>
+          <div className="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div key={idx} className="space-y-2">
+                <Skeleton className="h-3.5 w-28" />
+                <Skeleton className="h-10 w-full rounded-xl" />
+              </div>
+            ))}
+          </div>
+          <div className="px-5 py-4 border-t border-slate-200 bg-slate-50/40 flex justify-between">
+            <Skeleton className="h-10 w-24 rounded-xl" />
+            <Skeleton className="h-10 w-36 rounded-xl" />
+          </div>
+        </div>
+
+        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <Skeleton className="h-4 w-40" />
+          <div className="space-y-2.5">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <Skeleton key={idx} className="h-11 w-full rounded-xl" />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function RouteContentSkeleton({ pathname = '/app/dashboard' }: { pathname?: string }) {
   const path = pathname.split('?')[0];
   if (path === '/app/pos') return <PosTerminalSkeleton />;
@@ -575,8 +630,8 @@ export function RouteContentSkeleton({ pathname = '/app/dashboard' }: { pathname
     return hasSelectedReport ? <ReportsSkeleton /> : <ReportsHubSkeleton />;
   }
   if (path === '/app/subscription') return <SubscriptionSkeleton />;
-  if (path === '/app/settings') return <FormSkeleton fields={8} hasTabs={7} hasHeaderMedia />;
-  if (path === '/app/onboarding') return <FormSkeleton fields={6} hasTabs={6} hasHeaderMedia={false} />;
+  if (path === '/app/settings') return <FormSkeleton fields={8} hasTabs={5} hasHeaderMedia />;
+  if (path === '/app/onboarding') return <OnboardingSkeleton />;
   if (path === '/app/menu/new' || (path.startsWith('/app/menu/') && path.endsWith('/edit'))) {
     return <FormSkeleton fields={6} hasHeaderMedia />;
   }
@@ -604,13 +659,10 @@ export function AppShellSkeleton({ pathname = '/app/dashboard' }: { pathname?: s
         <aside className="hidden lg:flex w-64 bg-[#030305] border-r border-white/[0.08] flex-col justify-between p-2.5 shrink-0">
           <div className="space-y-2.5">
             <Skeleton className="h-9 w-full rounded-xl bg-white/[0.08]" />
-            <div className="rounded-2xl border border-white/[0.1] bg-[#08080a] p-3 space-y-2.5">
-              <Skeleton className="h-10 w-full rounded-lg bg-white/[0.07]" />
-              <div className="space-y-1.5 pt-1 border-t border-white/[0.08]">
-                {Array.from({ length: 8 }).map((_, idx) => (
-                  <Skeleton key={idx} className="h-9 w-full rounded-xl bg-white/[0.07]" />
-                ))}
-              </div>
+            <div className="rounded-2xl border border-white/[0.1] bg-[#08080a] p-3 space-y-1.5">
+              {Array.from({ length: 8 }).map((_, idx) => (
+                <Skeleton key={idx} className="h-9 w-full rounded-xl bg-white/[0.07]" />
+              ))}
             </div>
           </div>
           <div className="space-y-2 pt-2">

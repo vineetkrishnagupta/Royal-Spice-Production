@@ -47,8 +47,8 @@ export function TablesPage() {
   const canManage = hasPermission('tables:manage');
   const restaurantName = session?.tenant?.displayName || session?.tenant?.name || 'Restaurant';
 
-  const [tables, setTables] = useState<any[]>(() => api.peek<any[]>('/tables') || []);
-  const [loading, setLoading] = useState(() => !api.peek<any[]>('/tables'));
+  const [tables, setTables] = useState<any[]>(() => api.peek<any[]>('/tables', { allowStale: false }) || []);
+  const [loading, setLoading] = useState(() => !api.peek<any[]>('/tables', { allowStale: false }));
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState({ floorSection: 'Main Hall', tableNumber: '', capacity: '4' });
@@ -97,10 +97,12 @@ export function TablesPage() {
     }
   };
 
-  const loadTables = async () => {
-    if (!api.peek('/tables')) setLoading(true);
+  const loadTables = async (forceRefresh = false) => {
+    if (forceRefresh || !api.peek('/tables', { allowStale: false })) {
+      setLoading(true);
+    }
     try {
-      const data = await api.get<any[]>('/tables');
+      const data = await api.get<any[]>('/tables', forceRefresh ? { forceRefresh: true } : undefined);
       setTables(data);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to load tables', 'error');
