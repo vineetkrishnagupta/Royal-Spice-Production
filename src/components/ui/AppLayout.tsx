@@ -74,6 +74,7 @@ function prefetchFooderRoute(target: string) {
     api.prefetch('/customers?limit=500');
   } else if (path === '/app/menu') {
     api.prefetch('/menu/categories');
+    api.prefetch('/menu/kitchen-stations');
     api.prefetch('/menu/items');
     api.prefetch('/menu/modifiers');
   } else if (path === '/app/tables') {
@@ -567,11 +568,8 @@ function AppLayoutShellView({
           headerTitle: 'text-slate-900',
           closeBtn: 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/60',
           navCard: 'rounded-2xl border border-slate-200 bg-white shadow-2xs',
-          codeWrap: 'border-slate-200/80',
           divider: 'border-slate-200/80',
-          codeLabel: 'text-slate-400',
           groupLabel: 'text-slate-400',
-          codeValue: 'text-slate-900',
           navActive: 'bg-orange-600 text-white shadow-sm',
           navInactive: 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
           footerBorder: 'border-transparent',
@@ -587,11 +585,8 @@ function AppLayoutShellView({
           headerTitle: 'text-white',
           closeBtn: 'text-orange-200 hover:text-white hover:bg-white/10',
           navCard: 'rounded-2xl border border-orange-800/70 bg-orange-900/45',
-          codeWrap: 'border-orange-800/60',
           divider: 'border-orange-800/60',
-          codeLabel: 'text-orange-200/80',
           groupLabel: 'text-orange-200/80',
-          codeValue: 'text-white',
           navActive: 'bg-orange-500 text-white shadow-sm',
           navInactive: 'text-orange-100/90 hover:bg-orange-800/70 hover:text-white',
           footerBorder: 'border-transparent',
@@ -606,11 +601,8 @@ function AppLayoutShellView({
           headerTitle: 'text-white',
           closeBtn: 'text-zinc-400 hover:text-white hover:bg-white/[0.07]',
           navCard: 'rounded-2xl border border-white/[0.1] bg-[#08080a]',
-          codeWrap: 'border-white/[0.08]',
           divider: 'border-white/[0.08]',
-          codeLabel: 'text-zinc-400',
           groupLabel: 'text-zinc-400',
-          codeValue: 'text-white',
           navActive: 'bg-orange-600 text-white shadow-sm',
           navInactive: 'text-zinc-200 hover:bg-white/[0.06] hover:text-white',
           footerBorder: 'border-transparent',
@@ -705,23 +697,9 @@ function AppLayoutShellView({
                 sidebarCollapsed ? 'lg:mx-1.5 mx-2.5' : 'mx-2.5'
               } mb-2 ${sidebarTheme.navCard}`}
             >
-              {session?.tenant && (
-                <div
-                  className={`shrink-0 px-4 py-3 ${sidebarCollapsed ? 'lg:hidden' : ''}`}
-                >
-                  <div className={`text-[10.5px] font-semibold uppercase tracking-[0.07em] ${sidebarTheme.codeLabel}`}>
-                    Restaurant Code
-                  </div>
-                  <div className={`text-sm font-semibold mt-1 truncate ${sidebarTheme.codeValue}`}>
-                    {session.tenant.slug}
-                  </div>
-                  <div className={`mt-3 border-t ${sidebarTheme.codeWrap}`} />
-                </div>
-              )}
-
               <nav
                 className={`flex-1 min-h-0 ${
-                  sidebarCollapsed ? 'lg:px-1.5 px-2.5 py-2' : 'px-2.5 pb-3 pt-1'
+                  sidebarCollapsed ? 'lg:px-1.5 px-2.5 py-2' : 'px-2.5 py-2.5'
                 } space-y-0.5 overflow-y-auto`}
               >
                 {navItems.map((item, idx) => {

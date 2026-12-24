@@ -313,8 +313,6 @@ export function ReportsPage() {
   const [discountType, setDiscountType] = useState('all');
   const [kotStatus, setKotStatus] = useState('all');
   const [auditAction, setAuditAction] = useState('all');
-  const [searchInput, setSearchInput] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
   const [showFilters, setShowFilters] = useState(false);
 
   const [filterOptions, setFilterOptions] = useState<FilterOptionsPayload>({
@@ -327,11 +325,6 @@ export function ReportsPage() {
 
   const [loading, setLoading] = useState(() => Boolean(reqReport));
   const [payload, setPayload] = useState<any>(null);
-
-  useEffect(() => {
-    const t = setTimeout(() => setSearchQuery(searchInput.trim()), 260);
-    return () => clearTimeout(t);
-  }, [searchInput]);
 
   useEffect(() => {
     if (!activeReportMeta) return;
@@ -363,7 +356,6 @@ export function ReportsPage() {
       if (discountType !== 'all') params.set('discountType', discountType);
       if (kotStatus !== 'all') params.set('kotStatus', kotStatus);
       if (auditAction !== 'all') params.set('action', auditAction);
-      if (searchQuery) params.set('search', searchQuery);
 
       const routeName = reportId === 'audit' ? 'audit-logs' : reportId;
       return `/reports/${routeName}?${params.toString()}`;
@@ -383,8 +375,7 @@ export function ReportsPage() {
       taxMode,
       discountType,
       kotStatus,
-      auditAction,
-      searchQuery
+      auditAction
     ]
   );
 
@@ -459,8 +450,6 @@ export function ReportsPage() {
     setDiscountType('all');
     setKotStatus('all');
     setAuditAction('all');
-    setSearchInput('');
-    setSearchQuery('');
   };
 
   const activeFilterCount = [
@@ -475,8 +464,7 @@ export function ReportsPage() {
     taxMode !== 'all',
     discountType !== 'all',
     kotStatus !== 'all',
-    auditAction !== 'all',
-    Boolean(searchQuery)
+    auditAction !== 'all'
   ].filter(Boolean).length;
 
   const filteredHubCards = useMemo(() => {
@@ -755,19 +743,6 @@ export function ReportsPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <select
-                value={tab}
-                onChange={(e) => openReport(e.target.value as ReportTab, true)}
-                aria-label="Switch Report"
-                className="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
-              >
-                {availableCards.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.category}: {c.title}
-                  </option>
-                ))}
-              </select>
-
               <button
                 type="button"
                 onClick={loadReport}
@@ -818,17 +793,6 @@ export function ReportsPage() {
                   <option value="month">Group: By Month</option>
                 </select>
               )}
-
-              <div className="relative flex-1 min-w-[200px] sm:max-w-xs">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Search order #, item, guest, staff..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs focus:border-orange-500 focus:outline-none"
-                />
-              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">

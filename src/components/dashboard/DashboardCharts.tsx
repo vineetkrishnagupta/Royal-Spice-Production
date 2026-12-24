@@ -783,6 +783,7 @@ export interface ChartDimensionOption {
   id: string;
   label: string;
   defaultType?: ChartVisualType;
+  allowedTypes?: ChartVisualType[];
   metrics: ChartMetricOption[];
   getSeries: (metricId: string) => ExplorerChartDatum[];
 }
@@ -815,11 +816,13 @@ export function ReportChartExplorer({
   reportKey,
   title,
   dimensions,
+  allowedChartTypes,
   emptyText = 'No chart data matches the selected filters.'
 }: {
   reportKey: string;
   title: string;
   dimensions: ChartDimensionOption[];
+  allowedChartTypes?: ChartVisualType[];
   emptyText?: string;
 }) {
   const gradUid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
@@ -831,6 +834,7 @@ export function ReportChartExplorer({
   const [sortBy, setSortBy] = useState<'default' | 'desc' | 'asc'>('default');
   const [limitN, setLimitN] = useState<number>(12);
   const [hideZero, setHideZero] = useState<boolean>(true);
+  const [showChartFilters, setShowChartFilters] = useState<boolean>(false);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   useEffect(() => {
@@ -840,6 +844,8 @@ export function ReportChartExplorer({
     setChartType(firstDim?.defaultType || 'bar');
     setSortBy('default');
     setLimitN(12);
+    setHideZero(true);
+    setShowChartFilters(false);
     setHoveredIdx(null);
   }, [reportKey]);
 
@@ -847,6 +853,24 @@ export function ReportChartExplorer({
     () => dimensions.find((d) => d.id === dimId) || dimensions[0],
     [dimensions, dimId]
   );
+
+  const visibleChartTypes = useMemo(() => {
+    const allowed = activeDim?.allowedTypes || allowedChartTypes;
+    if (!allowed || allowed.length === 0) return CHART_TYPE_OPTIONS;
+    const filtered = CHART_TYPE_OPTIONS.filter((opt) => allowed.includes(opt.id));
+    return filtered.length > 0 ? filtered : CHART_TYPE_OPTIONS;
+  }, [activeDim, allowedChartTypes]);
+
+  useEffect(() => {
+    if (!visibleChartTypes.some((opt) => opt.id === chartType)) {
+      const preferred = activeDim?.defaultType;
+      const nextType =
+        preferred && visibleChartTypes.some((opt) => opt.id === preferred)
+          ? preferred
+          : visibleChartTypes[0]?.id || 'bar';
+      setChartType(nextType);
+    }
+  }, [visibleChartTypes, chartType, activeDim]);
 
   const activeMetric = useMemo(() => {
     if (!activeDim) return undefined;
@@ -972,6 +996,14 @@ export function ReportChartExplorer({
     setChartType(activeDim.defaultType || 'bar');
   };
 
+  const activeChartFilterCount = [
+    Boolean(dimensions.length > 1 && activeDim?.id !== dimensions[0]?.id),
+    Boolean(activeDim && activeDim.metrics.length > 1 && activeMetric?.id !== activeDim.metrics[0]?.id),
+    sortBy !== 'default',
+    limitN !== 12,
+    !hideZero
+  ].filter(Boolean).length;
+
   return (
     <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
@@ -996,124 +1028,143 @@ export function ReportChartExplorer({
           </p>
         </div>
 
-        <div
-          role="group"
-          aria-label="Chart Type"
-          className="inline-flex flex-wrap items-center gap-0.5 p-1 rounded-xl bg-slate-100 border border-slate-200 shrink-0 max-w-full"
-        >
-          {CHART_TYPE_OPTIONS.map((opt) => {
-            const active = chartType === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setChartType(opt.id)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                  active
-                    ? 'bg-slate-900 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
-                }`}
-              >
-                {opt.icon}
-                <span>{opt.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">
-            <SlidersHorizontal className="w-3.5 h-3.5" /> Chart Filters
-          </span>
-
-          {dimensions.length > 1 && (
-            <select
-              value={activeDim?.id || ''}
-              onChange={(e) => {
-                const nextDim = dimensions.find((d) => d.id === e.target.value);
-                setDimId(e.target.value);
-                if (nextDim) {
-                  if (!nextDim.metrics.some((m) => m.id === metricId)) {
-                    setMetricId(nextDim.metrics[0]?.id || '');
-                  }
-                  setChartType(nextDim.defaultType || 'bar');
-                }
-              }}
-              aria-label="Chart Dimension"
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
-            >
-              {dimensions.map((d) => (
-                <option key={d.id} value={d.id}>
-                  Group: {d.label}
-                </option>
-              ))}
-            </select>
-          )}
-
-          {activeDim && activeDim.metrics.length > 1 && (
-            <select
-              value={activeMetric?.id || ''}
-              onChange={(e) => setMetricId(e.target.value)}
-              aria-label="Chart Metric"
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
-            >
-              {activeDim.metrics.map((m) => (
-                <option key={m.id} value={m.id}>
-                  Metric: {m.label}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as 'default' | 'desc' | 'asc')}
-            aria-label="Chart Sort Order"
-            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+        <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
+          <div
+            role="group"
+            aria-label="Chart Type"
+            className="inline-flex flex-wrap items-center gap-0.5 p-1 rounded-xl bg-slate-100 border border-slate-200 max-w-full"
           >
-            <option value="default">Order: Default</option>
-            <option value="desc">Sort: Highest First</option>
-            <option value="asc">Sort: Lowest First</option>
-          </select>
-
-          <select
-            value={limitN}
-            onChange={(e) => setLimitN(Number(e.target.value))}
-            aria-label="Max Chart Items"
-            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
-          >
-            <option value={5}>Show: Top 5</option>
-            <option value={8}>Show: Top 8</option>
-            <option value={12}>Show: Top 12</option>
-            <option value={25}>Show: Top 25</option>
-            <option value={0}>Show: All ({rawSeries.length})</option>
-          </select>
+            {visibleChartTypes.map((opt) => {
+              const active = chartType === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setChartType(opt.id)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    active
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                  }`}
+                >
+                  {opt.icon}
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
 
           <button
             type="button"
-            onClick={() => setHideZero((v) => !v)}
-            className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
-              hideZero
+            onClick={() => setShowChartFilters((v) => !v)}
+            aria-expanded={showChartFilters}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition ${
+              showChartFilters || activeChartFilterCount > 0
                 ? 'border-orange-300 bg-orange-50 text-orange-800'
-                : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
             }`}
           >
-            {hideZero ? 'Zero Values: Hidden' : 'Zero Values: Shown'}
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>Filters</span>
+            {activeChartFilterCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-orange-600 text-white text-[10px] font-bold leading-none">
+                {activeChartFilterCount}
+              </span>
+            )}
           </button>
         </div>
-
-        {(sortBy !== 'default' || limitN !== 12 || !hideZero || chartType !== (activeDim?.defaultType || 'bar')) && (
-          <button
-            type="button"
-            onClick={handleResetControls}
-            className="text-[11px] font-semibold text-orange-600 hover:underline"
-          >
-            Reset chart view
-          </button>
-        )}
       </div>
+
+      {showChartFilters && (
+        <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs animate-ui-fade">
+          <div className="flex flex-wrap items-center gap-2">
+            {dimensions.length > 1 && (
+              <select
+                value={activeDim?.id || ''}
+                onChange={(e) => {
+                  const nextDim = dimensions.find((d) => d.id === e.target.value);
+                  setDimId(e.target.value);
+                  if (nextDim) {
+                    if (!nextDim.metrics.some((m) => m.id === metricId)) {
+                      setMetricId(nextDim.metrics[0]?.id || '');
+                    }
+                    setChartType(nextDim.defaultType || 'bar');
+                  }
+                }}
+                aria-label="Chart Dimension"
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+              >
+                {dimensions.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    Group: {d.label}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {activeDim && activeDim.metrics.length > 1 && (
+              <select
+                value={activeMetric?.id || ''}
+                onChange={(e) => setMetricId(e.target.value)}
+                aria-label="Chart Metric"
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+              >
+                {activeDim.metrics.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    Metric: {m.label}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as 'default' | 'desc' | 'asc')}
+              aria-label="Chart Sort Order"
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+            >
+              <option value="default">Order: Default</option>
+              <option value="desc">Sort: Highest First</option>
+              <option value="asc">Sort: Lowest First</option>
+            </select>
+
+            <select
+              value={limitN}
+              onChange={(e) => setLimitN(Number(e.target.value))}
+              aria-label="Max Chart Items"
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+            >
+              <option value={5}>Show: Top 5</option>
+              <option value={8}>Show: Top 8</option>
+              <option value={12}>Show: Top 12</option>
+              <option value={25}>Show: Top 25</option>
+              <option value={0}>Show: All ({rawSeries.length})</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setHideZero((v) => !v)}
+              className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                hideZero
+                  ? 'border-orange-300 bg-orange-50 text-orange-800'
+                  : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {hideZero ? 'Zero Values: Hidden' : 'Zero Values: Shown'}
+            </button>
+          </div>
+
+          {(sortBy !== 'default' || limitN !== 12 || !hideZero || chartType !== (activeDim?.defaultType || 'bar') || activeChartFilterCount > 0) && (
+            <button
+              type="button"
+              onClick={handleResetControls}
+              className="text-[11px] font-semibold text-orange-600 hover:underline"
+            >
+              Reset chart view
+            </button>
+          )}
+        </div>
+      )}
 
       {data.length === 0 ? (
         <div className="h-[240px] rounded-xl border border-dashed border-slate-200 bg-slate-50/60 flex items-center justify-center text-center px-4 text-xs text-slate-400">

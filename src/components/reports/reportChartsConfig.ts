@@ -91,6 +91,7 @@ export function buildReportChartDimensions(
             id: 'period',
             label: 'Time Period',
             defaultType: 'area',
+            allowedTypes: ['bar', 'line', 'area', 'horizontal'],
             metrics: [
               { id: 'gross_sales', label: 'Gross Sales (₹)', valueType: 'currency' },
               { id: 'taxable_amount', label: 'Net Taxable (₹)', valueType: 'currency' },
@@ -111,7 +112,8 @@ export function buildReportChartDimensions(
           {
             id: 'channel',
             label: 'Order Channel',
-            defaultType: 'pie',
+            defaultType: 'bar',
+            allowedTypes: ['bar', 'line', 'area', 'horizontal'],
             metrics: [
               { id: 'gross_sales', label: 'Channel Revenue (₹)', valueType: 'currency' },
               { id: 'orders', label: 'Orders Count', valueType: 'number' }
@@ -297,6 +299,7 @@ export function buildReportChartDimensions(
             id: 'method',
             label: 'Payment Method',
             defaultType: 'donut',
+            allowedTypes: ['bar', 'pie', 'donut', 'horizontal'],
             metrics: [
               { id: 'total_amount', label: 'Total Collected (₹)', valueType: 'currency' },
               { id: 'transactions', label: 'Transactions Count', valueType: 'number' }
@@ -313,7 +316,8 @@ export function buildReportChartDimensions(
           {
             id: 'trend',
             label: 'Daily Collections',
-            defaultType: 'area',
+            defaultType: 'bar',
+            allowedTypes: ['bar', 'pie', 'donut', 'horizontal'],
             metrics: [
               { id: 'gross_sales', label: 'Collected Amount (₹)', valueType: 'currency' },
               { id: 'orders', label: 'Transactions Count', valueType: 'number' }
@@ -336,7 +340,8 @@ export function buildReportChartDimensions(
           {
             id: 'slab',
             label: 'GST Slab %',
-            defaultType: 'bar',
+            defaultType: 'donut',
+            allowedTypes: ['donut', 'horizontal'],
             metrics: [
               { id: 'total_tax', label: 'Total GST (₹)', valueType: 'currency' },
               { id: 'taxable_amount', label: 'Taxable Value (₹)', valueType: 'currency' },
@@ -356,7 +361,8 @@ export function buildReportChartDimensions(
           {
             id: 'mode',
             label: 'Tax Mode',
-            defaultType: 'pie',
+            defaultType: 'donut',
+            allowedTypes: ['donut', 'horizontal'],
             metrics: [
               { id: 'total_tax', label: 'Total GST (₹)', valueType: 'currency' },
               { id: 'invoices', label: 'Invoices Count', valueType: 'number' }
@@ -506,7 +512,8 @@ export function buildReportChartDimensions(
           {
             id: 'station',
             label: 'Kitchen Stations',
-            defaultType: 'bar',
+            defaultType: 'donut',
+            allowedTypes: ['pie', 'donut', 'horizontal'],
             metrics: [
               { id: 'total_kots', label: 'Total KOTs', valueType: 'number' },
               { id: 'items_count', label: 'Items Fired', valueType: 'number' },
@@ -526,6 +533,7 @@ export function buildReportChartDimensions(
             id: 'stage',
             label: 'KOT Stage',
             defaultType: 'donut',
+            allowedTypes: ['pie', 'donut', 'horizontal'],
             metrics: [{ id: 'count', label: 'KOT Tickets', valueType: 'number' }],
             getSeries: () =>
               opts.kitchenStatus.map((s) => ({
@@ -546,6 +554,7 @@ export function buildReportChartDimensions(
             id: 'table',
             label: 'Dining Tables',
             defaultType: 'horizontal',
+            allowedTypes: ['bar', 'pie', 'donut', 'horizontal'],
             metrics: [
               { id: 'gross_sales', label: 'Table Revenue (₹)', valueType: 'currency' },
               { id: 'orders_count', label: 'Orders Count', valueType: 'number' },
@@ -565,6 +574,7 @@ export function buildReportChartDimensions(
             id: 'section',
             label: 'Floor Sections',
             defaultType: 'pie',
+            allowedTypes: ['bar', 'pie', 'donut', 'horizontal'],
             metrics: [
               { id: 'gross_sales', label: 'Section Sales (₹)', valueType: 'currency' },
               { id: 'orders_count', label: 'Orders Count', valueType: 'number' }
@@ -589,6 +599,7 @@ export function buildReportChartDimensions(
             id: 'customer',
             label: 'Customers',
             defaultType: 'horizontal',
+            allowedTypes: ['horizontal'],
             metrics: [
               { id: 'total_spent', label: 'Total Spend (₹)', valueType: 'currency' },
               { id: 'orders_count', label: 'Orders Count', valueType: 'number' },
@@ -609,7 +620,8 @@ export function buildReportChartDimensions(
           {
             id: 'retention',
             label: 'Repeat vs Single Visit',
-            defaultType: 'donut',
+            defaultType: 'horizontal',
+            allowedTypes: ['horizontal'],
             metrics: [
               { id: 'value', label: 'Total Spend (₹)', valueType: 'currency' },
               { id: 'count', label: 'Customers Count', valueType: 'number' }
