@@ -53,13 +53,6 @@ async function insertOrderItemsServerValidated(
     items: Array<z.infer<typeof OrderItemInputSchema>>;
   }
 ) {
-  const pricingModeRes = await client.query<{ gst_pricing_mode: string | null; tax_inclusive_default: boolean | null }>(
-    `SELECT gst_pricing_mode, tax_inclusive_default FROM restaurant_settings WHERE tenant_id = $1`,
-    [opts.tenantId]
-  );
-  const pricingMode = pricingModeRes.rows[0]?.gst_pricing_mode;
-  const legacyDefault = pricingModeRes.rows[0]?.tax_inclusive_default;
-
   for (const itemIn of opts.items) {
     const menuRes = await client.query<{
       id: string;
@@ -167,16 +160,7 @@ async function insertOrderItemsServerValidated(
       }
     }
 
-    const resolvedTaxInclusive =
-      pricingMode === 'included'
-        ? true
-        : pricingMode === 'excluded'
-        ? false
-        : pricingMode === 'product_wise'
-        ? menu.tax_inclusive
-        : legacyDefault
-        ? true
-        : menu.tax_inclusive;
+    const resolvedTaxInclusive = menu.tax_inclusive;
 
     const insertedItem = await client.query<{ id: string }>(
       `INSERT INTO order_items (

@@ -21,13 +21,7 @@ export interface BillingSettingsConfig {
 
 export function normalizeBillingSettings(raw: Record<string, unknown> | null | undefined): BillingSettingsConfig {
   const r = raw || {};
-  const rawMode = String(r.gst_pricing_mode || '');
-  const gstPricingMode: GstPricingMode =
-    rawMode === 'included' || rawMode === 'excluded' || rawMode === 'product_wise'
-      ? rawMode
-      : r.tax_inclusive_default
-      ? 'included'
-      : 'product_wise';
+  const gstPricingMode: GstPricingMode = 'product_wise';
 
   const freeAboveRaw = r.delivery_charge_free_above;
   const freeAbove =

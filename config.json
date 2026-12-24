@@ -22,7 +22,7 @@
     "showReprintWatermark": true
   },
   "gst": {
-    "defaultRates": [0, 5, 12, 18, 28],
+    "defaultRates": [0, 5, 18, 40],
     "defaultTaxRate": 5,
     "allowRestaurantOverrides": true,
     "defaultTaxMode": "cgst_sgst"

@@ -153,7 +153,7 @@ export const DEFAULT_HOME_SECTIONS = {
     title: 'Engineered specifically for busy hospitality operations',
     subtitle: 'Every screen reduces cashier keystrokes while enforcing strict server-validated pricing and tax accuracy.',
     items: [
-      { icon: 'receipt', title: 'GST Included, Excluded & Product-Wise Pricing', description: 'Configure 0%, 5%, 12%, 18%, or 28% GST slabs, intra-state CGST+SGST or inter-state IGST, round-off, and customizable service, packaging, and delivery fees.' },
+      { icon: 'receipt', title: 'Product-Wise GST & Flexible Tax Slabs', description: 'Configure 0%, 5%, 18%, or 40% GST slabs, intra-state CGST+SGST or inter-state IGST, round-off, and customizable service, packaging, and delivery fees.' },
       { icon: 'chef-hat', title: 'Incremental KOT & Late-Night Shift Cutoff', description: 'Route dish items to station printers or KDS screens, configure overnight operating hours like 6 PM – 3 AM without false midnight resets, and track 1-based lifetime serials.' },
       { icon: 'layout-grid', title: 'Smart Table Floor & QR Verification', description: 'Visual table occupancy status, guest transfers, order merging, encrypted QR verification badges, and bulk CSV floor imports.' },
       { icon: 'credit-card', title: 'Partial, Split & Hold Payments', description: 'Accept mixed Cash + UPI + Card settlements in one click, keep tables locked on partial bills, or release occupied tables cleanly while tracking hold dues.' },
@@ -764,7 +764,7 @@ const SEED_FAQS = [
   {
     category: 'GST & Billing',
     question: 'Does VyaparBite support both 5% non-AC/standard GST and item-wise MRP/GST slabs?',
-    answer: 'Yes. In Settings -> GST & Billing Rules you can configure multiple tax slabs (0%, 5%, 12%, 18%, 28%), switch between Intra-State (CGST + SGST) and Inter-State (IGST), and select GST Included, GST Excluded, or Product-Wise calculation rules.',
+    answer: 'Yes. In Settings -> GST & Billing Rules you can configure multiple tax slabs (0%, 5%, 18%, 40%), switch between Intra-State (CGST + SGST) and Inter-State (IGST), and manage Product-Wise Included or Excluded GST on each dish.',
     sortOrder: 1
   },
   {
