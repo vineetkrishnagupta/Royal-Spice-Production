@@ -1342,7 +1342,7 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
     expect(crossRes.status).toBe(404);
   });
 
-  it('19. Supports business-day daily reset (from configured Start No.), 0-based continuous KOT/Order serials, and unaffected Invoices', async () => {
+  it('19. Supports business-day daily reset (from configured Start No.), 1-based continuous KOT/Order serials, and unaffected Invoices', async () => {
     // Configure overnight restaurant hours (6 PM -> 3 AM, cutoff 4 AM) + default Start Nos on Tenant B
     const cfgRes = await request(app)
       .patch('/api/v1/restaurant/pos-settings')
@@ -1352,9 +1352,9 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
         closingTime: '03:00',
         dayResetTime: '04:00',
         orderDailyStartNumber: 1,
-        orderRunningStartNumber: 0,
+        orderRunningStartNumber: 1,
         kotDailyStartNumber: 1,
-        kotRunningStartNumber: 0
+        kotRunningStartNumber: 1
       });
     expect(cfgRes.status).toBe(200);
     expect(cfgRes.body.data.posSettings.openingTime).toBe('18:00');
@@ -1379,7 +1379,7 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
     expect(itemBRes.status).toBe(201);
     const bItemId = itemBRes.body.data.id;
 
-    // Day 1 - Order 1 & KOT 1 (Daily starts at 1, Continuous serial starts at 0, Invoice starts at 1)
+    // Day 1 - Order 1 & KOT 1 (Daily starts at 1, Continuous serial starts at 1, Invoice starts at 1)
     const o1Res = await request(app)
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${tenantBToken}`)
@@ -1390,7 +1390,7 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
     expect(o1Res.status).toBe(201);
     expect(o1Res.body.data.order_number).toBe('ORD-0001');
     expect(o1Res.body.data.daily_order_number).toBe(1);
-    expect(o1Res.body.data.order_serial_number).toBe(0);
+    expect(o1Res.body.data.order_serial_number).toBe(1);
 
     const k1Res = await request(app)
       .post('/api/v1/kot/send')
@@ -1399,7 +1399,7 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
     expect(k1Res.status).toBe(201);
     expect(k1Res.body.data[0].kot_number).toBe('KOT-0001');
     expect(k1Res.body.data[0].daily_kot_number).toBe(1);
-    expect(k1Res.body.data[0].kot_serial_number).toBe(0);
+    expect(k1Res.body.data[0].kot_serial_number).toBe(1);
 
     const inv1Res = await request(app)
       .post('/api/v1/billing/invoices')
@@ -1419,7 +1419,7 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
     expect(o2Res.status).toBe(201);
     expect(o2Res.body.data.order_number).toBe('ORD-0002');
     expect(o2Res.body.data.daily_order_number).toBe(2);
-    expect(o2Res.body.data.order_serial_number).toBe(1);
+    expect(o2Res.body.data.order_serial_number).toBe(2);
 
     const k2Res = await request(app)
       .post('/api/v1/kot/send')
@@ -1428,7 +1428,7 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
     expect(k2Res.status).toBe(201);
     expect(k2Res.body.data[0].kot_number).toBe('KOT-0002');
     expect(k2Res.body.data[0].daily_kot_number).toBe(2);
-    expect(k2Res.body.data[0].kot_serial_number).toBe(1);
+    expect(k2Res.body.data[0].kot_serial_number).toBe(2);
 
     // Simulate business day change (prior business date rolls forward to active IST business day)
     await pool.query(
@@ -1447,7 +1447,7 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
       [tenantBId]
     );
 
-    // New Business Day - Daily KOT & Order reset to 1, while 0-based Serial keeps incrementing (2), and Invoice continues (INV-0002)!
+    // New Business Day - Daily KOT & Order reset to 1, while 1-based Serial keeps incrementing (3), and Invoice continues (INV-00002)!
     const o3Res = await request(app)
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${tenantBToken}`)
@@ -1458,7 +1458,7 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
     expect(o3Res.status).toBe(201);
     expect(o3Res.body.data.order_number).toBe('ORD-0001');
     expect(o3Res.body.data.daily_order_number).toBe(1);
-    expect(o3Res.body.data.order_serial_number).toBe(2);
+    expect(o3Res.body.data.order_serial_number).toBe(3);
 
     const k3Res = await request(app)
       .post('/api/v1/kot/send')
@@ -1467,7 +1467,7 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
     expect(k3Res.status).toBe(201);
     expect(k3Res.body.data[0].kot_number).toBe('KOT-0001');
     expect(k3Res.body.data[0].daily_kot_number).toBe(1);
-    expect(k3Res.body.data[0].kot_serial_number).toBe(2);
+    expect(k3Res.body.data[0].kot_serial_number).toBe(3);
 
     const inv2Res = await request(app)
       .post('/api/v1/billing/invoices')
@@ -1515,5 +1515,212 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
     expect(k4Res.body.data[0].kot_number).toBe('KOT-0501');
     expect(k4Res.body.data[0].daily_kot_number).toBe(501);
     expect(k4Res.body.data[0].kot_serial_number).toBe(2000);
+  });
+
+  it('27. Public Website CMS bootstrap, home, legal pages, blog & sitemap work cleanly without banned terminology', async () => {
+    const bootRes = await request(app).get('/api/v1/public/website/bootstrap');
+    expect(bootRes.status).toBe(200);
+    expect(bootRes.body.data.settings.site_name).toBeTruthy();
+    expect(Array.isArray(bootRes.body.data.plans)).toBe(true);
+    expect(JSON.stringify(bootRes.body).toLowerCase()).not.toContain('saas');
+
+    const homeRes = await request(app).get('/api/v1/public/website/home');
+    expect(homeRes.status).toBe(200);
+    expect(homeRes.body.data.settings.home_sections.hero.headline).toBeTruthy();
+    expect(homeRes.body.data.testimonials.length).toBeGreaterThanOrEqual(3);
+    expect(homeRes.body.data.faqs.length).toBeGreaterThanOrEqual(3);
+    expect(JSON.stringify(homeRes.body).toLowerCase()).not.toContain('saas');
+
+    const legalAliasRes = await request(app).get('/api/v1/public/website/pages/refund-policy');
+    expect(legalAliasRes.status).toBe(200);
+    expect(legalAliasRes.body.data.page.slug).toBe('refund-cancellation-policy');
+
+    const blogListRes = await request(app).get('/api/v1/public/website/blog');
+    expect(blogListRes.status).toBe(200);
+    expect(blogListRes.body.data.items.length).toBeGreaterThanOrEqual(1);
+    const firstSlug = blogListRes.body.data.items[0].slug;
+
+    const blogPostRes = await request(app).get(`/api/v1/public/website/blog/${firstSlug}`);
+    expect(blogPostRes.status).toBe(200);
+    expect(blogPostRes.body.data.post.content_html).toBeTruthy();
+
+    const sitemapRes = await request(app).get('/api/v1/public/website/sitemap-data');
+    expect(sitemapRes.status).toBe(200);
+    expect(sitemapRes.body.data.pages.length).toBeGreaterThanOrEqual(15);
+  });
+
+  it('28. Super Admin Website CMS enforces auth, sanitizes HTML, validates JSON-LD schema, uploads media & tracks leads', async () => {
+    // Tenant user cannot access Super Admin Website CMS
+    const denied = await request(app)
+      .get('/api/v1/super-admin/website/overview')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(denied.status).toBe(403);
+
+    const ovRes = await request(app)
+      .get('/api/v1/super-admin/website/overview')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(ovRes.status).toBe(200);
+    expect(ovRes.body.data.stats.legal_pages).toBeGreaterThanOrEqual(8);
+
+    // Settings update & restore
+    const origSettingsRes = await request(app)
+      .get('/api/v1/super-admin/website/settings')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    const origSiteName = origSettingsRes.body.data.site_name;
+
+    const patchRes = await request(app)
+      .patch('/api/v1/super-admin/website/settings')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ siteName: 'VyaparBite Live Smoke Brand' });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.data.site_name).toBe('VyaparBite Live Smoke Brand');
+
+    await request(app)
+      .patch('/api/v1/super-admin/website/settings')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ siteName: origSiteName });
+
+    // Schema JSON validation rejects malformed JSON
+    const badSchemaRes = await request(app)
+      .post('/api/v1/super-admin/website/pages')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({
+        slug: 'bad-schema-page',
+        title: 'Bad Schema Page',
+        schemaJson: '{invalid-json'
+      });
+    expect(badSchemaRes.status).toBe(400);
+
+    // Custom page creation sanitizes XSS tags
+    const customSlug = `pos-checklist-${Date.now().toString().slice(-6)}`;
+    const pageCreate = await request(app)
+      .post('/api/v1/super-admin/website/pages')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({
+        slug: customSlug,
+        title: 'Restaurant Opening Checklist',
+        pageType: 'custom',
+        contentHtml: '<h2>Pre-Opening</h2><script>alert("xss")</script><p>Check thermal roll and KOT printers.</p>',
+        schemaJson: { '@context': 'https://schema.org', '@type': 'WebPage', name: 'Checklist' }
+      });
+    expect(pageCreate.status).toBe(201);
+    expect(pageCreate.body.data.content_html).toContain('<h2>Pre-Opening</h2>');
+    expect(pageCreate.body.data.content_html).not.toContain('<script');
+
+    // Public read returns sanitized custom page
+    const pubCustom = await request(app).get(`/api/v1/public/website/pages/${customSlug}`);
+    expect(pubCustom.status).toBe(200);
+    expect(pubCustom.body.data.page.slug).toBe(customSlug);
+
+    // Media upload & public retrieval
+    const mediaUpload = await request(app)
+      .post('/api/v1/super-admin/website/media/upload')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .field('title', 'Test Brand Banner')
+      .field('folder', 'brand')
+      .attach('file', TINY_PNG, 'banner.png');
+    expect(mediaUpload.status).toBe(201);
+    const mediaId = mediaUpload.body.data.id;
+
+    const mediaFetch = await request(app).get(`/api/v1/public/website/media/${mediaId}/content`);
+    expect(mediaFetch.status).toBe(200);
+
+    // Public Inquiry & Newsletter -> Super Admin visibility -> Cleanup
+    const inqEmail = `lead-${Date.now().toString().slice(-6)}@example.com`;
+    const inqRes = await request(app).post('/api/v1/public/website/inquiries').send({
+      inquiryType: 'demo',
+      name: 'Kabir Verma',
+      email: inqEmail,
+      phone: '+91 9811122334',
+      restaurantName: 'Royal Courtyard Cafe',
+      preferredDate: '2026-12-30',
+      preferredTime: '11:00 AM IST',
+      message: 'Need 2-counter dine-in demo.'
+    });
+    expect(inqRes.status).toBe(201);
+    const inqId = inqRes.body.data.inquiry.id;
+
+    const subRes = await request(app).post('/api/v1/public/website/newsletter').send({
+      email: inqEmail,
+      source: 'footer'
+    });
+    expect(subRes.status).toBe(201);
+    const subId = subRes.body.data.subscriber.id;
+
+    const saInqList = await request(app)
+      .get(`/api/v1/super-admin/website/inquiries?search=${encodeURIComponent(inqEmail)}`)
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    expect(saInqList.status).toBe(200);
+    expect(saInqList.body.data.items.some((x: any) => x.id === inqId)).toBe(true);
+
+    // Clean up test records
+    await request(app)
+      .delete(`/api/v1/super-admin/website/pages/${pageCreate.body.data.id}`)
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    await request(app)
+      .delete(`/api/v1/super-admin/website/media/${mediaId}`)
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    await request(app)
+      .delete(`/api/v1/super-admin/website/inquiries/${inqId}`)
+      .set('Authorization', `Bearer ${superAdminToken}`);
+    await request(app)
+      .delete(`/api/v1/super-admin/website/subscribers/${subId}`)
+      .set('Authorization', `Bearer ${superAdminToken}`);
+  });
+
+  it('29. Kitchen Stations automatically include default Main Kitchen, support CRUD, and reassign items on delete', async () => {
+    const listRes = await request(app)
+      .get('/api/v1/menu/kitchen-stations')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(listRes.status).toBe(200);
+    const defaultStation = listRes.body.data.find((s: any) => s.name === 'Main Kitchen');
+    expect(defaultStation).toBeTruthy();
+    expect(defaultStation.is_default).toBe(true);
+
+    // Default Main Kitchen cannot be deleted
+    const delDefaultRes = await request(app)
+      .delete(`/api/v1/menu/kitchen-stations/${defaultStation.id}`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(delDefaultRes.status).toBe(400);
+
+    // Create a custom kitchen station (+ modal flow)
+    const createSt = await request(app)
+      .post('/api/v1/menu/kitchen-stations')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ name: 'Tandoor Counter', description: 'Flatbreads & kebabs' });
+    expect(createSt.status).toBe(201);
+    expect(createSt.body.data.name).toBe('Tandoor Counter');
+
+    // Duplicate case-insensitive name rejected
+    const dupSt = await request(app)
+      .post('/api/v1/menu/kitchen-stations')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ name: 'tandoor counter' });
+    expect(dupSt.status).toBe(409);
+
+    // Create item assigned to new station & verify deletion reassigns item to Main Kitchen
+    const itemRes = await request(app)
+      .post('/api/v1/menu/items')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({
+        categoryId: tenantACatId,
+        name: 'Tandoori Paneer',
+        basePrice: 280,
+        foodType: 'veg',
+        kitchenStation: 'Tandoor Counter'
+      });
+    expect(itemRes.status).toBe(201);
+
+    const delCustomRes = await request(app)
+      .delete(`/api/v1/menu/kitchen-stations/${createSt.body.data.id}`)
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    expect(delCustomRes.status).toBe(200);
+    expect(delCustomRes.body.data.reassignedItems).toBeGreaterThanOrEqual(1);
+
+    const itemsAfter = await request(app)
+      .get('/api/v1/menu/items')
+      .set('Authorization', `Bearer ${tenantAToken}`);
+    const moved = itemsAfter.body.data.find((i: any) => i.id === itemRes.body.data.id);
+    expect(moved.kitchen_station).toBe('Main Kitchen');
   });
 });

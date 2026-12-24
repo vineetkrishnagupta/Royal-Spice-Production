@@ -498,6 +498,8 @@ reportsRouter.get('/filter-options', requirePermission('reports:view'), async (r
         ),
         client.query<{ name: string }>(
           `SELECT DISTINCT name FROM (
+             SELECT name FROM kitchen_stations WHERE tenant_id = $1 AND is_active = TRUE
+             UNION
              SELECT kitchen_station AS name FROM menu_items WHERE tenant_id = $1 AND kitchen_station IS NOT NULL
              UNION
              SELECT station_name AS name FROM kot_tickets WHERE tenant_id = $1 AND station_name IS NOT NULL

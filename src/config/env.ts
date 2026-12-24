@@ -10,7 +10,10 @@ const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PUBLIC_API_URL: z.string().optional().default(''),
-  CORS_ORIGIN: z.string().default('http://localhost:5173,http://localhost:5174'),
+  CORS_ORIGIN: z.string().default('http://localhost:5173,http://localhost:5174,http://localhost:3000'),
+  WEBSITE_URL: z.string().optional().default('http://localhost:3000'),
+  WEBSITE_REVALIDATE_URL: z.string().optional().default(''),
+  WEBSITE_REVALIDATE_SECRET: z.string().optional().default(''),
   CONFIG_PATH: z.string().optional().default('./config.json'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   DATABASE_SSL: z

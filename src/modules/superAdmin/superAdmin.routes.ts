@@ -18,6 +18,7 @@ import {
   optionalPinCodeSchema
 } from '../../utils/validators.js';
 import { parsePagination } from '../../utils/pagination.js';
+import { triggerWebsiteRevalidation } from '../website/website.storage.js';
 import { superAdminTenantDataRouter } from './superAdminTenantData.routes.js';
 
 export const superAdminRouter = Router();
@@ -933,6 +934,10 @@ const PlanSchema = z.object({
   name: z.string().trim().min(2).max(100),
   code: z.string().trim().regex(/^[a-z0-9_-]+$/i).min(2).max(60),
   description: z.string().trim().max(400).optional().nullable(),
+  tagline: z.string().trim().max(160).optional().nullable(),
+  ctaLabel: z.string().trim().max(60).optional().default('Get Started'),
+  isPopular: z.boolean().optional().default(false),
+  marketingFeatures: z.array(z.string().trim().max(200)).optional().default([]),
   priceInr: z.coerce.number().min(0),
   billingCycle: z.enum(['monthly', 'quarterly', 'yearly', 'custom']),
   durationDays: z.coerce.number().int().min(1),
@@ -967,13 +972,18 @@ superAdminRouter.post('/plans', validateBody(PlanSchema), async (req, res, next)
       }
       const r = await client.query(
         `INSERT INTO subscription_plans (
-          name, code, description, price_inr, billing_cycle, duration_days, trial_days,
+          name, code, description, tagline, cta_label, is_popular, marketing_features,
+          price_inr, billing_cycle, duration_days, trial_days,
           user_limit, branch_limit, table_limit, monthly_order_limit, is_active, is_default_trial, sort_order
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING *`,
         [
           b.name,
           b.code.toLowerCase(),
           b.description ?? null,
+          b.tagline ?? null,
+          b.ctaLabel || 'Get Started',
+          Boolean(b.isPopular),
+          JSON.stringify(b.marketingFeatures || []),
           b.priceInr,
           b.billingCycle,
           b.durationDays,
@@ -1000,6 +1010,7 @@ superAdminRouter.post('/plans', validateBody(PlanSchema), async (req, res, next)
       });
       return r.rows[0];
     });
+    triggerWebsiteRevalidation(['website-cms', 'website-home']);
     res.status(201).json({ success: true, data: plan });
   } catch (err) {
     next(err);
@@ -1017,21 +1028,29 @@ superAdminRouter.patch('/plans/:id', validateBody(PlanSchema.partial()), async (
         `UPDATE subscription_plans
          SET name = COALESCE($1, name),
              description = COALESCE($2, description),
-             price_inr = COALESCE($3, price_inr),
-             billing_cycle = COALESCE($4, billing_cycle),
-             duration_days = COALESCE($5, duration_days),
-             trial_days = COALESCE($6, trial_days),
-             user_limit = COALESCE($7, user_limit),
-             branch_limit = COALESCE($8, branch_limit),
-             table_limit = COALESCE($9, table_limit),
-             monthly_order_limit = COALESCE($10, monthly_order_limit),
-             is_active = COALESCE($11, is_active),
-             is_default_trial = COALESCE($12, is_default_trial),
-             sort_order = COALESCE($13, sort_order)
-         WHERE id = $14 RETURNING *`,
+             tagline = COALESCE($3, tagline),
+             cta_label = COALESCE($4, cta_label),
+             is_popular = COALESCE($5, is_popular),
+             marketing_features = COALESCE($6::jsonb, marketing_features),
+             price_inr = COALESCE($7, price_inr),
+             billing_cycle = COALESCE($8, billing_cycle),
+             duration_days = COALESCE($9, duration_days),
+             trial_days = COALESCE($10, trial_days),
+             user_limit = COALESCE($11, user_limit),
+             branch_limit = COALESCE($12, branch_limit),
+             table_limit = COALESCE($13, table_limit),
+             monthly_order_limit = COALESCE($14, monthly_order_limit),
+             is_active = COALESCE($15, is_active),
+             is_default_trial = COALESCE($16, is_default_trial),
+             sort_order = COALESCE($17, sort_order)
+         WHERE id = $18 RETURNING *`,
         [
           b.name ?? null,
           b.description ?? null,
+          b.tagline ?? null,
+          b.ctaLabel ?? null,
+          b.isPopular ?? null,
+          b.marketingFeatures !== undefined ? JSON.stringify(b.marketingFeatures) : null,
           b.priceInr ?? null,
           b.billingCycle ?? null,
           b.durationDays ?? null,
@@ -1049,6 +1068,7 @@ superAdminRouter.patch('/plans/:id', validateBody(PlanSchema.partial()), async (
       if (!r.rows[0]) throw new NotFoundError('Plan not found');
       return r.rows[0];
     });
+    triggerWebsiteRevalidation(['website-cms', 'website-home']);
     res.json({ success: true, data: plan });
   } catch (err) {
     next(err);
