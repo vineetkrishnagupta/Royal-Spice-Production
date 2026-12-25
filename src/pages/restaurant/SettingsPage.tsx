@@ -107,6 +107,7 @@ const DEFAULT_POS_FORM: PosSettingsConfig = {
   menuGridDensity: 'compact',
   showItemImagesOnPos: false,
   showSkuOnTiles: false,
+  showStationFilterOnPos: false,
   showKeyboardHints: true,
   showQuickNotesBar: true,
   showTableElapsedTimer: true,
@@ -2470,6 +2471,10 @@ export function SettingsPage() {
                       {
                         key: 'showSkuOnTiles' as const,
                         label: 'Show Item SKU Code on POS Tiles'
+                      },
+                      {
+                        key: 'showStationFilterOnPos' as const,
+                        label: 'Show Kitchen Station Filter on POS Menu'
                       },
                       {
                         key: 'showKeyboardHints' as const,
