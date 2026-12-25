@@ -470,16 +470,22 @@ export function CustomerDetailsPage() {
 
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
-      if (orderTypeFilter === 'hold') {
+      if (orderTypeFilter && o.order_type !== orderTypeFilter) {
+        return false;
+      }
+      if (orderStatusFilter === 'hold') {
         const isHeld =
           Boolean(o.is_payment_held) &&
           ['billed', 'partially_paid'].includes(o.status) &&
           Number(o.due_amount || 0) > 0;
         if (!isHeld) return false;
-      } else if (orderTypeFilter && o.order_type !== orderTypeFilter) {
+      } else if (orderStatusFilter === 'open') {
+        if (['paid', 'cancelled'].includes(o.status)) return false;
+      } else if (orderStatusFilter === 'refunded') {
+        if (Number(o.refunded_total || 0) <= 0) return false;
+      } else if (orderStatusFilter && o.status !== orderStatusFilter) {
         return false;
       }
-      if (orderStatusFilter && o.status !== orderStatusFilter) return false;
       const dateStr = toIstIsoDate(o.created_at);
       if (orderDateRange.from && dateStr < orderDateRange.from) return false;
       if (orderDateRange.to && dateStr > orderDateRange.to) return false;
@@ -985,8 +991,7 @@ export function CustomerDetailsPage() {
                     { value: '', label: 'All Types' },
                     { value: 'dine_in', label: 'Dine-In' },
                     { value: 'takeaway', label: 'Takeaway' },
-                    { value: 'delivery', label: 'Delivery' },
-                    { value: 'hold', label: 'Hold Bills Only' }
+                    { value: 'delivery', label: 'Delivery' }
                   ]}
                 />
                 <Select
@@ -994,17 +999,20 @@ export function CustomerDetailsPage() {
                   value={orderStatusFilter}
                   onChange={(val) => setOrderStatusFilter(val)}
                   ariaLabel="Filter orders by status"
-                  className="w-36 sm:w-40"
+                  className="w-40 sm:w-44"
                   options={[
                     { value: '', label: 'All Statuses' },
+                    { value: 'open', label: 'Open / Unsettled' },
                     { value: 'draft', label: 'Draft' },
                     { value: 'placed', label: 'Placed' },
                     { value: 'preparing', label: 'Preparing' },
                     { value: 'ready', label: 'Ready' },
                     { value: 'billed', label: 'Billed' },
+                    { value: 'hold', label: 'On Hold' },
                     { value: 'partially_paid', label: 'Partially Paid' },
                     { value: 'paid', label: 'Paid' },
-                    { value: 'cancelled', label: 'Cancelled' }
+                    { value: 'cancelled', label: 'Cancelled' },
+                    { value: 'refunded', label: 'Refunded' }
                   ]}
                 />
               </div>
@@ -1053,7 +1061,15 @@ export function CustomerDetailsPage() {
                     </span>
                     {o.is_payment_held && Number(o.due_amount || 0) > 0 && (
                       <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold uppercase">
-                        Hold
+                        On Hold
+                      </span>
+                    )}
+                    {Number(o.refunded_total || 0) > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold uppercase">
+                        {Number(o.paid_amount || 0) > 0 &&
+                        Number(o.refunded_total || 0) >= Number(o.paid_amount || 0) - 0.009
+                          ? 'Refunded'
+                          : 'Partial Refund'}
                       </span>
                     )}
                   </div>
@@ -1080,6 +1096,11 @@ export function CustomerDetailsPage() {
                     <div className="text-emerald-700 font-semibold">Paid: {formatInr(o.paid_amount)}</div>
                     {Number(o.due_amount) > 0 && (
                       <div className="text-rose-600 font-bold">Due: {formatInr(o.due_amount)}</div>
+                    )}
+                    {Number(o.refunded_total || 0) > 0 && (
+                      <div className="text-rose-700 font-semibold">
+                        Refunded: {formatInr(o.refunded_total)}
+                      </div>
                     )}
                   </div>
                 )

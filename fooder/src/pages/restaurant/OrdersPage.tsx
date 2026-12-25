@@ -13,7 +13,8 @@ import {
   ShoppingBag,
   Trash2,
   UtensilsCrossed,
-  Wallet
+  Wallet,
+  XCircle
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -24,6 +25,7 @@ import { Select } from '../../components/ui/Select';
 import { SummaryKpiCard, SummaryKpiSkeletonGrid } from '../../components/ui/SummaryKpiCard';
 import { Tabs } from '../../components/ui/Tabs';
 import { ORDER_STATUS_STYLE, RefundModal } from '../../components/orders/RefundModal';
+import { CancelOrderModal } from '../../components/orders/CancelOrderModal';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError } from '../../services/api';
@@ -159,16 +161,19 @@ export function OrdersPage() {
     data: null
   });
   const [refundTarget, setRefundTarget] = useState<any>(null);
+  const [cancelOrderTarget, setCancelOrderTarget] = useState<any>(null);
   const [deleteDraftTarget, setDeleteDraftTarget] = useState<any>(null);
   const [deletingDraft, setDeletingDraft] = useState(false);
 
   const loadOrders = useCallback(
     async (forceRefresh = false) => {
       const qs = new URLSearchParams({ limit: '500' });
-      if (statusFilter) qs.set('status', statusFilter);
-      if (typeFilter === 'hold') {
+      if (statusFilter === 'hold') {
         qs.set('heldOnly', 'true');
-      } else if (typeFilter) {
+      } else if (statusFilter) {
+        qs.set('status', statusFilter);
+      }
+      if (typeFilter) {
         qs.set('orderType', typeFilter);
       }
       if (ordersDateRange.from) qs.set('from', ordersDateRange.from);
@@ -451,8 +456,7 @@ export function OrdersPage() {
                     { value: '', label: 'All Types' },
                     { value: 'dine_in', label: 'Dine-In' },
                     { value: 'takeaway', label: 'Takeaway' },
-                    { value: 'delivery', label: 'Delivery' },
-                    { value: 'hold', label: 'Hold Bills Only' }
+                    { value: 'delivery', label: 'Delivery' }
                   ]}
                 />
                 <Select
@@ -460,17 +464,20 @@ export function OrdersPage() {
                   value={statusFilter}
                   onChange={(val) => setStatusFilter(val)}
                   ariaLabel="Filter by order status"
-                  className="w-36 sm:w-40"
+                  className="w-40 sm:w-44"
                   options={[
                     { value: '', label: 'All Statuses' },
+                    { value: 'open', label: 'Open / Unsettled' },
                     { value: 'draft', label: 'Draft' },
                     { value: 'placed', label: 'Placed' },
                     { value: 'preparing', label: 'Preparing' },
                     { value: 'ready', label: 'Ready' },
                     { value: 'billed', label: 'Billed' },
+                    { value: 'hold', label: 'On Hold' },
                     { value: 'partially_paid', label: 'Partially Paid' },
                     { value: 'paid', label: 'Paid' },
-                    { value: 'cancelled', label: 'Cancelled' }
+                    { value: 'cancelled', label: 'Cancelled' },
+                    { value: 'refunded', label: 'Refunded' }
                   ]}
                 />
                 <button
@@ -530,15 +537,36 @@ export function OrdersPage() {
                 key: 'status',
                 header: 'Status',
                 sortValue: (o) => o.status,
-                render: (o) => (
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-xs font-semibold capitalize ${
-                      ORDER_STATUS_STYLE[o.status] || 'bg-slate-100 text-slate-800'
-                    }`}
-                  >
-                    {o.status?.replace('_', ' ')}
-                  </span>
-                )
+                render: (o) => {
+                  const isHeld =
+                    Boolean(o.is_payment_held) &&
+                    ['billed', 'partially_paid'].includes(o.status) &&
+                    Number(o.due_amount || 0) > 0;
+                  const refundedAmt = Number(o.refunded_total || 0);
+                  const paidAmt = Number(o.paid_amount || 0);
+                  const isFullRefund = refundedAmt > 0 && paidAmt > 0 && refundedAmt >= paidAmt - 0.009;
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize ${
+                          ORDER_STATUS_STYLE[o.status] || 'bg-slate-100 text-slate-800'
+                        }`}
+                      >
+                        {o.status?.replace('_', ' ')}
+                      </span>
+                      {isHeld && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold uppercase">
+                          On Hold
+                        </span>
+                      )}
+                      {refundedAmt > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold uppercase">
+                          {isFullRefund ? 'Refunded' : 'Partial Refund'}
+                        </span>
+                      )}
+                    </div>
+                  );
+                }
               },
               {
                 key: 'total',
@@ -559,6 +587,11 @@ export function OrdersPage() {
                     <div className="text-emerald-700 font-semibold">Paid: {formatInr(o.paid_amount)}</div>
                     {Number(o.due_amount) > 0 && (
                       <div className="text-red-600 font-semibold">Due: {formatInr(o.due_amount)}</div>
+                    )}
+                    {Number(o.refunded_total || 0) > 0 && (
+                      <div className="text-rose-700 font-semibold">
+                        Refunded: {formatInr(o.refunded_total)}
+                      </div>
                     )}
                   </div>
                 )
@@ -624,9 +657,31 @@ export function OrdersPage() {
                         hidden: !(
                           o.active_invoice_id &&
                           hasPermission('billing:refund_void') &&
-                          Number(o.paid_amount) > 0
+                          Number(o.paid_amount || 0) - Number(o.refunded_total || 0) > 0.009
                         ),
                         onClick: () => openRefund(o.active_invoice_id)
+                      },
+                      {
+                        key: 'cancel',
+                        label:
+                          Number(o.paid_amount || 0) - Number(o.refunded_total || 0) > 0.009
+                            ? 'Cancel & Refund'
+                            : 'Cancel Order',
+                        icon: <XCircle className="w-3.5 h-3.5" />,
+                        variant: 'danger',
+                        dividerBefore: !(
+                          o.active_invoice_id &&
+                          hasPermission('billing:refund_void') &&
+                          Number(o.paid_amount || 0) - Number(o.refunded_total || 0) > 0.009
+                        ),
+                        hidden: !(
+                          o.status !== 'cancelled' &&
+                          o.status !== 'draft' &&
+                          hasPermission('pos:cancel_order') &&
+                          (Number(o.paid_amount || 0) - Number(o.refunded_total || 0) <= 0.009 ||
+                            hasPermission('billing:refund_void'))
+                        ),
+                        onClick: () => setCancelOrderTarget(o)
                       },
                       {
                         key: 'delete-draft',
@@ -940,6 +995,12 @@ export function OrdersPage() {
       <RefundModal
         invoice={refundTarget}
         onClose={() => setRefundTarget(null)}
+        onSuccess={() => loadOrders(true)}
+      />
+
+      <CancelOrderModal
+        order={cancelOrderTarget}
+        onClose={() => setCancelOrderTarget(null)}
         onSuccess={() => loadOrders(true)}
       />
 

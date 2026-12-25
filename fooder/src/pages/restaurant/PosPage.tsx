@@ -49,6 +49,7 @@ import { PrintPreviewModal, type PrintDocType } from '../../components/print/Pri
 import { RecordPaymentModal } from '../../components/orders/RecordPaymentModal';
 import { DiscountModal } from '../../components/orders/DiscountModal';
 import { ORDER_STATUS_STYLE } from '../../components/orders/RefundModal';
+import { CancelOrderModal } from '../../components/orders/CancelOrderModal';
 import {
   PosCustomerModal,
   getCustomerTagClass,
@@ -342,7 +343,6 @@ export function PosPage() {
 
   // Cancel Order Modal
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
-  const [cancelReason, setCancelReason] = useState('');
 
   // Void kitchen-sent item Modal & Unsent item remove confirm dialog
   const [voidItemTarget, setVoidItemTarget] = useState<any>(null);
@@ -1958,7 +1958,6 @@ export function PosPage() {
     try {
       await api.post(`/orders/${committedOrder.id}/cancel`, { reason: reasonText });
       setCancelModalOpen(false);
-      setCancelReason('');
       resetOrderSession(null);
       setSelectedTableId('');
       setMobileCartOpen(false);
@@ -1968,11 +1967,6 @@ export function PosPage() {
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Could not cancel order', 'error');
     }
-  };
-
-  const handleCancelOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await submitCancelReason(cancelReason);
   };
 
   const showStationFilter = Boolean(posSettings?.showStationFilterOnPos);
@@ -2204,17 +2198,25 @@ export function PosPage() {
                     <ArrowRightLeft className="w-4 h-4" />
                   </button>
                 )}
-                {hasPermission('pos:cancel_order') && !['paid', 'cancelled'].includes(committedOrder.status) && (
+                {hasPermission('pos:cancel_order') &&
+                  committedOrder.status !== 'cancelled' &&
+                  (Number(committedOrder.paid_amount || 0) <= 0.009 ||
+                    hasPermission('billing:refund_void')) && (
                   <button
                     type="button"
                     onClick={() => {
-                      if (posSettings?.confirmBeforeCancelOrder === false) {
+                      const hasPayments = Number(committedOrder.paid_amount || 0) > 0.009;
+                      if (!hasPayments && posSettings?.confirmBeforeCancelOrder === false) {
                         void submitCancelReason('Cancelled from POS');
                       } else {
                         setCancelModalOpen(true);
                       }
                     }}
-                    title="Cancel Order"
+                    title={
+                      Number(committedOrder.paid_amount || 0) > 0.009
+                        ? 'Cancel Order & Refund'
+                        : 'Cancel Order'
+                    }
                     className="p-2 rounded-lg text-red-500 hover:bg-red-50 border border-transparent hover:border-red-200 transition-colors"
                   >
                     <XCircle className="w-4 h-4" />
@@ -4021,71 +4023,29 @@ export function PosPage() {
         )}
       </Modal>
 
-      {/* Cancel Order Modal */}
-      <Modal
-        isOpen={cancelModalOpen}
-        onClose={() => setCancelModalOpen(false)}
-        title="Cancel Order"
-        subtitle={
-          selectedOrder
-            ? `Order ${selectedOrder.order_number}${selectedOrder.table_number ? ` · Table ${selectedOrder.table_number}` : ''}`
-            : undefined
-        }
-        size="sm"
-      >
-        <form onSubmit={handleCancelOrder} className="space-y-4">
-          <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-900">
-            Cancelling releases the table immediately and records an audit trail entry.
-          </div>
-
-          <div className="space-y-2">
-            <label className="block text-xs font-bold text-slate-700">Reason for Cancellation</label>
-            <div className="flex flex-wrap gap-1.5">
-              {['Guest changed mind', 'Duplicate order', 'Wrong table', 'Out of stock', 'Guest walked out'].map(
-                (preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setCancelReason(preset)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
-                      cancelReason === preset
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {preset}
-                  </button>
+      {/* Cancel Order & Optional Refund Modal */}
+      <CancelOrderModal
+        order={
+          cancelModalOpen && committedOrder
+            ? {
+                ...committedOrder,
+                refunded_total: (committedOrder.refunds || []).reduce(
+                  (sum: number, r: any) => sum + Number(r.amount || 0),
+                  0
                 )
-              )}
-            </div>
-            <input
-              type="text"
-              required
-              minLength={2}
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              placeholder="e.g. Guest walked out"
-              className="w-full min-h-[42px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setCancelModalOpen(false)}
-              className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Keep Order
-            </button>
-            <button
-              type="submit"
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-red-600 text-white font-bold text-sm hover:bg-red-700 shadow-sm"
-            >
-              Confirm Cancellation
-            </button>
-          </div>
-        </form>
-      </Modal>
+              }
+            : null
+        }
+        onClose={() => setCancelModalOpen(false)}
+        onSuccess={() => {
+          setCancelModalOpen(false);
+          resetOrderSession(null);
+          setSelectedTableId('');
+          setMobileCartOpen(false);
+          setPosView('tables');
+          loadWorkspace();
+        }}
+      />
 
       {/* POS Customer Picker & Details Modal */}
       <PosCustomerModal
