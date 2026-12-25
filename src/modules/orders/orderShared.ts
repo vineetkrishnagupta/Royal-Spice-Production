@@ -539,6 +539,7 @@ export async function fetchHydratedOrder(client: PoolClient, tenantId: string, o
               json_agg(
                 json_build_object(
                   'id', ki.id,
+                  'order_item_id', ki.order_item_id,
                   'item_name', ki.item_name_snapshot,
                   'variant_name', ki.variant_name_snapshot,
                   'modifiers_summary', ki.modifiers_summary,
