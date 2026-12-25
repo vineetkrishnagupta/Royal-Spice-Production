@@ -62,8 +62,10 @@ superAdminTenantDataRouter.get('/orders', async (req, res, next) => {
 
       if (status === 'open') {
         where += ` AND o.status NOT IN ('paid', 'cancelled')`;
-      } else if (status === 'held') {
+      } else if (status === 'held' || status === 'hold') {
         where += ` AND o.is_payment_held = TRUE AND o.status IN ('billed', 'partially_paid') AND o.due_amount > 0`;
+      } else if (status === 'refunded') {
+        where += ` AND EXISTS (SELECT 1 FROM refunds rf JOIN invoices inv_r ON inv_r.id = rf.invoice_id WHERE inv_r.order_id = o.id AND inv_r.tenant_id = o.tenant_id)`;
       } else if (status) {
         params.push(status);
         where += ` AND o.status = $${params.length}`;
@@ -114,7 +116,11 @@ superAdminTenantDataRouter.get('/orders', async (req, res, next) => {
                 o.created_at, o.billed_at, o.closed_at,
                 u.full_name AS created_by_name,
                 (SELECT COUNT(*)::int FROM order_items oi WHERE oi.order_id = o.id AND oi.prep_status <> 'cancelled') AS item_count,
-                (SELECT inv.invoice_number FROM invoices inv WHERE inv.order_id = o.id AND inv.status <> 'void' ORDER BY inv.created_at DESC LIMIT 1) AS invoice_number
+                (SELECT inv.invoice_number FROM invoices inv WHERE inv.order_id = o.id AND inv.status <> 'void' ORDER BY inv.created_at DESC LIMIT 1) AS invoice_number,
+                (SELECT COALESCE(SUM(rf.amount), 0)::numeric(12,2)::text
+                   FROM refunds rf
+                   JOIN invoices inv_r ON inv_r.id = rf.invoice_id
+                  WHERE inv_r.order_id = o.id AND inv_r.tenant_id = o.tenant_id) AS refunded_total
          FROM orders o
          LEFT JOIN dining_tables dt ON dt.id = o.table_id
          JOIN branches b ON b.id = o.branch_id

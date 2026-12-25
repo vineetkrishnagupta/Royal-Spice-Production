@@ -421,7 +421,11 @@ customersRouter.get(
                   (SELECT COUNT(*)::int FROM order_items oi WHERE oi.order_id = o.id AND oi.prep_status <> 'cancelled') AS item_count,
                   inv.id AS active_invoice_id,
                   inv.invoice_number,
-                  inv.status AS invoice_status
+                  inv.status AS invoice_status,
+                  (SELECT COALESCE(SUM(rf.amount), 0)::numeric(12,2)::text
+                     FROM refunds rf
+                     JOIN invoices inv_r ON inv_r.id = rf.invoice_id
+                    WHERE inv_r.order_id = o.id AND inv_r.tenant_id = o.tenant_id) AS refunded_total
            FROM orders o
            LEFT JOIN dining_tables dt ON dt.id = o.table_id
            LEFT JOIN branches b ON b.id = o.branch_id
@@ -445,7 +449,11 @@ customersRouter.get(
                   dt.table_number,
                   inv.id AS active_invoice_id,
                   inv.invoice_number,
-                  inv.status AS invoice_status
+                  inv.status AS invoice_status,
+                  (SELECT COALESCE(SUM(rf.amount), 0)::numeric(12,2)::text
+                     FROM refunds rf
+                     JOIN invoices inv_r ON inv_r.id = rf.invoice_id
+                    WHERE inv_r.order_id = o.id AND inv_r.tenant_id = o.tenant_id) AS refunded_total
            FROM orders o
            LEFT JOIN dining_tables dt ON dt.id = o.table_id
            LEFT JOIN LATERAL (

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { Decimal } from 'decimal.js';
 import { z } from 'zod';
 import {
   authenticate,
@@ -66,25 +67,22 @@ ordersRouter.get('/', requirePermission('pos:view', 'billing:view', 'reports:vie
     const data = await withReqTenant(req, async (client) => {
       const params: unknown[] = [req.auth!.tenantId];
       let where = `o.tenant_id = $1`;
-      if (heldOnly) {
+      if (heldOnly || status === 'hold' || status === 'held') {
         where += ` AND o.is_payment_held = TRUE AND o.status IN ('billed', 'partially_paid') AND o.due_amount > 0`;
-      } else if (activeOnly) {
+      } else if (status === 'refunded') {
+        where += ` AND EXISTS (SELECT 1 FROM refunds rf JOIN invoices inv_r ON inv_r.id = rf.invoice_id WHERE inv_r.order_id = o.id AND inv_r.tenant_id = o.tenant_id)`;
+      } else if (status === 'open' || activeOnly) {
         where += ` AND o.status NOT IN ('paid', 'cancelled')`;
       } else if (status) {
         params.push(status);
         where += ` AND o.status = $${params.length}`;
       }
-      if (orderType) {
-        if (parsedOrderTypes.length === 1) {
-          params.push(parsedOrderTypes[0]);
-          where += ` AND o.order_type = $${params.length}`;
-        } else if (parsedOrderTypes.length > 1) {
-          params.push(parsedOrderTypes);
-          where += ` AND o.order_type = ANY($${params.length}::text[])`;
-        } else {
-          params.push(orderType);
-          where += ` AND o.order_type = $${params.length}`;
-        }
+      if (parsedOrderTypes.length === 1) {
+        params.push(parsedOrderTypes[0]);
+        where += ` AND o.order_type = $${params.length}`;
+      } else if (parsedOrderTypes.length > 1) {
+        params.push(parsedOrderTypes);
+        where += ` AND o.order_type = ANY($${params.length}::text[])`;
       }
       if (fromDate) {
         params.push(fromDate);
@@ -143,7 +141,11 @@ ordersRouter.get('/', requirePermission('pos:view', 'billing:view', 'reports:vie
       const rowsRes = await client.query(
         `SELECT o.*, dt.table_number, dt.floor_section,
                 (SELECT COUNT(*)::int FROM order_items oi WHERE oi.order_id = o.id AND oi.prep_status <> 'cancelled') AS item_count,
-                (SELECT id FROM invoices inv WHERE inv.order_id = o.id AND inv.status <> 'void' ORDER BY inv.created_at DESC LIMIT 1) AS active_invoice_id
+                (SELECT id FROM invoices inv WHERE inv.order_id = o.id AND inv.status <> 'void' ORDER BY inv.created_at DESC LIMIT 1) AS active_invoice_id,
+                (SELECT COALESCE(SUM(rf.amount), 0)::numeric(12,2)::text
+                   FROM refunds rf
+                   JOIN invoices inv_r ON inv_r.id = rf.invoice_id
+                  WHERE inv_r.order_id = o.id AND inv_r.tenant_id = o.tenant_id) AS refunded_total
          FROM orders o
          LEFT JOIN dining_tables dt ON dt.id = o.table_id
          WHERE ${where}
@@ -1862,42 +1864,162 @@ ordersRouter.post(
   '/:id/cancel',
   requireActiveSubscription,
   requirePermission('pos:cancel_order'),
-  validateBody(z.object({ reason: z.string().trim().min(2).max(300) })),
+  validateBody(
+    z.object({
+      reason: z.string().trim().min(2).max(300),
+      refundAmount: z.coerce.number().min(0).optional(),
+      refundMethod: z.enum(['cash', 'upi', 'card', 'other']).optional(),
+      refundReference: z.string().trim().max(120).optional().nullable()
+    })
+  ),
   async (req, res, next) => {
     try {
       const hydrated = await withReqTenant(req, async (client) => {
+        const tenantId = req.auth!.tenantId!;
         const ordRes = await client.query<{
           id: string;
+          branch_id: string;
           order_number: string;
           status: string;
           table_id: string | null;
           paid_amount: string;
         }>(
-          `SELECT id, order_number, status, table_id, paid_amount
+          `SELECT id, branch_id, order_number, status, table_id, paid_amount
            FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
-          [req.params.id, req.auth!.tenantId]
+          [req.params.id, tenantId]
         );
         const ord = ordRes.rows[0];
         if (!ord) throw new NotFoundError('Order not found');
-        if (ord.status === 'paid' || Number(ord.paid_amount) > 0) {
-          throw new ConflictError('Orders with recorded payments cannot be cancelled; void or refund the invoice instead');
-        }
         if (ord.status === 'cancelled') {
           throw new ConflictError('Order is already cancelled');
         }
 
+        const invoicesRes = await client.query<{
+          id: string;
+          branch_id: string;
+          invoice_number: string;
+          status: string;
+          paid_amount: string;
+        }>(
+          `SELECT id, branch_id, invoice_number, status, paid_amount
+           FROM invoices
+           WHERE order_id = $1 AND tenant_id = $2 AND status <> 'void'
+           ORDER BY created_at DESC
+           FOR UPDATE`,
+          [ord.id, tenantId]
+        );
+
+        const prevRefundRes = await client.query<{ total: string }>(
+          `SELECT COALESCE(SUM(rf.amount), 0)::text AS total
+           FROM refunds rf
+           JOIN invoices inv_r ON inv_r.id = rf.invoice_id
+           WHERE inv_r.order_id = $1 AND rf.tenant_id = $2`,
+          [ord.id, tenantId]
+        );
+
+        const paidAmt = new Decimal(ord.paid_amount || '0');
+        const refundedSoFar = new Decimal(prevRefundRes.rows[0]?.total || '0');
+        const remainingRefundable = Decimal.max(new Decimal(0), paidAmt.minus(refundedSoFar));
+
+        let issuedRefundAmt = new Decimal(0);
+        if (remainingRefundable.gt(new Decimal('0.009'))) {
+          const isOwner = req.auth!.roles.some((r) => r.slug === 'owner');
+          if (!isOwner && !req.auth!.permissions.includes('billing:refund_void')) {
+            throw new ForbiddenError(
+              'Missing billing:refund_void permission to cancel and refund an order with collected payments'
+            );
+          }
+
+          const targetRefund =
+            req.body.refundAmount !== undefined
+              ? new Decimal(req.body.refundAmount).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+              : remainingRefundable.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+
+          if (targetRefund.gt(remainingRefundable.plus(new Decimal('0.01')))) {
+            throw new BadRequestError(
+              `Refund amount (₹${targetRefund.toFixed(2)}) exceeds refundable balance (₹${remainingRefundable.toFixed(2)})`
+            );
+          }
+
+          if (targetRefund.gt(new Decimal(0))) {
+            if (!req.body.refundMethod) {
+              throw new BadRequestError(
+                'Select a refund method (cash / upi / card / other) to refund collected payments'
+              );
+            }
+            const targetInvoice =
+              invoicesRes.rows.find((i) => new Decimal(i.paid_amount || '0').gt(0)) ||
+              invoicesRes.rows[0];
+            if (!targetInvoice) {
+              throw new ConflictError('No active invoice found to record refund against');
+            }
+
+            await client.query(
+              `INSERT INTO refunds (
+                 tenant_id, branch_id, invoice_id, idempotency_key, amount,
+                 refund_method, reason, reference_number, processed_by_user_id
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+              [
+                tenantId,
+                targetInvoice.branch_id || ord.branch_id,
+                targetInvoice.id,
+                `cancel-ref-${ord.id}-${Date.now()}`,
+                targetRefund.toFixed(2),
+                req.body.refundMethod,
+                req.body.reason,
+                req.body.refundReference ?? null,
+                req.auth!.userId
+              ]
+            );
+            issuedRefundAmt = targetRefund;
+
+            const invRefundedAfter = refundedSoFar.plus(targetRefund);
+            if (invRefundedAfter.gte(new Decimal(targetInvoice.paid_amount || '0').minus(new Decimal('0.009')))) {
+              await client.query(
+                `UPDATE invoices SET status = 'refunded' WHERE id = $1 AND tenant_id = $2`,
+                [targetInvoice.id, tenantId]
+              );
+            }
+
+            await writeAuditLog(client, {
+              tenantId,
+              actorUserId: req.auth!.userId,
+              actorUsername: req.auth!.username,
+              actorScope: 'tenant_user',
+              action: 'REFUND_ISSUED',
+              entityType: 'invoice',
+              entityId: targetInvoice.id,
+              summary: `Issued ₹${targetRefund.toFixed(2)} ${req.body.refundMethod.toUpperCase()} refund while cancelling order ${ord.order_number}: ${req.body.reason}`,
+              metadata: {
+                orderId: ord.id,
+                invoiceNumber: targetInvoice.invoice_number,
+                amount: targetRefund.toFixed(2),
+                refundMethod: req.body.refundMethod,
+                reason: req.body.reason
+              },
+              ipAddress: req.ip
+            });
+          }
+        }
+
         await client.query(
           `UPDATE orders
-           SET status = 'cancelled', cancellation_reason = $1, cancelled_by_user_id = $2, closed_at = NOW()
+           SET status = 'cancelled',
+               is_payment_held = FALSE,
+               payment_hold_note = NULL,
+               due_amount = 0.00,
+               cancellation_reason = $1,
+               cancelled_by_user_id = $2,
+               closed_at = NOW()
            WHERE id = $3 AND tenant_id = $4`,
-          [req.body.reason, req.auth!.userId, ord.id, req.auth!.tenantId]
+          [req.body.reason, req.auth!.userId, ord.id, tenantId]
         );
         await client.query(
           `UPDATE order_items
            SET prep_status = 'cancelled',
                cancellation_reason = COALESCE(cancellation_reason, $1)
            WHERE order_id = $2 AND tenant_id = $3 AND prep_status <> 'cancelled'`,
-          [req.body.reason, ord.id, req.auth!.tenantId]
+          [req.body.reason, ord.id, tenantId]
         );
         await client.query(
           `UPDATE kot_items
@@ -1907,38 +2029,46 @@ ordersRouter.post(
            WHERE kot_ticket_id IN (
              SELECT id FROM kot_tickets WHERE order_id = $3 AND tenant_id = $4
            ) AND tenant_id = $4 AND status <> 'cancelled'`,
-          [req.body.reason, req.auth!.userId, ord.id, req.auth!.tenantId]
+          [req.body.reason, req.auth!.userId, ord.id, tenantId]
         );
         await client.query(
           `UPDATE kot_tickets SET status = 'cancelled' WHERE order_id = $1 AND tenant_id = $2 AND status <> 'completed'`,
-          [ord.id, req.auth!.tenantId]
+          [ord.id, tenantId]
         );
+        // Void only unpaid issued invoices; invoices with collected payments stay as 'refunded' / payment history
         await client.query(
           `UPDATE invoices SET status = 'void', voided_at = NOW(), voided_by_user_id = $1, void_reason = $2
-           WHERE order_id = $3 AND tenant_id = $4 AND status = 'issued'`,
-          [req.auth!.userId, req.body.reason, ord.id, req.auth!.tenantId]
+           WHERE order_id = $3 AND tenant_id = $4 AND status = 'issued' AND paid_amount = 0`,
+          [req.auth!.userId, req.body.reason, ord.id, tenantId]
         );
 
         if (ord.table_id) {
           await client.query(
             `UPDATE dining_tables SET status = 'available', active_order_id = NULL WHERE id = $1 AND tenant_id = $2 AND active_order_id = $3`,
-            [ord.table_id, req.auth!.tenantId, ord.id]
+            [ord.table_id, tenantId, ord.id]
           );
         }
 
         await writeAuditLog(client, {
-          tenantId: req.auth!.tenantId!,
+          tenantId,
           actorUserId: req.auth!.userId,
           actorUsername: req.auth!.username,
           actorScope: 'tenant_user',
           action: 'ORDER_CANCELLED',
           entityType: 'order',
           entityId: ord.id,
-          summary: `Cancelled order ${ord.order_number}: ${req.body.reason}`,
+          summary: `Cancelled order ${ord.order_number}${
+            issuedRefundAmt.gt(0) ? ` (refunded ₹${issuedRefundAmt.toFixed(2)})` : ''
+          }: ${req.body.reason}`,
+          metadata: {
+            reason: req.body.reason,
+            refundedAmount: issuedRefundAmt.toFixed(2),
+            refundMethod: issuedRefundAmt.gt(0) ? req.body.refundMethod : null
+          },
           ipAddress: req.ip
         });
 
-        return fetchHydratedOrder(client, req.auth!.tenantId!, ord.id);
+        return fetchHydratedOrder(client, tenantId, ord.id);
       });
       res.json({ success: true, data: hydrated });
     } catch (err) {
