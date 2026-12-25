@@ -38,6 +38,7 @@ import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { SearchableSelect } from '../../components/ui/SearchableSelect';
+import { Select } from '../../components/ui/Select';
 import { Tabs } from '../../components/ui/Tabs';
 import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
 import { FormSkeleton } from '../../components/ui/StateViews';
@@ -108,6 +109,7 @@ const DEFAULT_POS_FORM: PosSettingsConfig = {
   showItemImagesOnPos: false,
   showSkuOnTiles: false,
   showStationFilterOnPos: false,
+  enableSplitPayments: false,
   showKeyboardHints: true,
   showQuickNotesBar: true,
   showTableElapsedTimer: true,
@@ -786,7 +788,6 @@ export function SettingsPage() {
             : Number(settings.delivery_charge_free_above),
         enableRoundOff: Boolean(settings.enable_round_off),
         allowPartialPayments: Boolean(settings.allow_partial_payments),
-        allowSplitPayments: Boolean(settings.allow_split_payments),
         printPaperWidth: settings.print_paper_width || '80mm',
         showLogoOnReceipt: Boolean(settings.show_logo_on_receipt),
         showReprintWatermark: Boolean(settings.show_reprint_watermark)
@@ -1372,15 +1373,16 @@ export function SettingsPage() {
                       <label className="block text-sm font-medium text-slate-700 mb-1">
                         Default GST Mode
                       </label>
-                      <select
+                      <Select
                         disabled={!canEdit}
                         value={settings.gst_mode || 'cgst_sgst'}
-                        onChange={(e) => setSettings({ ...settings, gst_mode: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                      >
-                        <option value="cgst_sgst">CGST + SGST (Intra-State)</option>
-                        <option value="igst">IGST (Inter-State)</option>
-                      </select>
+                        onChange={(val) => setSettings({ ...settings, gst_mode: val })}
+                        ariaLabel="Default GST Mode"
+                        options={[
+                          { value: 'cgst_sgst', label: 'CGST + SGST (Intra-State)' },
+                          { value: 'igst', label: 'IGST (Inter-State)' }
+                        ]}
+                      />
                     </div>
 
                     <div>
@@ -1407,16 +1409,17 @@ export function SettingsPage() {
                       <label className="block text-sm font-medium text-slate-700 mb-1">
                         Default Bill Paper Size
                       </label>
-                      <select
+                      <Select
                         disabled={!canEdit}
                         value={settings.print_paper_width || '80mm'}
-                        onChange={(e) => setSettings({ ...settings, print_paper_width: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                      >
-                        <option value="58mm">58mm Thermal Roll</option>
-                        <option value="80mm">80mm Thermal Roll</option>
-                        <option value="A4">A4 Tax Invoice</option>
-                      </select>
+                        onChange={(val) => setSettings({ ...settings, print_paper_width: val })}
+                        ariaLabel="Default Bill Paper Size"
+                        options={[
+                          { value: '58mm', label: '58mm Thermal Roll' },
+                          { value: '80mm', label: '80mm Thermal Roll' },
+                          { value: 'A4', label: 'A4 Tax Invoice' }
+                        ]}
+                      />
                     </div>
                   </div>
 
@@ -1595,17 +1598,18 @@ export function SettingsPage() {
                               <label className="block text-xs font-medium text-slate-600 mb-1">
                                 Type
                               </label>
-                              <select
+                              <Select
                                 disabled={!canEdit}
                                 value={settings.packaging_charge_type || 'flat'}
-                                onChange={(e) =>
-                                  setSettings({ ...settings, packaging_charge_type: e.target.value })
+                                onChange={(val) =>
+                                  setSettings({ ...settings, packaging_charge_type: val })
                                 }
-                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-                              >
-                                <option value="flat">Flat (₹)</option>
-                                <option value="percent">Percent (%)</option>
-                              </select>
+                                ariaLabel="Packaging Charge Type"
+                                options={[
+                                  { value: 'flat', label: 'Flat (₹)' },
+                                  { value: 'percent', label: 'Percent (%)' }
+                                ]}
+                              />
                             </div>
                             <div>
                               <label className="block text-xs font-medium text-slate-600 mb-1">
@@ -1627,17 +1631,18 @@ export function SettingsPage() {
                               <label className="block text-xs font-medium text-slate-600 mb-1">
                                 Apply To
                               </label>
-                              <select
+                              <Select
                                 disabled={!canEdit}
                                 value={settings.packaging_charge_apply_to || 'takeaway_delivery'}
-                                onChange={(e) =>
-                                  setSettings({ ...settings, packaging_charge_apply_to: e.target.value })
+                                onChange={(val) =>
+                                  setSettings({ ...settings, packaging_charge_apply_to: val })
                                 }
-                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-                              >
-                                <option value="takeaway_delivery">Takeaway &amp; Delivery</option>
-                                <option value="all">All Orders</option>
-                              </select>
+                                ariaLabel="Packaging Charge Apply To"
+                                options={[
+                                  { value: 'takeaway_delivery', label: 'Takeaway & Delivery' },
+                                  { value: 'all', label: 'All Orders' }
+                                ]}
+                              />
                             </div>
                           </div>
                         )}
@@ -1713,17 +1718,18 @@ export function SettingsPage() {
                               <label className="block text-xs font-medium text-slate-600 mb-1">
                                 Type
                               </label>
-                              <select
+                              <Select
                                 disabled={!canEdit}
                                 value={settings.delivery_charge_type || 'flat'}
-                                onChange={(e) =>
-                                  setSettings({ ...settings, delivery_charge_type: e.target.value })
+                                onChange={(val) =>
+                                  setSettings({ ...settings, delivery_charge_type: val })
                                 }
-                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-                              >
-                                <option value="flat">Flat (₹)</option>
-                                <option value="percent">Percent (%)</option>
-                              </select>
+                                ariaLabel="Delivery Charge Type"
+                                options={[
+                                  { value: 'flat', label: 'Flat (₹)' },
+                                  { value: 'percent', label: 'Percent (%)' }
+                                ]}
+                              />
                             </div>
                             <div>
                               <label className="block text-xs font-medium text-slate-600 mb-1">
@@ -1809,10 +1815,6 @@ export function SettingsPage() {
                         {
                           key: 'enable_round_off',
                           label: 'Auto-round payable bill to nearest ₹1'
-                        },
-                        {
-                          key: 'allow_split_payments',
-                          label: 'Allow Split Payments (Cash + UPI / Card)'
                         },
                         {
                           key: 'allow_partial_payments',
@@ -1906,11 +1908,10 @@ export function SettingsPage() {
                       </span>
                     </div>
                     <div className="flex justify-between gap-2 py-1.5">
-                      <span className="text-slate-400">Round-off / Split / Hold</span>
+                      <span className="text-slate-400">Round-off / Hold</span>
                       <span className="font-semibold text-slate-900">
                         {[
                           settings.enable_round_off ? 'Round' : null,
-                          settings.allow_split_payments ? 'Split' : null,
                           settings.allow_partial_payments ? 'Hold' : null
                         ]
                           .filter(Boolean)
@@ -2066,128 +2067,135 @@ export function SettingsPage() {
                     <label className="block text-sm font-medium text-slate-700 mb-1">
                       Default Order Type (Quick Menu)
                     </label>
-                    <select
+                    <Select
                       disabled={!canEdit}
                       value={posForm.defaultOrderType}
-                      onChange={(e) =>
-                        setPosForm({ ...posForm, defaultOrderType: e.target.value as any })
+                      onChange={(val) =>
+                        setPosForm({ ...posForm, defaultOrderType: val as any })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                    >
-                      <option value="dine_in">Dine-In (Tables First)</option>
-                      <option value="takeaway">Takeaway Counter</option>
-                      <option value="delivery">Delivery Dispatch</option>
-                    </select>
+                      ariaLabel="Default Order Type"
+                      options={[
+                        { value: 'dine_in', label: 'Dine-In (Tables First)' },
+                        { value: 'takeaway', label: 'Takeaway Counter' },
+                        { value: 'delivery', label: 'Delivery Dispatch' }
+                      ]}
+                    />
                   </div>
 
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">
                       POS Landing View
                     </label>
-                    <select
+                    <Select
                       disabled={!canEdit}
                       value={posForm.defaultLandingView}
-                      onChange={(e) =>
-                        setPosForm({ ...posForm, defaultLandingView: e.target.value as any })
+                      onChange={(val) =>
+                        setPosForm({ ...posForm, defaultLandingView: val as any })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                    >
-                      <option value="tables">Dining Floor & Active Orders</option>
-                      <option value="menu">Direct Menu (Fast Counter)</option>
-                    </select>
+                      ariaLabel="POS Landing View"
+                      options={[
+                        { value: 'tables', label: 'Dining Floor & Active Orders' },
+                        { value: 'menu', label: 'Direct Menu (Fast Counter)' }
+                      ]}
+                    />
                   </div>
 
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">
                       Item Card Tap Behavior
                     </label>
-                    <select
+                    <Select
                       disabled={!canEdit}
                       value={posForm.itemClickBehavior}
-                      onChange={(e) =>
-                        setPosForm({ ...posForm, itemClickBehavior: e.target.value as any })
+                      onChange={(val) =>
+                        setPosForm({ ...posForm, itemClickBehavior: val as any })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                    >
-                      <option value="modal">Open Customization / Qty Modal</option>
-                      <option value="quick_add">One-Tap Quick Add (Simple Items)</option>
-                    </select>
+                      ariaLabel="Item Card Tap Behavior"
+                      options={[
+                        { value: 'modal', label: 'Open Customization / Qty Modal' },
+                        { value: 'quick_add', label: 'One-Tap Quick Add (Simple Items)' }
+                      ]}
+                    />
                   </div>
 
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">
                       Default Payment Mode
                     </label>
-                    <select
+                    <Select
                       disabled={!canEdit}
                       value={posForm.defaultPaymentMethod}
-                      onChange={(e) =>
-                        setPosForm({ ...posForm, defaultPaymentMethod: e.target.value as any })
+                      onChange={(val) =>
+                        setPosForm({ ...posForm, defaultPaymentMethod: val as any })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                    >
-                      <option value="upi">UPI / QR</option>
-                      <option value="cash">Cash</option>
-                      <option value="card">Card</option>
-                      <option value="other">Other</option>
-                    </select>
+                      ariaLabel="Default Payment Mode"
+                      options={[
+                        { value: 'upi', label: 'UPI / QR' },
+                        { value: 'cash', label: 'Cash' },
+                        { value: 'card', label: 'Card' },
+                        { value: 'other', label: 'Other' }
+                      ]}
+                    />
                   </div>
 
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">
                       Menu Tile Density
                     </label>
-                    <select
+                    <Select
                       disabled={!canEdit}
                       value={posForm.menuGridDensity}
-                      onChange={(e) =>
-                        setPosForm({ ...posForm, menuGridDensity: e.target.value as any })
+                      onChange={(val) =>
+                        setPosForm({ ...posForm, menuGridDensity: val as any })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                    >
-                      <option value="compact">Compact (More Items on Screen)</option>
-                      <option value="comfortable">Comfortable (Balanced)</option>
-                      <option value="large">Large Touch Tiles</option>
-                    </select>
+                      ariaLabel="Menu Tile Density"
+                      options={[
+                        { value: 'compact', label: 'Compact (More Items on Screen)' },
+                        { value: 'comfortable', label: 'Comfortable (Balanced)' },
+                        { value: 'large', label: 'Large Touch Tiles' }
+                      ]}
+                    />
                   </div>
 
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">
                       Default KOT Screen View
                     </label>
-                    <select
+                    <Select
                       disabled={!canEdit}
                       value={posForm.defaultKdsView}
-                      onChange={(e) =>
-                        setPosForm({ ...posForm, defaultKdsView: e.target.value as any })
+                      onChange={(val) =>
+                        setPosForm({ ...posForm, defaultKdsView: val as any })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                    >
-                      <option value="grid">Responsive Grid Cards</option>
-                      <option value="board">Kanban Stage Columns Board</option>
-                    </select>
+                      ariaLabel="Default KOT Screen View"
+                      options={[
+                        { value: 'grid', label: 'Responsive Grid Cards' },
+                        { value: 'board', label: 'Kanban Stage Columns Board' }
+                      ]}
+                    />
                   </div>
 
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">
                       KOT Screen Auto-Refresh Interval
                     </label>
-                    <select
+                    <Select
                       disabled={!canEdit}
-                      value={posForm.kdsAutoRefreshSeconds}
-                      onChange={(e) =>
+                      value={String(posForm.kdsAutoRefreshSeconds)}
+                      onChange={(val) =>
                         setPosForm({
                           ...posForm,
-                          kdsAutoRefreshSeconds: Number(e.target.value) as 5 | 10 | 15 | 30
+                          kdsAutoRefreshSeconds: Number(val) as 5 | 10 | 15 | 30
                         })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                    >
-                      <option value={5}>Every 5 seconds</option>
-                      <option value={10}>Every 10 seconds</option>
-                      <option value={15}>Every 15 seconds</option>
-                      <option value={30}>Every 30 seconds</option>
-                    </select>
+                      ariaLabel="KOT Screen Auto-Refresh Interval"
+                      options={[
+                        { value: '5', label: 'Every 5 seconds' },
+                        { value: '10', label: 'Every 10 seconds' },
+                        { value: '15', label: 'Every 15 seconds' },
+                        { value: '30', label: 'Every 30 seconds' }
+                      ]}
+                    />
                   </div>
 
                   <div>
@@ -2475,6 +2483,10 @@ export function SettingsPage() {
                       {
                         key: 'showStationFilterOnPos' as const,
                         label: 'Show Kitchen Station Filter on POS Menu'
+                      },
+                      {
+                        key: 'enableSplitPayments' as const,
+                        label: 'Allow Split Payments (Cash + UPI / Card)'
                       },
                       {
                         key: 'showKeyboardHints' as const,
@@ -3578,30 +3590,32 @@ export function SettingsPage() {
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Printer Purpose</label>
-              <select
+              <Select
                 disabled={savingPrinter}
                 value={newPrinter.printerType}
-                onChange={(e) => setNewPrinter({ ...newPrinter, printerType: e.target.value as any })}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm bg-white"
-              >
-                <option value="receipt">Customer Receipt</option>
-                <option value="kot">Kitchen KOT</option>
-                <option value="token">Order Token</option>
-              </select>
+                onChange={(val) => setNewPrinter({ ...newPrinter, printerType: val as any })}
+                ariaLabel="Printer Purpose"
+                options={[
+                  { value: 'receipt', label: 'Customer Receipt' },
+                  { value: 'kot', label: 'Kitchen KOT' },
+                  { value: 'token', label: 'Order Token' }
+                ]}
+              />
             </div>
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Paper Width</label>
-              <select
+              <Select
                 disabled={savingPrinter}
                 value={newPrinter.paperWidth}
-                onChange={(e) => setNewPrinter({ ...newPrinter, paperWidth: e.target.value as any })}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm bg-white"
-              >
-                <option value="58mm">58mm Thermal</option>
-                <option value="80mm">80mm Thermal</option>
-                <option value="A4">A4 Tax Invoice</option>
-              </select>
+                onChange={(val) => setNewPrinter({ ...newPrinter, paperWidth: val as any })}
+                ariaLabel="Paper Width"
+                options={[
+                  { value: '58mm', label: '58mm Thermal' },
+                  { value: '80mm', label: '80mm Thermal' },
+                  { value: 'A4', label: 'A4 Tax Invoice' }
+                ]}
+              />
             </div>
 
             <div className="sm:col-span-2">

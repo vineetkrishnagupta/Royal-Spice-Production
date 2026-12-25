@@ -21,6 +21,7 @@ import {
   UtensilsCrossed
 } from 'lucide-react';
 import { SuperAdminLayout } from '../components/ui/SuperAdminLayout';
+import { Select } from '../components/ui/Select';
 import {
   TenantCustomersTab,
   TenantMenuTab,
@@ -944,30 +945,26 @@ export function TenantDetailsPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Business Type</label>
-                    <select
+                    <Select
                       value={editForm.businessType}
-                      onChange={(e) => setEditForm({ ...editForm, businessType: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm"
-                    >
-                      {BUSINESS_TYPES.map((bt) => (
-                        <option key={bt.value} value={bt.value}>
-                          {bt.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setEditForm({ ...editForm, businessType: val })}
+                      ariaLabel="Business Type"
+                      options={BUSINESS_TYPES.map((bt) => ({ value: bt.value, label: bt.label }))}
+                    />
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Account Status</label>
-                    <select
+                    <Select
                       value={editForm.status}
-                      onChange={(e) => setEditForm({ ...editForm, status: e.target.value as any })}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm"
-                    >
-                      <option value="active">Active</option>
-                      <option value="suspended">Suspended</option>
-                      <option value="inactive">Inactive</option>
-                    </select>
+                      onChange={(val) => setEditForm({ ...editForm, status: val as any })}
+                      ariaLabel="Account Status"
+                      options={[
+                        { value: 'active', label: 'Active' },
+                        { value: 'suspended', label: 'Suspended' },
+                        { value: 'inactive', label: 'Inactive' }
+                      ]}
+                    />
                   </div>
                   {editForm.status !== 'active' && (
                     <div className="sm:col-span-2">
@@ -1223,39 +1220,38 @@ export function TenantDetailsPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">Subscription Plan</label>
-                        <select
+                        <Select
                           value={subForm.planId}
-                          onChange={(e) => {
-                            const p = plans.find((x) => x.id === e.target.value);
+                          onChange={(val) => {
+                            const p = plans.find((x) => x.id === val);
                             setSubForm({
                               ...subForm,
-                              planId: e.target.value,
+                              planId: val,
                               durationDays: String(p?.duration_days || 30),
                               amountInr: String(p?.price_inr ?? 0)
                             });
                           }}
-                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-                        >
-                          {plans.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} (₹{p.price_inr} / {p.billing_cycle})
-                            </option>
-                          ))}
-                        </select>
+                          ariaLabel="Subscription Plan"
+                          options={plans.map((p) => ({
+                            value: p.id,
+                            label: `${p.name} (₹${p.price_inr} / ${p.billing_cycle})`
+                          }))}
+                        />
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">Status</label>
-                        <select
+                        <Select
                           value={subForm.status}
-                          onChange={(e) => setSubForm({ ...subForm, status: e.target.value as any })}
-                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-                        >
-                          <option value="active">Active</option>
-                          <option value="trial">Trial</option>
-                          <option value="grace_period">Grace Period</option>
-                          <option value="expired">Expired</option>
-                          <option value="suspended">Suspended</option>
-                        </select>
+                          onChange={(val) => setSubForm({ ...subForm, status: val as any })}
+                          ariaLabel="Subscription Status"
+                          options={[
+                            { value: 'active', label: 'Active' },
+                            { value: 'trial', label: 'Trial' },
+                            { value: 'grace_period', label: 'Grace Period' },
+                            { value: 'expired', label: 'Expired' },
+                            { value: 'suspended', label: 'Suspended' }
+                          ]}
+                        />
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">Duration (Days)</label>
@@ -1280,16 +1276,17 @@ export function TenantDetailsPage() {
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">Payment Method</label>
-                        <select
+                        <Select
                           value={subForm.paymentMethod}
-                          onChange={(e) => setSubForm({ ...subForm, paymentMethod: e.target.value })}
-                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-                        >
-                          <option value="manual">Manual / Cash</option>
-                          <option value="upi">UPI</option>
-                          <option value="bank_transfer">Bank Transfer (NEFT/IMPS)</option>
-                          <option value="card">Card</option>
-                        </select>
+                          onChange={(val) => setSubForm({ ...subForm, paymentMethod: val })}
+                          ariaLabel="Payment Method"
+                          options={[
+                            { value: 'manual', label: 'Manual / Cash' },
+                            { value: 'upi', label: 'UPI' },
+                            { value: 'bank_transfer', label: 'Bank Transfer (NEFT/IMPS)' },
+                            { value: 'card', label: 'Card' }
+                          ]}
+                        />
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">Payment Reference</label>
@@ -1418,16 +1415,19 @@ export function TenantDetailsPage() {
                                 {formatInr(p.amount_inr)}
                               </td>
                               <td className="px-4 py-2.5 text-right">
-                                <select
+                                <Select
+                                  size="xs"
                                   value={p.status}
-                                  onChange={(e) => handlePaymentStatusChange(p.id, e.target.value)}
-                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold"
-                                >
-                                  <option value="paid">Paid</option>
-                                  <option value="pending">Pending</option>
-                                  <option value="failed">Failed</option>
-                                  <option value="refunded">Refunded</option>
-                                </select>
+                                  onChange={(val) => handlePaymentStatusChange(p.id, val)}
+                                  ariaLabel="Payment status"
+                                  className="w-28 ml-auto"
+                                  options={[
+                                    { value: 'paid', label: 'Paid' },
+                                    { value: 'pending', label: 'Pending' },
+                                    { value: 'failed', label: 'Failed' },
+                                    { value: 'refunded', label: 'Refunded' }
+                                  ]}
+                                />
                               </td>
                             </tr>
                           ))

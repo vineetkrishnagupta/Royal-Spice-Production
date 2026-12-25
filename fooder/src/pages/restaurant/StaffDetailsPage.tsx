@@ -19,6 +19,7 @@ import { DateRangePicker, type DateRangeValue } from '../../components/ui/DateRa
 import { Skeleton, TableSkeleton } from '../../components/ui/StateViews';
 import { SummaryKpiSkeletonGrid } from '../../components/ui/SummaryKpiCard';
 import { Tabs } from '../../components/ui/Tabs';
+import { Select } from '../../components/ui/Select';
 import { BiodataPrintModal } from '../../components/staff/BiodataPrintModal';
 import {
   StaffProfileHeaderCard,
@@ -532,39 +533,43 @@ export function StaffDetailsPage() {
                   size="sm"
                   ariaLabel="Filter staff orders by date range"
                 />
-                <select
+                <Select
+                  size="sm"
                   value={ordersTypeFilter}
-                  onChange={(e) => {
-                    setOrdersTypeFilter(e.target.value);
+                  onChange={(val) => {
+                    setOrdersTypeFilter(val);
                     setOrdersPage(1);
                   }}
-                  aria-label="Filter by order type"
-                  className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm"
-                >
-                  <option value="">All Types</option>
-                  <option value="dine_in">Dine-In</option>
-                  <option value="takeaway">Takeaway</option>
-                  <option value="delivery">Delivery</option>
-                </select>
-                <select
+                  ariaLabel="Filter by order type"
+                  className="w-36"
+                  options={[
+                    { value: '', label: 'All Types' },
+                    { value: 'dine_in', label: 'Dine-In' },
+                    { value: 'takeaway', label: 'Takeaway' },
+                    { value: 'delivery', label: 'Delivery' }
+                  ]}
+                />
+                <Select
+                  size="sm"
                   value={ordersStatusFilter}
-                  onChange={(e) => {
-                    setOrdersStatusFilter(e.target.value);
+                  onChange={(val) => {
+                    setOrdersStatusFilter(val);
                     setOrdersPage(1);
                   }}
-                  aria-label="Filter by order status"
-                  className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm"
-                >
-                  <option value="">All Statuses</option>
-                  <option value="draft">Draft</option>
-                  <option value="placed">Placed</option>
-                  <option value="preparing">Preparing</option>
-                  <option value="ready">Ready</option>
-                  <option value="billed">Billed</option>
-                  <option value="partially_paid">Partially Paid</option>
-                  <option value="paid">Paid</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
+                  ariaLabel="Filter by order status"
+                  className="w-36 sm:w-40"
+                  options={[
+                    { value: '', label: 'All Statuses' },
+                    { value: 'draft', label: 'Draft' },
+                    { value: 'placed', label: 'Placed' },
+                    { value: 'preparing', label: 'Preparing' },
+                    { value: 'ready', label: 'Ready' },
+                    { value: 'billed', label: 'Billed' },
+                    { value: 'partially_paid', label: 'Partially Paid' },
+                    { value: 'paid', label: 'Paid' },
+                    { value: 'cancelled', label: 'Cancelled' }
+                  ]}
+                />
                 {(ordersSearchInput || ordersTypeFilter || ordersStatusFilter || ordersDateRange.from || ordersDateRange.to) && (
                   <button
                     type="button"
@@ -684,21 +689,23 @@ export function StaffDetailsPage() {
                   size="sm"
                   ariaLabel="Filter staff payments by date range"
                 />
-                <select
+                <Select
+                  size="sm"
                   value={paymentsMethodFilter}
-                  onChange={(e) => {
-                    setPaymentsMethodFilter(e.target.value);
+                  onChange={(val) => {
+                    setPaymentsMethodFilter(val);
                     setPaymentsPage(1);
                   }}
-                  aria-label="Filter by payment method"
-                  className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm"
-                >
-                  <option value="">All Methods</option>
-                  <option value="upi">UPI</option>
-                  <option value="cash">Cash</option>
-                  <option value="card">Card</option>
-                  <option value="other">Other</option>
-                </select>
+                  ariaLabel="Filter by payment method"
+                  className="w-36"
+                  options={[
+                    { value: '', label: 'All Methods' },
+                    { value: 'upi', label: 'UPI' },
+                    { value: 'cash', label: 'Cash' },
+                    { value: 'card', label: 'Card' },
+                    { value: 'other', label: 'Other' }
+                  ]}
+                />
                 {(paymentsSearchInput || paymentsMethodFilter || paymentsDateRange.from || paymentsDateRange.to) && (
                   <button
                     type="button"
@@ -809,38 +816,40 @@ export function StaffDetailsPage() {
                   size="sm"
                   ariaLabel="Filter staff activity logs by date range"
                 />
-                <select
+                <Select
+                  size="sm"
                   value={activityEntityFilter}
-                  onChange={(e) => {
-                    setActivityEntityFilter(e.target.value);
+                  onChange={(val) => {
+                    setActivityEntityFilter(val);
                     setActivityPage(1);
                   }}
-                  aria-label="Filter by module"
-                  className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm"
-                >
-                  <option value="">All Modules</option>
-                  {availableEntityTypes.map((et) => (
-                    <option key={et} value={et}>
-                      {formatStaffFieldLabel(et)}
-                    </option>
-                  ))}
-                </select>
-                <select
+                  ariaLabel="Filter by module"
+                  className="w-40"
+                  options={[
+                    { value: '', label: 'All Modules' },
+                    ...availableEntityTypes.map((et) => ({
+                      value: et,
+                      label: formatStaffFieldLabel(et)
+                    }))
+                  ]}
+                />
+                <Select
+                  size="sm"
                   value={activityActionFilter}
-                  onChange={(e) => {
-                    setActivityActionFilter(e.target.value);
+                  onChange={(val) => {
+                    setActivityActionFilter(val);
                     setActivityPage(1);
                   }}
-                  aria-label="Filter by action"
-                  className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm max-w-[200px]"
-                >
-                  <option value="">All Actions</option>
-                  {availableActions.map((act) => (
-                    <option key={act} value={act}>
-                      {act.replace(/_/g, ' ')}
-                    </option>
-                  ))}
-                </select>
+                  ariaLabel="Filter by action"
+                  className="w-48"
+                  options={[
+                    { value: '', label: 'All Actions' },
+                    ...availableActions.map((act) => ({
+                      value: act,
+                      label: act.replace(/_/g, ' ')
+                    }))
+                  ]}
+                />
                 {(activitySearchInput || activityActionFilter || activityEntityFilter || activityDateRange.from || activityDateRange.to) && (
                   <button
                     type="button"

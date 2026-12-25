@@ -27,6 +27,7 @@ import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
 import { SearchableSelect } from '../../components/ui/SearchableSelect';
+import { Select } from '../../components/ui/Select';
 import { OnboardingSkeleton } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
@@ -823,18 +824,19 @@ export function OnboardingWizardPage() {
                     <label className="block text-sm font-medium text-slate-700 mb-1">
                       Business Type
                     </label>
-                    <select
+                    <Select
                       value={profile.businessType}
-                      onChange={(e) => setProfile({ ...profile, businessType: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                    >
-                      <option value="restaurant">Dine-In Restaurant</option>
-                      <option value="cafe">Cafe &amp; Bistro</option>
-                      <option value="qsr">Quick Service (QSR)</option>
-                      <option value="bakery">Bakery &amp; Sweets</option>
-                      <option value="bar">Restro Bar &amp; Lounge</option>
-                      <option value="cloud_kitchen">Cloud Kitchen</option>
-                    </select>
+                      onChange={(val) => setProfile({ ...profile, businessType: val })}
+                      ariaLabel="Business Type"
+                      options={[
+                        { value: 'restaurant', label: 'Dine-In Restaurant' },
+                        { value: 'cafe', label: 'Cafe & Bistro' },
+                        { value: 'qsr', label: 'Quick Service (QSR)' },
+                        { value: 'bakery', label: 'Bakery & Sweets' },
+                        { value: 'bar', label: 'Restro Bar & Lounge' },
+                        { value: 'cloud_kitchen', label: 'Cloud Kitchen' }
+                      ]}
+                    />
                   </div>
 
                   <div className="sm:col-span-2">
@@ -1029,16 +1031,17 @@ export function OnboardingWizardPage() {
                       <label className="block text-sm font-medium text-slate-700 mb-1">
                         Default GST Mode
                       </label>
-                      <select
+                      <Select
                         value={profile.gstMode}
-                        onChange={(e) =>
-                          setProfile({ ...profile, gstMode: e.target.value as 'cgst_sgst' | 'igst' })
+                        onChange={(val) =>
+                          setProfile({ ...profile, gstMode: val as 'cgst_sgst' | 'igst' })
                         }
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                      >
-                        <option value="cgst_sgst">CGST + SGST (Intra-State)</option>
-                        <option value="igst">IGST (Inter-State)</option>
-                      </select>
+                        ariaLabel="Default GST Mode"
+                        options={[
+                          { value: 'cgst_sgst', label: 'CGST + SGST (Intra-State)' },
+                          { value: 'igst', label: 'IGST (Inter-State)' }
+                        ]}
+                      />
                     </div>
                   </div>
 
@@ -1286,17 +1289,13 @@ export function OnboardingWizardPage() {
                         <label className="block text-xs font-medium text-slate-700 mb-1">
                           Kitchen Station
                         </label>
-                        <select
+                        <Select
+                          size="sm"
                           value={itemStation}
-                          onChange={(e) => setItemStation(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-                        >
-                          {stations.map((st) => (
-                            <option key={st.id} value={st.name}>
-                              {st.name}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(val) => setItemStation(val)}
+                          ariaLabel="Kitchen Station"
+                          options={stations.map((st) => ({ value: st.name, label: st.name }))}
+                        />
                       </div>
                     </div>
 
@@ -1668,20 +1667,17 @@ export function OnboardingWizardPage() {
                         <label className="block text-xs font-medium text-slate-700 mb-1">
                           Role *
                         </label>
-                        <select
+                        <Select
+                          size="sm"
                           value={staffForm.roleId}
-                          onChange={(e) => {
-                            setStaffForm({ ...staffForm, roleId: e.target.value });
+                          onChange={(val) => {
+                            setStaffForm({ ...staffForm, roleId: val });
                             setWizardErrors((p) => ({ ...p, staffRoleId: undefined }));
                           }}
-                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-                        >
-                          {roles.map((r) => (
-                            <option key={r.id} value={r.id}>
-                              {r.name}
-                            </option>
-                          ))}
-                        </select>
+                          error={wizardErrors.staffRoleId}
+                          ariaLabel="Staff Role"
+                          options={roles.map((r) => ({ value: r.id, label: r.name }))}
+                        />
                         {wizardErrors.staffRoleId && (
                           <p className="mt-1 text-[11px] text-red-600">{wizardErrors.staffRoleId}</p>
                         )}

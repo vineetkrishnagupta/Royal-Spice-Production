@@ -4,6 +4,7 @@ import { writeAuditLog } from '../../utils/audit.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
 import { recalculateAndSaveOrder } from '../orders/orders.recalc.js';
 import { sendPendingKotForOrder } from '../kot/kot.service.js';
+import { normalizePosSettings } from '../restaurant/posSettings.js';
 
 export async function fetchHydratedInvoice(
   client: PoolClient,
@@ -351,16 +352,17 @@ export async function applyInvoicePayment(
   }
 
   const settingsRes = await client.query<{
-    allow_split_payments: boolean;
+    pos_settings: unknown;
     allow_partial_payments: boolean;
   }>(
-    `SELECT allow_split_payments, allow_partial_payments FROM restaurant_settings WHERE tenant_id = $1`,
+    `SELECT pos_settings, allow_partial_payments FROM restaurant_settings WHERE tenant_id = $1`,
     [opts.tenantId]
   );
   const settings = settingsRes.rows[0];
+  const posSettings = normalizePosSettings(settings?.pos_settings);
 
-  if (opts.payments.length > 1 && !settings?.allow_split_payments) {
-    throw new ForbiddenError('Split payments are disabled in restaurant settings');
+  if (opts.payments.length > 1 && !posSettings.enableSplitPayments) {
+    throw new ForbiddenError('Split payments are disabled in POS settings');
   }
 
   let totalBatch = new Decimal(0);

@@ -25,6 +25,7 @@ import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { SummaryKpiCard, SummaryKpiSkeletonGrid } from '../../components/ui/SummaryKpiCard';
 import { Tabs } from '../../components/ui/Tabs';
 import { Modal } from '../../components/ui/Modal';
+import { Select } from '../../components/ui/Select';
 import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
 import { TableSkeleton } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
@@ -683,49 +684,53 @@ export function MenuManagementPage() {
             searchAccessor={(it) => `${it.name} ${it.sku || ''} ${it.category_name || ''} ${it.kitchen_station || ''}`}
             toolbarRight={
               <div className="flex flex-wrap gap-2">
-                <select
+                <Select
+                  size="sm"
                   value={catFilter}
-                  onChange={(e) => setCatFilter(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm"
-                >
-                  <option value="">All Categories</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <select
+                  onChange={(val) => setCatFilter(val)}
+                  ariaLabel="Filter by category"
+                  className="w-40"
+                  options={[
+                    { value: '', label: 'All Categories' },
+                    ...categories.map((c) => ({ value: c.id, label: c.name }))
+                  ]}
+                />
+                <Select
+                  size="sm"
                   value={stationFilter}
-                  onChange={(e) => setStationFilter(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm"
-                >
-                  <option value="">All Stations</option>
-                  {stationFilterOptions.map((stName) => (
-                    <option key={stName} value={stName}>
-                      {stName}
-                    </option>
-                  ))}
-                </select>
-                <select
+                  onChange={(val) => setStationFilter(val)}
+                  ariaLabel="Filter by kitchen station"
+                  className="w-40"
+                  options={[
+                    { value: '', label: 'All Stations' },
+                    ...stationFilterOptions.map((stName) => ({ value: stName, label: stName }))
+                  ]}
+                />
+                <Select
+                  size="sm"
                   value={foodFilter}
-                  onChange={(e) => setFoodFilter(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm"
-                >
-                  <option value="">All Types</option>
-                  <option value="veg">Veg</option>
-                  <option value="non_veg">Non-Veg</option>
-                  <option value="egg">Egg</option>
-                </select>
-                <select
+                  onChange={(val) => setFoodFilter(val)}
+                  ariaLabel="Filter by food type"
+                  className="w-32"
+                  options={[
+                    { value: '', label: 'All Types' },
+                    { value: 'veg', label: 'Veg' },
+                    { value: 'non_veg', label: 'Non-Veg' },
+                    { value: 'egg', label: 'Egg' }
+                  ]}
+                />
+                <Select
+                  size="sm"
                   value={gstFilter}
-                  onChange={(e) => setGstFilter(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm"
-                >
-                  <option value="">GST: All</option>
-                  <option value="inclusive">GST Included</option>
-                  <option value="exclusive">GST Excluded</option>
-                </select>
+                  onChange={(val) => setGstFilter(val)}
+                  ariaLabel="Filter by GST rule"
+                  className="w-36"
+                  options={[
+                    { value: '', label: 'GST: All' },
+                    { value: 'inclusive', label: 'GST Included' },
+                    { value: 'exclusive', label: 'GST Excluded' }
+                  ]}
+                />
               </div>
             }
             emptyTitle="No menu items found"
@@ -1168,14 +1173,15 @@ export function MenuManagementPage() {
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Selection Type</label>
-              <select
+              <Select
                 value={modForm.selectionType}
-                onChange={(e) => setModForm({ ...modForm, selectionType: e.target.value as any })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-              >
-                <option value="multiple">Multiple Choice</option>
-                <option value="single">Single Choice</option>
-              </select>
+                onChange={(val) => setModForm({ ...modForm, selectionType: val as any })}
+                ariaLabel="Selection Type"
+                options={[
+                  { value: 'multiple', label: 'Multiple Choice' },
+                  { value: 'single', label: 'Single Choice' }
+                ]}
+              />
             </div>
           </div>
           <div className="space-y-2">
@@ -1498,17 +1504,17 @@ export function MenuManagementPage() {
                               : `Move all ${itemCount} item(s) to another category cleanly.`}
                           </div>
                           {otherCategories.length > 0 && deleteItemAction === 'move' && (
-                            <select
+                            <Select
+                              size="sm"
                               value={deleteTargetCategoryId}
-                              onChange={(e) => setDeleteTargetCategoryId(e.target.value)}
-                              className="mt-2.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
-                            >
-                              {otherCategories.map((oc) => (
-                                <option key={oc.id} value={oc.id}>
-                                  {oc.name} ({oc.is_active ? 'Active' : 'Inactive'})
-                                </option>
-                              ))}
-                            </select>
+                              onChange={(val) => setDeleteTargetCategoryId(val)}
+                              ariaLabel="Target category"
+                              className="mt-2.5"
+                              options={otherCategories.map((oc) => ({
+                                value: oc.id,
+                                label: `${oc.name} (${oc.is_active ? 'Active' : 'Inactive'})`
+                              }))}
+                            />
                           )}
                         </div>
                       </div>

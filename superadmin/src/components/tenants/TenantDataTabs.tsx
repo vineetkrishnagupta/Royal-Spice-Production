@@ -17,6 +17,7 @@ import {
   UtensilsCrossed
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import { Select } from '../ui/Select';
 import { TableSkeleton } from '../ui/StateViews';
 import { useToast } from '../ui/ToastContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
@@ -163,37 +164,43 @@ export function TenantOrdersTab({ tenantId }: { tenantId: string }) {
             />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <Select
+              size="sm"
               value={typeFilter}
-              onChange={(e) => {
-                setTypeFilter(e.target.value);
+              onChange={(val) => {
+                setTypeFilter(val);
                 setPage(1);
               }}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
-            >
-              <option value="">All Order Types</option>
-              <option value="dine_in">Dine-In</option>
-              <option value="takeaway">Takeaway</option>
-              <option value="delivery">Delivery</option>
-            </select>
-            <select
+              ariaLabel="Filter by order type"
+              className="w-36"
+              options={[
+                { value: '', label: 'All Order Types' },
+                { value: 'dine_in', label: 'Dine-In' },
+                { value: 'takeaway', label: 'Takeaway' },
+                { value: 'delivery', label: 'Delivery' }
+              ]}
+            />
+            <Select
+              size="sm"
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
+              onChange={(val) => {
+                setStatusFilter(val);
                 setPage(1);
               }}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
-            >
-              <option value="">All Statuses</option>
-              <option value="open">All Open</option>
-              <option value="held">Payment Held</option>
-              <option value="draft">Draft</option>
-              <option value="placed">Placed / Active KOT</option>
-              <option value="billed">Billed</option>
-              <option value="partially_paid">Partially Paid</option>
-              <option value="paid">Paid</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
+              ariaLabel="Filter by order status"
+              className="w-40"
+              options={[
+                { value: '', label: 'All Statuses' },
+                { value: 'open', label: 'All Open' },
+                { value: 'held', label: 'Payment Held' },
+                { value: 'draft', label: 'Draft' },
+                { value: 'placed', label: 'Placed / Active KOT' },
+                { value: 'billed', label: 'Billed' },
+                { value: 'partially_paid', label: 'Partially Paid' },
+                { value: 'paid', label: 'Paid' },
+                { value: 'cancelled', label: 'Cancelled' }
+              ]}
+            />
             <button
               type="button"
               onClick={() => loadOrders(true)}
@@ -996,18 +1003,21 @@ export function TenantCustomersTab({ tenantId }: { tenantId: string }) {
             />
           </div>
           <div className="flex items-center gap-2">
-            <select
+            <Select
+              size="sm"
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
+              onChange={(val) => {
+                setStatusFilter(val);
                 setPage(1);
               }}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
-            >
-              <option value="all">All Statuses</option>
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
-            </select>
+              ariaLabel="Filter by customer status"
+              className="w-32"
+              options={[
+                { value: 'all', label: 'All Statuses' },
+                { value: 'active', label: 'Active' },
+                { value: 'inactive', label: 'Inactive' }
+              ]}
+            />
             <button
               type="button"
               onClick={() => loadCustomers(true)}

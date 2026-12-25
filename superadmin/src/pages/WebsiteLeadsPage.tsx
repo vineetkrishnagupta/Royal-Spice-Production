@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { SuperAdminLayout } from '../components/ui/SuperAdminLayout';
 import { DataTable } from '../components/ui/DataTable';
 import { Modal } from '../components/ui/Modal';
+import { Select } from '../components/ui/Select';
 import { RowActionsMenu } from '../components/ui/RowActionsMenu';
 import { useToast } from '../components/ui/ToastContext';
 import { ConfirmDeleteModal } from '../components/website/ConfirmDeleteModal';
@@ -209,29 +210,35 @@ export function WebsiteLeadsPage() {
           <div className="flex flex-wrap items-center gap-2">
             {tab === 'inquiries' && (
               <>
-                <select
+                <Select
+                  size="sm"
                   value={typeFilter}
-                  onChange={(e) => setTypeFilter(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold"
-                >
-                  <option value="">All Types</option>
-                  <option value="contact">Contact Us</option>
-                  <option value="demo">Request Demo</option>
-                  <option value="meeting">Book Meeting</option>
-                  <option value="support">Support Ticket</option>
-                </select>
-                <select
+                  onChange={(val) => setTypeFilter(val)}
+                  ariaLabel="Filter by inquiry type"
+                  className="w-36"
+                  options={[
+                    { value: '', label: 'All Types' },
+                    { value: 'contact', label: 'Contact Us' },
+                    { value: 'demo', label: 'Request Demo' },
+                    { value: 'meeting', label: 'Book Meeting' },
+                    { value: 'support', label: 'Support Ticket' }
+                  ]}
+                />
+                <Select
+                  size="sm"
                   value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold"
-                >
-                  <option value="">All Statuses</option>
-                  <option value="new">New</option>
-                  <option value="in_review">In Review</option>
-                  <option value="scheduled">Scheduled</option>
-                  <option value="resolved">Resolved</option>
-                  <option value="archived">Archived</option>
-                </select>
+                  onChange={(val) => setStatusFilter(val)}
+                  ariaLabel="Filter by inquiry status"
+                  className="w-36"
+                  options={[
+                    { value: '', label: 'All Statuses' },
+                    { value: 'new', label: 'New' },
+                    { value: 'in_review', label: 'In Review' },
+                    { value: 'scheduled', label: 'Scheduled' },
+                    { value: 'resolved', label: 'Resolved' },
+                    { value: 'archived', label: 'Archived' }
+                  ]}
+                />
               </>
             )}
             <div className="relative">
@@ -490,17 +497,18 @@ export function WebsiteLeadsPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold mb-1">Workflow Status</label>
-                <select
+                <Select
                   value={noteStatus}
-                  onChange={(e) => setNoteStatus(e.target.value as InquiryRow['status'])}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-                >
-                  <option value="new">New</option>
-                  <option value="in_review">In Review</option>
-                  <option value="scheduled">Scheduled</option>
-                  <option value="resolved">Resolved</option>
-                  <option value="archived">Archived</option>
-                </select>
+                  onChange={(val) => setNoteStatus(val as InquiryRow['status'])}
+                  ariaLabel="Workflow Status"
+                  options={[
+                    { value: 'new', label: 'New' },
+                    { value: 'in_review', label: 'In Review' },
+                    { value: 'scheduled', label: 'Scheduled' },
+                    { value: 'resolved', label: 'Resolved' },
+                    { value: 'archived', label: 'Archived' }
+                  ]}
+                />
               </div>
               <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold mb-1">Internal Team Notes</label>

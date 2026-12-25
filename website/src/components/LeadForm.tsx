@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Calendar, CheckCircle2, Clock, Loader2, Send } from 'lucide-react';
 import { API_PUBLIC_BASE } from '@/lib/websiteApi';
+import { Select } from '@/components/ui/Select';
 
 export type InquiryMode = 'contact' | 'demo' | 'meeting' | 'support';
 
@@ -199,16 +200,17 @@ export function LeadForm({ mode, sourcePage, title, subtitle }: LeadFormProps) {
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 Outlets Count
               </label>
-              <select
+              <Select
                 value={form.teamSize}
-                onChange={(e) => setForm({ ...form, teamSize: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100"
-              >
-                <option value="1 Outlet">1 Outlet</option>
-                <option value="2–5 Outlets">2–5 Outlets</option>
-                <option value="6–15 Outlets">6–15 Outlets</option>
-                <option value="15+ Outlets">15+ Outlets</option>
-              </select>
+                onChange={(val) => setForm({ ...form, teamSize: val })}
+                ariaLabel="Outlets Count"
+                options={[
+                  { value: '1 Outlet', label: '1 Outlet' },
+                  { value: '2–5 Outlets', label: '2–5 Outlets' },
+                  { value: '6–15 Outlets', label: '6–15 Outlets' },
+                  { value: '15+ Outlets', label: '15+ Outlets' }
+                ]}
+              />
             </div>
           )}
 
@@ -234,15 +236,16 @@ export function LeadForm({ mode, sourcePage, title, subtitle }: LeadFormProps) {
                     <Clock className="w-3.5 h-3.5 text-orange-600" /> Preferred Time Window
                   </span>
                 </label>
-                <select
+                <Select
                   value={form.preferredTime}
-                  onChange={(e) => setForm({ ...form, preferredTime: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100"
-                >
-                  <option value="10:30 AM IST">10:30 AM – 12:30 PM IST</option>
-                  <option value="02:30 PM IST">02:30 PM – 04:30 PM IST</option>
-                  <option value="05:00 PM IST">05:00 PM – 07:00 PM IST</option>
-                </select>
+                  onChange={(val) => setForm({ ...form, preferredTime: val })}
+                  ariaLabel="Preferred Time Window"
+                  options={[
+                    { value: '10:30 AM IST', label: '10:30 AM – 12:30 PM IST' },
+                    { value: '02:30 PM IST', label: '02:30 PM – 04:30 PM IST' },
+                    { value: '05:00 PM IST', label: '05:00 PM – 07:00 PM IST' }
+                  ]}
+                />
               </div>
             </>
           )}

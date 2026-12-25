@@ -21,6 +21,7 @@ import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
 import { Modal } from '../../components/ui/Modal';
+import { Select } from '../../components/ui/Select';
 import { useToast } from '../../components/ui/ToastContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
 import { formatInr } from '../../utils/format';
@@ -676,20 +677,16 @@ export function MenuItemFormPage() {
                         <Plus className="w-3 h-3" /> Quick Category
                       </button>
                     </div>
-                    <select
-                      required
+                    <Select
                       value={form.categoryId}
-                      onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                    >
-                      {categories.length === 0 && <option value="">No categories yet — create one</option>}
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                          {c.is_active === false ? ' (Inactive)' : ''}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setForm({ ...form, categoryId: val })}
+                      placeholder={categories.length === 0 ? 'No categories yet — create one' : 'Select category'}
+                      ariaLabel="Menu Category"
+                      options={categories.map((c) => ({
+                        value: c.id,
+                        label: `${c.name}${c.is_active === false ? ' (Inactive)' : ''}`
+                      }))}
+                    />
 
                     {(quickCatOpen || categories.length === 0) && (
                       <div className="mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2">
@@ -771,18 +768,13 @@ export function MenuItemFormPage() {
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">Kitchen Station</label>
                     <div className="flex items-center gap-2">
-                      <select
+                      <Select
                         value={form.kitchenStation}
-                        onChange={(e) => setForm({ ...form, kitchenStation: e.target.value })}
-                        className="flex-1 min-w-0 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                        aria-label="Kitchen Station"
-                      >
-                        {stationOptions.map((stName) => (
-                          <option key={stName} value={stName}>
-                            {stName}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setForm({ ...form, kitchenStation: val })}
+                        ariaLabel="Kitchen Station"
+                        className="flex-1 min-w-0"
+                        options={stationOptions.map((stName) => ({ value: stName, label: stName }))}
+                      />
                       <button
                         type="button"
                         onClick={() => {
@@ -839,18 +831,18 @@ export function MenuItemFormPage() {
 
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">GST / Tax Slab</label>
-                    <select
+                    <Select
                       value={form.taxRateId}
-                      onChange={(e) => setForm({ ...form, taxRateId: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-                    >
-                      <option value="">Default GST Slab</option>
-                      {taxRates.map((tr) => (
-                        <option key={tr.id} value={tr.id}>
-                          {tr.name} ({tr.rate_percent}%)
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setForm({ ...form, taxRateId: val })}
+                      ariaLabel="GST / Tax Slab"
+                      options={[
+                        { value: '', label: 'Default GST Slab' },
+                        ...taxRates.map((tr) => ({
+                          value: tr.id,
+                          label: `${tr.name} (${tr.rate_percent}%)`
+                        }))
+                      ]}
+                    />
                   </div>
 
                   <div>

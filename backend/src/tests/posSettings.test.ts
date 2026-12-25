@@ -28,6 +28,7 @@ describe('POS & KDS Customization Settings Schema', () => {
       showItemImagesOnPos: true,
       showSkuOnTiles: true,
       showStationFilterOnPos: true,
+      enableSplitPayments: true,
       showKeyboardHints: false,
       showQuickNotesBar: false,
       showTableElapsedTimer: false,
@@ -49,6 +50,8 @@ describe('POS & KDS Customization Settings Schema', () => {
     expect(parsed.itemClickBehavior).toBe('quick_add');
     expect(parsed.showStationFilterOnPos).toBe(true);
     expect(DEFAULT_POS_SETTINGS.showStationFilterOnPos).toBe(false);
+    expect(parsed.enableSplitPayments).toBe(true);
+    expect(DEFAULT_POS_SETTINGS.enableSplitPayments).toBe(false);
     expect(parsed.defaultPaymentMethod).toBe('cash');
     expect(parsed.defaultKdsView).toBe('board');
     expect(parsed.kdsAutoRefreshSeconds).toBe(5);

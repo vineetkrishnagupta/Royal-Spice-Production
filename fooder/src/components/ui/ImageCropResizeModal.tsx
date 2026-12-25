@@ -10,6 +10,7 @@ import {
   ZoomOut
 } from 'lucide-react';
 import { Modal } from './Modal';
+import { Select } from './Select';
 
 type FitMode = 'cover' | 'contain';
 type OutputFormat = 'image/webp' | 'image/jpeg' | 'image/png';
@@ -550,15 +551,17 @@ export function ImageCropResizeModal({
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="block text-xs font-semibold text-slate-700">Format</label>
-                <select
+                <Select
+                  size="sm"
                   value={format}
-                  onChange={(e) => setFormat(e.target.value as OutputFormat)}
-                  className="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs font-medium"
-                >
-                  <option value="image/webp">WebP (Smallest)</option>
-                  <option value="image/jpeg">JPEG (White BG)</option>
-                  <option value="image/png">PNG (Sharp / Logo)</option>
-                </select>
+                  onChange={(val) => setFormat(val as OutputFormat)}
+                  ariaLabel="Output Format"
+                  options={[
+                    { value: 'image/webp', label: 'WebP (Smallest)' },
+                    { value: 'image/jpeg', label: 'JPEG (White BG)' },
+                    { value: 'image/png', label: 'PNG (Sharp / Logo)' }
+                  ]}
+                />
               </div>
 
               {format !== 'image/png' && (

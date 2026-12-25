@@ -4,6 +4,7 @@ import { SuperAdminLayout } from '../components/ui/SuperAdminLayout';
 import { DataTable } from '../components/ui/DataTable';
 import { RowActionsMenu } from '../components/ui/RowActionsMenu';
 import { Modal } from '../components/ui/Modal';
+import { Select } from '../components/ui/Select';
 import { useToast } from '../components/ui/ToastContext';
 import { api, ApiError } from '../services/api';
 import { formatInr } from '../utils/format';
@@ -260,12 +261,17 @@ export function PlansPage() {
             <div><label className="block text-xs font-medium mb-1">Price (₹)</label><input type="number" min="0" step="0.01" value={form.priceInr} onChange={(e) => setForm({ ...form, priceInr: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div>
             <div>
               <label className="block text-xs font-medium mb-1">Billing Cycle</label>
-              <select value={form.billingCycle} onChange={(e) => setForm({ ...form, billingCycle: e.target.value as any })} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white">
-                <option value="monthly">Monthly</option>
-                <option value="quarterly">Quarterly</option>
-                <option value="yearly">Yearly</option>
-                <option value="custom">Custom</option>
-              </select>
+              <Select
+                value={form.billingCycle}
+                onChange={(val) => setForm({ ...form, billingCycle: val as any })}
+                ariaLabel="Billing Cycle"
+                options={[
+                  { value: 'monthly', label: 'Monthly' },
+                  { value: 'quarterly', label: 'Quarterly' },
+                  { value: 'yearly', label: 'Yearly' },
+                  { value: 'custom', label: 'Custom' }
+                ]}
+              />
             </div>
             <div><label className="block text-xs font-medium mb-1">Duration Days</label><input type="number" min="1" value={form.durationDays} onChange={(e) => setForm({ ...form, durationDays: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div>
             <div><label className="block text-xs font-medium mb-1">Trial Days</label><input type="number" min="0" value={form.trialDays} onChange={(e) => setForm({ ...form, trialDays: e.target.value })} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div>

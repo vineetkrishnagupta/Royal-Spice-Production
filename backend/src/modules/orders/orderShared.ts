@@ -309,6 +309,7 @@ export async function createOfficialOrderInTx(
     customerPhone?: string | null;
     customerGstin?: string | null;
     deliveryAddress?: string | null;
+    customerTags?: string | null;
     guestCount?: number;
     orderNotes?: string | null;
     taxMode?: 'cgst_sgst' | 'igst';
@@ -382,7 +383,8 @@ export async function createOfficialOrderInTx(
     customerName: opts.customerName ?? null,
     customerPhone: opts.customerPhone ?? null,
     customerGstin: opts.customerGstin ?? null,
-    deliveryAddress: opts.deliveryAddress ?? null
+    deliveryAddress: opts.deliveryAddress ?? null,
+    customerTags: opts.customerTags ?? null
   });
 
   const orderRes = await client.query<{ id: string }>(
@@ -500,10 +502,12 @@ export async function createOfficialOrderInTx(
 export async function fetchHydratedOrder(client: PoolClient, tenantId: string, orderId: string) {
   const ordRes = await client.query(
     `SELECT o.*, dt.table_number, dt.floor_section, b.name AS branch_name,
+            c.tags AS customer_tags,
             u.full_name AS created_by_name,
             cu.full_name AS cancelled_by_name
      FROM orders o
      LEFT JOIN dining_tables dt ON dt.id = o.table_id
+     LEFT JOIN customers c ON c.id = o.customer_id
      JOIN branches b ON b.id = o.branch_id
      LEFT JOIN app_users u ON u.id = o.created_by_user_id
      LEFT JOIN app_users cu ON cu.id = o.cancelled_by_user_id
@@ -545,7 +549,8 @@ export async function fetchHydratedOrder(client: PoolClient, tenantId: string, o
                   'modifiers_summary', ki.modifiers_summary,
                   'quantity', ki.quantity,
                   'item_notes', ki.item_notes,
-                  'status', ki.status
+                  'status', ki.status,
+                  'cancellation_reason', ki.cancellation_reason
                 )
               ) FILTER (WHERE ki.id IS NOT NULL), '[]'
             ) AS items
