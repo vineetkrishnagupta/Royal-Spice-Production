@@ -12,6 +12,7 @@ import {
 import { SuperAdminLayout } from '../components/ui/SuperAdminLayout';
 import { DataTable } from '../components/ui/DataTable';
 import { Modal } from '../components/ui/Modal';
+import { Select } from '../components/ui/Select';
 import { RowActionsMenu } from '../components/ui/RowActionsMenu';
 import { useToast } from '../components/ui/ToastContext';
 import { ConfirmDeleteModal } from '../components/website/ConfirmDeleteModal';
@@ -348,28 +349,30 @@ export function WebsiteBlogPage() {
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <Select
+              size="sm"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold"
-            >
-              <option value="">All Statuses</option>
-              <option value="published">Published</option>
-              <option value="scheduled">Scheduled</option>
-              <option value="draft">Draft</option>
-            </select>
-            <select
+              onChange={(val) => setStatusFilter(val)}
+              ariaLabel="Filter by post status"
+              className="w-36"
+              options={[
+                { value: '', label: 'All Statuses' },
+                { value: 'published', label: 'Published' },
+                { value: 'scheduled', label: 'Scheduled' },
+                { value: 'draft', label: 'Draft' }
+              ]}
+            />
+            <Select
+              size="sm"
               value={catFilter}
-              onChange={(e) => setCatFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold"
-            >
-              <option value="">All Categories</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setCatFilter(val)}
+              ariaLabel="Filter by blog category"
+              className="w-40"
+              options={[
+                { value: '', label: 'All Categories' },
+                ...categories.map((c) => ({ value: c.id, label: c.name }))
+              ]}
+            />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -540,30 +543,28 @@ export function WebsiteBlogPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1">Category</label>
-                  <select
+                  <Select
                     value={form.categoryId}
-                    onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-                  >
-                    <option value="">Uncategorized</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setForm({ ...form, categoryId: val })}
+                    ariaLabel="Blog Category"
+                    options={[
+                      { value: '', label: 'Uncategorized' },
+                      ...categories.map((c) => ({ value: c.id, label: c.name }))
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1">Publishing Status</label>
-                  <select
+                  <Select
                     value={form.status}
-                    onChange={(e) => setForm({ ...form, status: e.target.value as any })}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-                  >
-                    <option value="draft">Draft</option>
-                    <option value="scheduled">Scheduled</option>
-                    <option value="published">Published</option>
-                  </select>
+                    onChange={(val) => setForm({ ...form, status: val as any })}
+                    ariaLabel="Publishing Status"
+                    options={[
+                      { value: 'draft', label: 'Draft' },
+                      { value: 'scheduled', label: 'Scheduled' },
+                      { value: 'published', label: 'Published' }
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1">

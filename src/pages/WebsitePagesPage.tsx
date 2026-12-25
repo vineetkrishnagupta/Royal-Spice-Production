@@ -12,6 +12,7 @@ import {
 import { SuperAdminLayout } from '../components/ui/SuperAdminLayout';
 import { DataTable } from '../components/ui/DataTable';
 import { Modal } from '../components/ui/Modal';
+import { Select } from '../components/ui/Select';
 import { RowActionsMenu } from '../components/ui/RowActionsMenu';
 import { useToast } from '../components/ui/ToastContext';
 import { ConfirmDeleteModal } from '../components/website/ConfirmDeleteModal';
@@ -463,15 +464,16 @@ export function WebsitePagesPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1">Page Category</label>
-                  <select
+                  <Select
                     value={form.pageType}
-                    onChange={(e) => setForm({ ...form, pageType: e.target.value as any })}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-                  >
-                    <option value="core">Main Page</option>
-                    <option value="legal">Legal Document</option>
-                    <option value="custom">Custom CMS Page</option>
-                  </select>
+                    onChange={(val) => setForm({ ...form, pageType: val as any })}
+                    ariaLabel="Page Category"
+                    options={[
+                      { value: 'core', label: 'Main Page' },
+                      { value: 'legal', label: 'Legal Document' },
+                      { value: 'custom', label: 'Custom CMS Page' }
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1">Hero Eyebrow</label>

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { SuperAdminLayout } from '../components/ui/SuperAdminLayout';
+import { Select } from '../components/ui/Select';
 import { DashboardSkeleton } from '../components/ui/StateViews';
 import { useToast } from '../components/ui/ToastContext';
 import { HomeSectionsEditor } from '../components/website/HomeSectionsEditor';
@@ -771,22 +772,25 @@ export function WebsiteSettingsPage() {
                 <div className="space-y-2">
                   {form.socialLinks.map((soc, idx) => (
                     <div key={soc.id || idx} className="flex flex-wrap items-center gap-2">
-                      <select
+                      <Select
+                        size="xs"
                         value={soc.platform || 'globe'}
-                        onChange={(e) => {
+                        onChange={(val) => {
                           const next = [...form.socialLinks];
-                          next[idx] = { ...soc, platform: e.target.value };
+                          next[idx] = { ...soc, platform: val };
                           setForm({ ...form, socialLinks: next });
                         }}
-                        className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-                      >
-                        <option value="youtube">YouTube</option>
-                        <option value="linkedin">LinkedIn</option>
-                        <option value="instagram">Instagram</option>
-                        <option value="twitter">X / Twitter</option>
-                        <option value="facebook">Facebook</option>
-                        <option value="globe">Website</option>
-                      </select>
+                        ariaLabel="Social platform"
+                        className="w-32 shrink-0"
+                        options={[
+                          { value: 'youtube', label: 'YouTube' },
+                          { value: 'linkedin', label: 'LinkedIn' },
+                          { value: 'instagram', label: 'Instagram' },
+                          { value: 'twitter', label: 'X / Twitter' },
+                          { value: 'facebook', label: 'Facebook' },
+                          { value: 'globe', label: 'Website' }
+                        ]}
+                      />
                       <input
                         type="text"
                         value={soc.label || ''}

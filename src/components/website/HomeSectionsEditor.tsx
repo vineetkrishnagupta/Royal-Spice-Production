@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import { Select } from '../ui/Select';
 
 interface HomeSectionsEditorProps {
   value: Record<string, any>;
@@ -318,22 +319,25 @@ export function HomeSectionsEditor({ value, onChange }: HomeSectionsEditorProps)
                     placeholder="Feature Title"
                     className="flex-1 rounded-xl border border-slate-300 px-3 py-1.5 text-sm bg-white"
                   />
-                  <select
+                  <Select
+                    size="sm"
                     value={item.icon || 'receipt'}
-                    onChange={(e) => {
+                    onChange={(val) => {
                       const items = [...features.items];
-                      items[idx] = { ...item, icon: e.target.value };
+                      items[idx] = { ...item, icon: val };
                       patchSection('features', { ...features, items });
                     }}
-                    className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-                  >
-                    <option value="receipt">Receipt / GST</option>
-                    <option value="chef-hat">Kitchen / KOT</option>
-                    <option value="layout-grid">Floor Tables</option>
-                    <option value="credit-card">Payments</option>
-                    <option value="users">CRM & Staff</option>
-                    <option value="bar-chart">Analytics</option>
-                  </select>
+                    ariaLabel="Feature Icon"
+                    className="w-40 shrink-0"
+                    options={[
+                      { value: 'receipt', label: 'Receipt / GST' },
+                      { value: 'chef-hat', label: 'Kitchen / KOT' },
+                      { value: 'layout-grid', label: 'Floor Tables' },
+                      { value: 'credit-card', label: 'Payments' },
+                      { value: 'users', label: 'CRM & Staff' },
+                      { value: 'bar-chart', label: 'Analytics' }
+                    ]}
+                  />
                   <button
                     type="button"
                     onClick={() =>

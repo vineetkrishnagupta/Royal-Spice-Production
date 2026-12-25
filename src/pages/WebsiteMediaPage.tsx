@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Copy, Edit2, Image as ImageIcon, Loader2, Search, Trash2, Upload } from 'lucide-react';
 import { SuperAdminLayout } from '../components/ui/SuperAdminLayout';
 import { Modal } from '../components/ui/Modal';
+import { Select } from '../components/ui/Select';
 import { EmptyState } from '../components/ui/StateViews';
 import { useToast } from '../components/ui/ToastContext';
 import { ConfirmDeleteModal } from '../components/website/ConfirmDeleteModal';
@@ -157,17 +158,15 @@ export function WebsiteMediaPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Folder</label>
-              <select
+              <Select
                 value={uploadFolder}
-                onChange={(e) => setUploadFolder(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-              >
-                {FOLDERS.filter((f) => f !== 'all').map((f) => (
-                  <option key={f} value={f} className="capitalize">
-                    {f}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setUploadFolder(val)}
+                ariaLabel="Upload Folder"
+                options={FOLDERS.filter((f) => f !== 'all').map((f) => ({
+                  value: f,
+                  label: f.charAt(0).toUpperCase() + f.slice(1)
+                }))}
+              />
             </div>
             <label className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 cursor-pointer transition">
               {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
@@ -312,17 +311,15 @@ export function WebsiteMediaPage() {
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">Folder</label>
-            <select
+            <Select
               value={editForm.folder}
-              onChange={(e) => setEditForm({ ...editForm, folder: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-            >
-              {FOLDERS.filter((f) => f !== 'all').map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setEditForm({ ...editForm, folder: val })}
+              ariaLabel="Media Folder"
+              options={FOLDERS.filter((f) => f !== 'all').map((f) => ({
+                value: f,
+                label: f.charAt(0).toUpperCase() + f.slice(1)
+              }))}
+            />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setEditing(null)} className="px-4 py-2 rounded-xl border text-sm">

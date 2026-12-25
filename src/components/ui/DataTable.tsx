@@ -9,6 +9,7 @@ import {
   X
 } from 'lucide-react';
 import { EmptyState, TableSkeleton } from './StateViews';
+import { Select } from './Select';
 
 export interface DataColumn<T> {
   key: string;
@@ -272,20 +273,21 @@ export function DataTable<T>({
               </span>
               <div className="flex items-center gap-1.5">
                 <span className="text-slate-400">Rows:</span>
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
+                <Select
+                  size="xs"
+                  minMenuWidth={84}
+                  value={String(pageSize)}
+                  ariaLabel="Rows per page"
+                  className="w-[74px]"
+                  onChange={(val) => {
+                    setPageSize(Number(val));
                     setPage(1);
                   }}
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700"
-                >
-                  {pageSizeOptions.map((sz) => (
-                    <option key={sz} value={sz}>
-                      {sz}
-                    </option>
-                  ))}
-                </select>
+                  options={pageSizeOptions.map((sz) => ({
+                    value: String(sz),
+                    label: String(sz)
+                  }))}
+                />
               </div>
             </div>
 
