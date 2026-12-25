@@ -17,13 +17,15 @@ import {
   Send,
   Ticket,
   User,
-  Wallet
+  Wallet,
+  XCircle
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { OrderDetailsSkeleton } from '../../components/ui/StateViews';
 import { Tabs } from '../../components/ui/Tabs';
 import { Select } from '../../components/ui/Select';
 import { ORDER_STATUS_STYLE, RefundModal } from '../../components/orders/RefundModal';
+import { CancelOrderModal } from '../../components/orders/CancelOrderModal';
 import { RecordPaymentModal } from '../../components/orders/RecordPaymentModal';
 import { PrintPreviewModal, type PrintDocType } from '../../components/print/PrintTemplates';
 import { useToast } from '../../components/ui/ToastContext';
@@ -61,6 +63,7 @@ export function OrderDetailsPage() {
   const [kotBusy, setKotBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refundTarget, setRefundTarget] = useState<any>(null);
+  const [cancelOrderOpen, setCancelOrderOpen] = useState(false);
   const [paymentTarget, setPaymentTarget] = useState<any>(null);
   const [editingCustomer, setEditingCustomer] = useState(false);
   const [customerBusy, setCustomerBusy] = useState(false);
@@ -261,6 +264,16 @@ export function OrderDetailsPage() {
   const invoices = order?.invoices || [];
   const payments = order?.payments || [];
   const refunds = order?.refunds || [];
+  const totalRefunded = refunds.reduce((sum: number, r: any) => sum + Number(r.amount || 0), 0);
+  const refundableBalance = Math.max(0, Number(order?.paid_amount || 0) - totalRefunded);
+  const isOrderHeld =
+    Boolean(order?.is_payment_held) &&
+    ['billed', 'partially_paid'].includes(order?.status || '') &&
+    Number(order?.due_amount || 0) > 0;
+  const canCancelOrder =
+    Boolean(order && order.status !== 'cancelled') &&
+    hasPermission('pos:cancel_order') &&
+    (refundableBalance <= 0.009 || canRefund);
   const activityLogs = order?.activityLogs || [];
 
   return (
@@ -322,6 +335,16 @@ export function OrderDetailsPage() {
                     >
                       {order.status?.replace('_', ' ')}
                     </span>
+                    {isOrderHeld && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold uppercase">
+                        On Hold
+                      </span>
+                    )}
+                    {totalRefunded > 0 && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-xs font-bold uppercase">
+                        {refundableBalance <= 0.009 ? 'Refunded' : 'Partial Refund'}
+                      </span>
+                    )}
                     <span className="px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-xs font-bold uppercase text-slate-700">
                       {order.order_type?.replace('_', ' ')}
                       {order.table_number ? ` · Table ${order.table_number}` : ''}
@@ -398,13 +421,23 @@ export function OrderDetailsPage() {
                     <Wallet className="w-4 h-4" /> Record Payment
                   </button>
                 )}
-                {activeInvoice && canRefund && Number(order.paid_amount) > 0 && (
+                {activeInvoice && canRefund && refundableBalance > 0.009 && (
                   <button
                     type="button"
                     onClick={() => handleOpenRefund(activeInvoice.id)}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-100"
                   >
                     <RotateCcw className="w-4 h-4" /> Refund
+                  </button>
+                )}
+                {canCancelOrder && (
+                  <button
+                    type="button"
+                    onClick={() => setCancelOrderOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-200 bg-white text-xs font-semibold text-red-700 hover:bg-red-50"
+                  >
+                    <XCircle className="w-4 h-4" />{' '}
+                    {refundableBalance > 0.009 ? 'Cancel & Refund' : 'Cancel Order'}
                   </button>
                 )}
                 {!['paid', 'cancelled'].includes(order.status) && hasPermission('pos:view') && (
@@ -1380,6 +1413,12 @@ export function OrderDetailsPage() {
       <RefundModal
         invoice={refundTarget}
         onClose={() => setRefundTarget(null)}
+        onSuccess={loadOrder}
+      />
+
+      <CancelOrderModal
+        order={cancelOrderOpen && order ? { ...order, refunded_total: totalRefunded } : null}
+        onClose={() => setCancelOrderOpen(false)}
         onSuccess={loadOrder}
       />
 
