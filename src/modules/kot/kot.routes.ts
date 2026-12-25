@@ -130,7 +130,8 @@ kotRouter.get('/', requirePermission('kot:view', 'pos:view'), async (req, res, n
                       'modifiers_summary', ki.modifiers_summary,
                       'quantity', ki.quantity,
                       'item_notes', ki.item_notes,
-                      'status', ki.status
+                      'status', ki.status,
+                      'cancellation_reason', ki.cancellation_reason
                     ) ORDER BY ki.created_at ASC
                   ) FILTER (WHERE ki.id IS NOT NULL), '[]'
                 ) AS items
@@ -314,7 +315,8 @@ kotRouter.post(
                         'modifiers_summary', ki.modifiers_summary,
                         'quantity', ki.quantity,
                         'item_notes', ki.item_notes,
-                        'status', ki.status
+                        'status', ki.status,
+                        'cancellation_reason', ki.cancellation_reason
                       )
                     ) FILTER (WHERE ki.id IS NOT NULL), '[]'
                   ) AS items

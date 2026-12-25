@@ -35,6 +35,7 @@ const UpsertDraftSchema = z.object({
   customerPhone: z.string().trim().max(25).optional().nullable(),
   customerGstin: z.string().trim().max(20).optional().nullable(),
   deliveryAddress: z.string().trim().max(500).optional().nullable(),
+  customerTags: z.string().trim().max(200).optional().nullable(),
   guestCount: z.coerce.number().int().min(1).max(100).optional().default(1),
   orderNotes: z.string().trim().max(500).optional().nullable(),
   taxMode: z.enum(['cgst_sgst', 'igst']).optional(),
@@ -65,6 +66,7 @@ function formatDraftRow(row: any) {
     customer_phone: row.customer_phone,
     customer_gstin: row.customer_gstin,
     delivery_address: row.delivery_address,
+    customer_tags: row.customer_tags ?? preview.customer_tags ?? null,
     guest_count: row.guest_count,
     order_notes: row.order_notes,
     tax_mode: row.tax_mode,
@@ -109,9 +111,10 @@ posDraftsRouter.get('/', requirePermission('pos:view', 'pos:create_order'), asyn
       );
 
       const resRows = await client.query(
-        `SELECT d.*, dt.table_number, dt.floor_section
+        `SELECT d.*, dt.table_number, dt.floor_section, c.tags AS customer_tags
          FROM pos_drafts d
          LEFT JOIN dining_tables dt ON dt.id = d.table_id
+         LEFT JOIN customers c ON c.id = d.customer_id
          WHERE d.tenant_id = $1
          ORDER BY d.updated_at DESC`,
         [req.auth!.tenantId]
@@ -308,6 +311,7 @@ posDraftsRouter.put(
 
         const previewJson = {
           items: previewItems,
+          customer_tags: b.customerTags?.trim() || null,
           subtotal: calc.subtotal,
           item_discount_total: calc.itemDiscountTotal,
           bill_discount_total: calc.billDiscountTotal,
@@ -500,10 +504,20 @@ posDraftsRouter.put(
           tableMeta = tRes.rows[0] ?? null;
         }
 
+        let customerTags: string | null = b.customerTags?.trim() || null;
+        if (savedRow.customer_id) {
+          const cRes = await client.query<{ tags: string | null }>(
+            `SELECT tags FROM customers WHERE id = $1 AND tenant_id = $2`,
+            [savedRow.customer_id, tenantId]
+          );
+          customerTags = cRes.rows[0]?.tags ?? customerTags;
+        }
+
         return formatDraftRow({
           ...savedRow,
           table_number: tableMeta?.table_number ?? null,
-          floor_section: tableMeta?.floor_section ?? null
+          floor_section: tableMeta?.floor_section ?? null,
+          customer_tags: customerTags
         });
       });
 

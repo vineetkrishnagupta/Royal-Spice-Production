@@ -303,7 +303,7 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
     expect(inv2.body.data.id).toBe(tenantAInvoiceId);
     expect(inv2.body.data.grand_total).toBe('630.00'); // 3 * 200 + 5% = 630.00
 
-    // Split payment (UPI 400 + Cash 230) with idempotency key sent twice
+    // Split payment is disabled by default in POS settings
     const payKey = `pay-${Date.now()}`;
     const payPayload = {
       invoiceId: tenantAInvoiceId,
@@ -313,6 +313,20 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
         { paymentMethod: 'cash', amount: 230 }
       ]
     };
+    const blockedPay = await request(app)
+      .post('/api/v1/billing/payments')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send(payPayload);
+    expect(blockedPay.status).toBe(403);
+
+    // Enable split payments in POS settings and retry
+    const enableSplitRes = await request(app)
+      .patch('/api/v1/restaurant/pos-settings')
+      .set('Authorization', `Bearer ${tenantAToken}`)
+      .send({ enableSplitPayments: true });
+    expect(enableSplitRes.status).toBe(200);
+    expect(enableSplitRes.body.data.posSettings.enableSplitPayments).toBe(true);
+
     const pay1 = await request(app)
       .post('/api/v1/billing/payments')
       .set('Authorization', `Bearer ${tenantAToken}`)

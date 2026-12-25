@@ -202,6 +202,7 @@ const CreateOrderSchema = z.object({
   customerPhone: z.string().trim().max(25).optional().nullable(),
   customerGstin: z.string().trim().max(20).optional().nullable(),
   deliveryAddress: z.string().trim().max(500).optional().nullable(),
+  customerTags: z.string().trim().max(200).optional().nullable(),
   guestCount: z.coerce.number().int().min(1).max(100).optional().default(1),
   orderNotes: z.string().trim().max(500).optional().nullable(),
   taxMode: z.enum(['cgst_sgst', 'igst']).optional(),
@@ -235,6 +236,7 @@ ordersRouter.post(
           customerPhone: b.customerPhone,
           customerGstin: b.customerGstin,
           deliveryAddress: b.deliveryAddress,
+          customerTags: b.customerTags,
           guestCount: b.guestCount,
           orderNotes: b.orderNotes,
           taxMode: b.taxMode,
@@ -263,6 +265,7 @@ const CheckoutOrderSchema = z.object({
   customerPhone: z.string().trim().max(25).optional().nullable(),
   customerGstin: z.string().trim().max(20).optional().nullable(),
   deliveryAddress: z.string().trim().max(500).optional().nullable(),
+  customerTags: z.string().trim().max(200).optional().nullable(),
   guestCount: z.coerce.number().int().min(1).max(100).optional().default(1),
   orderNotes: z.string().trim().max(500).optional().nullable(),
   taxMode: z.enum(['cgst_sgst', 'igst']).optional(),
@@ -412,6 +415,7 @@ ordersRouter.post(
             customerPhone: b.customerPhone !== undefined ? b.customerPhone : (draftRow?.customer_phone ?? null),
             customerGstin: b.customerGstin !== undefined ? b.customerGstin : (draftRow?.customer_gstin ?? null),
             deliveryAddress: b.deliveryAddress !== undefined ? b.deliveryAddress : (draftRow?.delivery_address ?? null),
+            customerTags: b.customerTags !== undefined ? b.customerTags : (draftRow?.preview_json?.customer_tags ?? null),
             guestCount: b.guestCount ?? draftRow?.guest_count ?? 1,
             orderNotes: b.orderNotes !== undefined ? b.orderNotes : (draftRow?.order_notes ?? null),
             taxMode: b.taxMode ?? draftRow?.tax_mode ?? undefined,
@@ -836,15 +840,20 @@ ordersRouter.delete(
         const hasRefs = Boolean(refCheck.rows[0]?.has_refs);
 
         if (item.kot_sent_qty > 0 || hasRefs) {
+          const cancelReason = rawReason || null;
           await client.query(
-            `UPDATE order_items SET prep_status = 'cancelled' WHERE id = $1 AND tenant_id = $2`,
-            [item.id, req.auth!.tenantId]
+            `UPDATE order_items
+             SET prep_status = 'cancelled', cancellation_reason = COALESCE($3, cancellation_reason)
+             WHERE id = $1 AND tenant_id = $2`,
+            [item.id, req.auth!.tenantId, cancelReason]
           );
           await client.query(
             `UPDATE kot_items
-             SET status = 'cancelled', updated_by_user_id = $3
+             SET status = 'cancelled',
+                 cancellation_reason = COALESCE($4, cancellation_reason),
+                 updated_by_user_id = $3
              WHERE order_item_id = $1 AND tenant_id = $2 AND status <> 'cancelled'`,
-            [item.id, req.auth!.tenantId, req.auth!.userId]
+            [item.id, req.auth!.tenantId, req.auth!.userId, cancelReason]
           );
           await writeAuditLog(client, {
             tenantId: req.auth!.tenantId!,
@@ -1255,6 +1264,7 @@ ordersRouter.patch(
       customerPhone: z.string().trim().max(25).optional().nullable(),
       customerGstin: z.string().trim().max(20).optional().nullable(),
       deliveryAddress: z.string().trim().max(500).optional().nullable(),
+      customerTags: z.string().trim().max(200).optional().nullable(),
       orderNotes: z.string().trim().max(500).optional().nullable(),
       taxMode: z.enum(['cgst_sgst', 'igst']).optional()
     })
@@ -1306,7 +1316,8 @@ ordersRouter.patch(
             customerName: nextCustomerName,
             customerPhone: nextCustomerPhone,
             customerGstin: nextCustomerGstin,
-            deliveryAddress: nextDeliveryAddress
+            deliveryAddress: nextDeliveryAddress,
+            customerTags: b.customerTags ?? null
           });
           nextCustomerId = resolved.customerId;
           nextCustomerName = resolved.customerName;
@@ -1879,6 +1890,23 @@ ordersRouter.post(
           `UPDATE orders
            SET status = 'cancelled', cancellation_reason = $1, cancelled_by_user_id = $2, closed_at = NOW()
            WHERE id = $3 AND tenant_id = $4`,
+          [req.body.reason, req.auth!.userId, ord.id, req.auth!.tenantId]
+        );
+        await client.query(
+          `UPDATE order_items
+           SET prep_status = 'cancelled',
+               cancellation_reason = COALESCE(cancellation_reason, $1)
+           WHERE order_id = $2 AND tenant_id = $3 AND prep_status <> 'cancelled'`,
+          [req.body.reason, ord.id, req.auth!.tenantId]
+        );
+        await client.query(
+          `UPDATE kot_items
+           SET status = 'cancelled',
+               cancellation_reason = COALESCE(cancellation_reason, $1),
+               updated_by_user_id = $2
+           WHERE kot_ticket_id IN (
+             SELECT id FROM kot_tickets WHERE order_id = $3 AND tenant_id = $4
+           ) AND tenant_id = $4 AND status <> 'cancelled'`,
           [req.body.reason, req.auth!.userId, ord.id, req.auth!.tenantId]
         );
         await client.query(

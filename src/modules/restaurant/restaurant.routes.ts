@@ -1029,6 +1029,7 @@ restaurantRouter.patch(
         const r = await client.query<{ pos_settings: unknown }>(
           `UPDATE restaurant_settings
            SET pos_settings = $1::jsonb,
+               allow_split_payments = $8,
                order_seq_business_date = $2::date,
                order_daily_seq = $3,
                next_order_seq = $3,
@@ -1037,7 +1038,7 @@ restaurantRouter.patch(
                kot_daily_seq = $6,
                next_kot_seq = $6,
                next_kot_serial = $7
-           WHERE tenant_id = $8
+           WHERE tenant_id = $9
            RETURNING pos_settings`,
           [
             JSON.stringify(nextPosSettings),
@@ -1047,6 +1048,7 @@ restaurantRouter.patch(
             nextKotBizDate,
             nextKotDaily,
             nextKotSerial,
+            nextPosSettings.enableSplitPayments,
             req.auth!.tenantId
           ]
         );

@@ -183,7 +183,8 @@ export async function sendPendingKotForOrder(
                   'modifiers_summary', ki.modifiers_summary,
                   'quantity', ki.quantity,
                   'item_notes', ki.item_notes,
-                  'status', ki.status
+                  'status', ki.status,
+                  'cancellation_reason', ki.cancellation_reason
                 ) ORDER BY ki.created_at ASC
               ) FILTER (WHERE ki.id IS NOT NULL), '[]'
             ) AS items

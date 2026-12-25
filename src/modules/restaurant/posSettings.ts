@@ -10,6 +10,7 @@ export interface PosSettingsConfig {
   showItemImagesOnPos: boolean;
   showSkuOnTiles: boolean;
   showStationFilterOnPos: boolean;
+  enableSplitPayments: boolean;
   showKeyboardHints: boolean;
   showQuickNotesBar: boolean;
   showTableElapsedTimer: boolean;
@@ -37,6 +38,7 @@ export const DEFAULT_POS_SETTINGS: PosSettingsConfig = {
   showItemImagesOnPos: false,
   showSkuOnTiles: false,
   showStationFilterOnPos: false,
+  enableSplitPayments: false,
   showKeyboardHints: true,
   showQuickNotesBar: true,
   showTableElapsedTimer: true,
@@ -64,6 +66,7 @@ export const PosSettingsSchema = z.object({
   showItemImagesOnPos: z.boolean().default(false),
   showSkuOnTiles: z.boolean().default(false),
   showStationFilterOnPos: z.boolean().default(false),
+  enableSplitPayments: z.boolean().default(false),
   showKeyboardHints: z.boolean().default(true),
   showQuickNotesBar: z.boolean().default(true),
   showTableElapsedTimer: z.boolean().default(true),
