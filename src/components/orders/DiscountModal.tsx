@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Percent, IndianRupee, Tag, Trash2, AlertCircle } from 'lucide-react';
+import { Tag, Trash2, AlertCircle } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { useToast } from '../ui/ToastContext';
 import { api, ApiError } from '../../services/api';
@@ -143,7 +143,6 @@ export function DiscountModal({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Percent className="w-3.5 h-3.5" />
             <span>Percentage (%)</span>
           </button>
           <button
@@ -158,7 +157,6 @@ export function DiscountModal({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <IndianRupee className="w-3.5 h-3.5" />
             <span>Flat Amount (₹)</span>
           </button>
         </div>

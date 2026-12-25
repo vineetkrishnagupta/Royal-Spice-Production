@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
 import { AuthShell } from '../../components/auth/AuthShell';
+import { Select } from '../../components/ui/Select';
 import { api, ApiError } from '../../services/api';
 import type { SessionData } from '../../types/api';
 import { useToast } from '../../components/ui/ToastContext';
@@ -248,18 +249,19 @@ export function RegisterPage() {
               <label htmlFor="reg-type" className="block text-sm font-semibold text-slate-700 mb-1.5">
                 Business Type
               </label>
-              <select
+              <Select
                 id="reg-type"
                 value={form.businessType}
-                onChange={(e) => setField('businessType', e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white transition-colors focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 focus:outline-none"
-              >
-                <option value="restaurant">Restaurant</option>
-                <option value="cafe">Cafe</option>
-                <option value="bakery">Bakery</option>
-                <option value="cloud_kitchen">Cloud Kitchen</option>
-                <option value="takeaway">Takeaway / QSR</option>
-              </select>
+                onChange={(val) => setField('businessType', val)}
+                ariaLabel="Business Type"
+                options={[
+                  { value: 'restaurant', label: 'Restaurant' },
+                  { value: 'cafe', label: 'Cafe' },
+                  { value: 'bakery', label: 'Bakery' },
+                  { value: 'cloud_kitchen', label: 'Cloud Kitchen' },
+                  { value: 'takeaway', label: 'Takeaway / QSR' }
+                ]}
+              />
             </div>
 
             <div>

@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   FileText,
   Loader2,
+  Lock,
   MapPin,
   Phone,
   Search,
   StickyNote,
+  Tag,
   User,
   UserCheck,
   UserPlus,
@@ -22,6 +25,7 @@ export interface PosCustomerFormState {
   customerPhone: string;
   customerGstin: string;
   deliveryAddress: string;
+  customerTags: string;
   orderNotes: string;
 }
 
@@ -44,6 +48,8 @@ type CustomerSortOption = 'recent' | 'orders' | 'name';
 
 const CUSTOMER_PAGE_SIZE = 40;
 
+const QUICK_CUSTOMER_TAGS = ['VIP', 'Regular', 'Corporate', 'Family', 'Less Spicy'];
+
 const QUICK_NOTE_CHIPS = [
   'Less Spicy',
   'No Onion / Garlic',
@@ -60,6 +66,24 @@ function getInitials(name?: string | null): string {
   if (parts.length === 0) return 'CU';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function parseCustomerTags(raw?: string | null): string[] {
+  return String(raw || '')
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean);
+}
+
+export function getCustomerTagClass(tag: string): string {
+  const key = tag.trim().toLowerCase();
+  if (key === 'vip') return 'bg-amber-50 text-amber-700 border-amber-200';
+  if (key === 'regular') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  if (key === 'corporate') return 'bg-blue-50 text-blue-700 border-blue-200';
+  if (key === 'family') return 'bg-violet-50 text-violet-700 border-violet-200';
+  if (key === 'retail') return 'bg-sky-50 text-sky-700 border-sky-200';
+  if (key === 'less spicy') return 'bg-rose-50 text-rose-700 border-rose-200';
+  return 'bg-slate-100 text-slate-600 border-slate-200';
 }
 
 function mergeUniqueCustomers(existing: any[], incoming: any[]): any[] {
@@ -112,7 +136,7 @@ export function PosCustomerModal({
   saving,
   onSubmit
 }: PosCustomerModalProps) {
-  const [section, setSection] = useState<'search' | 'new'>('search');
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [sortBy, setSortBy] = useState<CustomerSortOption>('recent');
   const [fieldErrors, setFieldErrors] = useState<{ mobile?: string; gstin?: string }>({});
 
@@ -125,9 +149,15 @@ export function PosCustomerModal({
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [remoteError, setRemoteError] = useState<string | null>(null);
 
+  const comboboxRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const phoneInputRef = useRef<HTMLInputElement>(null);
   const requestSeqRef = useRef(0);
   const loadingMoreRef = useRef(false);
+
+  const isSavedSelected = Boolean(custForm.customerId);
+  const selectedTags = useMemo(() => parseCustomerTags(custForm.customerTags), [custForm.customerTags]);
 
   const overallTotal = Math.max(totalCustomers ?? 0, customers.length, directoryTotal);
   const allKnownLoadedLocally = customers.length > 0 && overallTotal <= customers.length;
@@ -181,10 +211,12 @@ export function PosCustomerModal({
     []
   );
 
+  // Reset modal transient UI whenever opened
   useEffect(() => {
     if (!isOpen) return;
     requestSeqRef.current += 1;
     loadingMoreRef.current = false;
+    setSuggestionsOpen(false);
     setFieldErrors({});
     setSortBy('recent');
     setPage(1);
@@ -194,20 +226,21 @@ export function PosCustomerModal({
     setSearchingRemote(false);
     setLoadingMore(false);
     setRemoteError(null);
-
-    const hasCustomUnsaved =
-      !custForm.customerId &&
-      Boolean(
-        custForm.customerName.trim() ||
-          custForm.customerPhone.trim() ||
-          custForm.customerGstin.trim() ||
-          custForm.deliveryAddress.trim()
-      );
-    const knownCount = Math.max(totalCustomers ?? 0, customers.length);
-    setSection(knownCount === 0 || hasCustomUnsaved ? 'new' : 'search');
   }, [isOpen]);
 
-  // Keep default first page synced if parent workspace customers refresh while on default view
+  // Close suggestions dropdown when clicking outside the combobox
+  useEffect(() => {
+    if (!isOpen || !suggestionsOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (comboboxRef.current && !comboboxRef.current.contains(e.target as Node)) {
+        setSuggestionsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [isOpen, suggestionsOpen]);
+
+  // Keep default first page synced if parent workspace customers refresh
   useEffect(() => {
     if (!isOpen || customerSearch.trim() || sortBy !== 'recent' || page !== 1) return;
     setRemoteItems(customers);
@@ -215,9 +248,9 @@ export function PosCustomerModal({
     setSettledKey('|recent');
   }, [isOpen, customers, totalCustomers, customerSearch, sortBy, page]);
 
-  // Live debounced backend search & sort across all 100+ / 10,000+ CRM customers
+  // Live debounced backend search & sort across all saved customers
   useEffect(() => {
-    if (!isOpen || section !== 'search') return;
+    if (!isOpen || !suggestionsOpen) return;
     const trimmed = customerSearch.trim();
 
     if (allKnownLoadedLocally || (!trimmed && sortBy === 'recent')) {
@@ -243,7 +276,7 @@ export function PosCustomerModal({
     return () => window.clearTimeout(timer);
   }, [
     isOpen,
-    section,
+    suggestionsOpen,
     customerSearch,
     sortBy,
     allKnownLoadedLocally,
@@ -306,7 +339,8 @@ export function PosCustomerModal({
       custForm.customerName.trim() ||
       custForm.customerPhone.trim() ||
       custForm.customerGstin.trim() ||
-      custForm.deliveryAddress.trim()
+      custForm.deliveryAddress.trim() ||
+      custForm.customerTags.trim()
   );
 
   const handleSelectCustomer = (c: any) => {
@@ -317,8 +351,11 @@ export function PosCustomerModal({
       customerName: c.name || '',
       customerPhone: c.phone || '',
       customerGstin: c.gstin || '',
-      deliveryAddress: c.address || f.deliveryAddress
+      deliveryAddress: c.address || '',
+      customerTags: c.tags || ''
     }));
+    setCustomerSearch('');
+    setSuggestionsOpen(false);
   };
 
   const handleClearToWalkIn = () => {
@@ -329,39 +366,57 @@ export function PosCustomerModal({
       customerName: '',
       customerPhone: '',
       customerGstin: '',
-      deliveryAddress: ''
+      deliveryAddress: '',
+      customerTags: ''
     }));
+    setCustomerSearch('');
   };
 
-  const handleSwitchToNewWithQuery = () => {
+  const handleUseQueryAsNew = () => {
     const qTrim = customerSearch.trim();
-    if (qTrim) {
-      const looksLikePhone = /^\+?\d[\d\s()-]{4,}$/.test(qTrim);
-      if (looksLikePhone && !custForm.customerPhone.trim()) {
-        setCustForm((f) => ({
-          ...f,
-          customerId: '',
-          customerPhone: sanitizePhoneInput(qTrim)
-        }));
-      } else if (!looksLikePhone && !custForm.customerName.trim()) {
-        setCustForm((f) => ({
-          ...f,
-          customerId: '',
-          customerName: qTrim
-        }));
+    const looksLikePhone = /^\+?\d[\d\s()-]{4,}$/.test(qTrim);
+    setFieldErrors({});
+    setCustForm((f) => ({
+      ...f,
+      customerId: '',
+      customerName: looksLikePhone ? '' : qTrim,
+      customerPhone: looksLikePhone ? sanitizePhoneInput(qTrim) : '',
+      customerGstin: '',
+      deliveryAddress: '',
+      customerTags: ''
+    }));
+    setCustomerSearch('');
+    setSuggestionsOpen(false);
+    window.setTimeout(() => {
+      if (looksLikePhone) {
+        nameInputRef.current?.focus();
+      } else {
+        phoneInputRef.current?.focus();
       }
-    }
-    setSection('new');
+    }, 30);
+  };
+
+  const toggleQuickTag = (tag: string) => {
+    if (isSavedSelected) return;
+    setCustForm((prev) => {
+      const existing = parseCustomerTags(prev.customerTags);
+      const exists = existing.some((t) => t.toLowerCase() === tag.toLowerCase());
+      const next = exists
+        ? existing.filter((t) => t.toLowerCase() !== tag.toLowerCase())
+        : [...existing, tag];
+      return { ...prev, customerTags: next.join(', ') };
+    });
   };
 
   const handleValidatedSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const mobErr = validateIndianMobile(custForm.customerPhone);
-    const gstErr = validateGstin(custForm.customerGstin);
-    if (mobErr || gstErr) {
-      setFieldErrors({ mobile: mobErr, gstin: gstErr });
-      setSection('new');
-      return;
+    if (!isSavedSelected) {
+      const mobErr = validateIndianMobile(custForm.customerPhone);
+      const gstErr = validateGstin(custForm.customerGstin);
+      if (mobErr || gstErr) {
+        setFieldErrors({ mobile: mobErr, gstin: gstErr });
+        return;
+      }
     }
     setFieldErrors({});
     onSubmit(e);
@@ -381,166 +436,133 @@ export function PosCustomerModal({
     });
   };
 
+  const disabledInputClass =
+    'bg-slate-100/90 text-slate-600 border-slate-200 cursor-not-allowed select-none';
+  const enabledInputClass =
+    'bg-white text-slate-900 border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900';
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       size="lg"
       title={orderNumber ? `Customer — ${orderNumber}` : 'Assign Customer to Order'}
-      subtitle="Search saved CRM directory or enter new guest details"
+      subtitle="Search saved customers for suggestions or fill details for a new guest"
     >
-      <form onSubmit={handleValidatedSubmit} className="space-y-3.5">
-        {/* Top Switcher: 1. Saved Directory | 2. New / Edit Guest */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200">
-            <button
-              type="button"
-              onClick={() => setSection('search')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors ${
-                section === 'search'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <UserCheck className="w-3.5 h-3.5" />
-              <span>Search Customer</span>
-              <span
-                className={`px-1.5 py-0.5 rounded-md text-[10px] tabular-nums ${
-                  section === 'search' ? 'bg-white/20 text-white' : 'bg-white text-slate-600'
-                }`}
-              >
-                {overallTotal}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSection('new')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors ${
-                section === 'new'
-                  ? 'bg-orange-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>New Customer</span>
-            </button>
-          </div>
-
-          {hasCustomerDetails && (
-            <button
-              type="button"
-              onClick={handleClearToWalkIn}
-              className="text-xs font-bold text-rose-600 hover:text-rose-700 hover:underline px-2 py-1 rounded-lg"
-            >
-              Clear to Walk-in
-            </button>
-          )}
-        </div>
-
-        {/* Attached Customer Summary Banner (always visible across 100+ pages & both tabs) */}
-        {hasCustomerDetails && (
-          <div className="rounded-xl border border-orange-200 bg-orange-50/70 px-3 py-2.5 flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-8 h-8 rounded-lg bg-orange-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
-                {getInitials(custForm.customerName || custForm.customerPhone)}
-              </span>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-                  <span className="text-xs font-bold text-slate-900 truncate">
-                    {custForm.customerName.trim() || 'Guest Customer'}
-                  </span>
-                  {custForm.customerPhone.trim() && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 tabular-nums shrink-0">
-                      <Phone className="w-3 h-3 text-slate-400" />
-                      {custForm.customerPhone.trim()}
-                    </span>
-                  )}
-                  {custForm.customerGstin.trim() && (
-                    <span className="px-1.5 py-0.5 rounded bg-white border border-orange-200 text-[10px] font-mono font-semibold text-orange-700 shrink-0">
-                      GST {custForm.customerGstin.trim()}
-                    </span>
-                  )}
-                </div>
-                {custForm.deliveryAddress.trim() && (
-                  <div className="text-[11px] text-slate-600 truncate flex items-center gap-1 mt-0.5">
-                    <MapPin className="w-3 h-3 text-orange-500 shrink-0" />
-                    <span className="truncate">{custForm.deliveryAddress.trim()}</span>
-                  </div>
-                )}
-              </div>
-            </div>
-            {section === 'search' && (
+      <form onSubmit={handleValidatedSubmit} className="space-y-4">
+        {/* Top Search Combobox (Opens Suggestions on Click / Focus / Type) */}
+        <div ref={comboboxRef} className="relative">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+              <Search className="w-3.5 h-3.5 text-slate-500" />
+              <span>Search Saved Customer</span>
+              {overallTotal > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold tabular-nums">
+                  {overallTotal}
+                </span>
+              )}
+            </label>
+            {hasCustomerDetails && (
               <button
                 type="button"
-                onClick={() => setSection('new')}
-                className="shrink-0 px-2.5 py-1.5 rounded-lg border border-orange-200 bg-white text-[11px] font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+                onClick={handleClearToWalkIn}
+                className="text-[11px] font-bold text-rose-600 hover:text-rose-700 hover:underline px-1.5 py-0.5 rounded"
               >
-                Edit Details
+                {isSavedSelected ? 'Clear & Enter New' : 'Clear to Walk-in'}
               </button>
             )}
           </div>
-        )}
 
-        {section === 'search' ? (
-          /* SECTION 1: Scalable Saved Customer Directory (Supports 100+ / 10,000+ CRM Records) */
-          <div className="space-y-2.5">
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                autoFocus
-                placeholder={
-                  overallTotal > 0
-                    ? `Search ${overallTotal} customers by name, mobile, GSTIN, address, or tag...`
-                    : 'Search saved customer by name, mobile, GSTIN, address, or tag...'
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              autoFocus
+              role="combobox"
+              aria-expanded={suggestionsOpen}
+              aria-autocomplete="list"
+              placeholder={
+                isSavedSelected
+                  ? `Selected: ${custForm.customerName || custForm.customerPhone} — click to switch customer...`
+                  : overallTotal > 0
+                  ? `Click to search ${overallTotal} customers by name, mobile, GSTIN, address, or tag...`
+                  : 'Click to search saved customers by name, mobile, GSTIN, address, or tag...'
+              }
+              value={customerSearch}
+              onFocus={() => setSuggestionsOpen(true)}
+              onClick={() => setSuggestionsOpen(true)}
+              onChange={(e) => {
+                setCustomerSearch(e.target.value);
+                if (!suggestionsOpen) setSuggestionsOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && suggestionsOpen) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSuggestionsOpen(false);
+                  return;
                 }
-                value={customerSearch}
-                onChange={(e) => setCustomerSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    if (!showRemoteBusy && displayedCustomers.length > 0) {
-                      const top = displayedCustomers[0];
-                      if (custForm.customerId !== top.id) {
-                        handleSelectCustomer(top);
-                      }
-                    }
+                if (e.key === 'Enter' && suggestionsOpen) {
+                  e.preventDefault();
+                  if (!showRemoteBusy && displayedCustomers.length > 0) {
+                    handleSelectCustomer(displayedCustomers[0]);
+                  } else if (!showRemoteBusy && customerSearch.trim()) {
+                    handleUseQueryAsNew();
                   }
+                }
+              }}
+              className={`w-full min-h-[44px] rounded-xl border bg-white pl-9 pr-16 py-2 text-xs sm:text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-slate-900/10 ${
+                suggestionsOpen ? 'border-slate-900' : 'border-slate-300 hover:border-slate-400'
+              }`}
+            />
+            <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+              {showRemoteBusy && suggestionsOpen && (
+                <Loader2 className="w-3.5 h-3.5 text-slate-400 animate-spin" aria-label="Searching" />
+              )}
+              {customerSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomerSearch('');
+                    searchInputRef.current?.focus();
+                  }}
+                  className="text-slate-400 hover:text-slate-700 p-1 rounded-md"
+                  aria-label="Clear search query"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !suggestionsOpen;
+                  setSuggestionsOpen(next);
+                  if (next) searchInputRef.current?.focus();
                 }}
-                className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white pl-9 pr-14 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-              />
-              <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                {showRemoteBusy && (
-                  <Loader2 className="w-3.5 h-3.5 text-slate-400 animate-spin" aria-label="Searching" />
-                )}
-                {customerSearch && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCustomerSearch('');
-                      searchInputRef.current?.focus();
-                    }}
-                    className="text-slate-400 hover:text-slate-700 p-1 rounded-md"
-                    aria-label="Clear customer search"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+                className="text-slate-400 hover:text-slate-700 p-1 rounded-md"
+                aria-label={suggestionsOpen ? 'Hide suggestions' : 'Show suggestions'}
+              >
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-150 ${
+                    suggestionsOpen ? 'rotate-180 text-slate-700' : ''
+                  }`}
+                />
+              </button>
             </div>
+          </div>
 
-            <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-              {/* Subheader: Live count + Sort selector */}
-              <div className="px-3 py-2 bg-slate-50/90 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+          {/* Floating Suggestions Dropdown */}
+          {suggestionsOpen && (
+            <div className="absolute left-0 right-0 top-full mt-1.5 z-40 rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 overflow-hidden">
+              {/* Subheader: Count + Sort */}
+              <div className="px-3 py-2 bg-slate-50/95 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-medium text-slate-600 tabular-nums">
-                  {showRemoteBusy ? (
-                    'Searching saved customers...'
-                  ) : customerSearch.trim() ? (
-                    `Showing ${displayedCustomers.length} of ${effectiveDirectoryTotal} matches`
-                  ) : (
-                    `Showing ${displayedCustomers.length} of ${effectiveDirectoryTotal} customers`
-                  )}
+                  {showRemoteBusy
+                    ? 'Searching saved customers...'
+                    : customerSearch.trim()
+                    ? `Showing ${displayedCustomers.length} of ${effectiveDirectoryTotal} matches`
+                    : `Showing ${displayedCustomers.length} of ${effectiveDirectoryTotal} customers`}
                 </span>
 
                 <div className="inline-flex items-center gap-0.5 rounded-lg bg-slate-200/60 p-0.5">
@@ -568,7 +590,7 @@ export function PosCustomerModal({
               </div>
 
               {displayedCustomers.length === 0 ? (
-                <div className="px-4 py-7 text-center space-y-2.5 bg-slate-50/40">
+                <div className="px-4 py-6 text-center space-y-2.5 bg-slate-50/40">
                   {showRemoteBusy ? (
                     <div className="inline-flex items-center gap-2 text-xs text-slate-500">
                       <Loader2 className="w-4 h-4 animate-spin text-orange-600" />
@@ -578,33 +600,31 @@ export function PosCustomerModal({
                     <>
                       <div className="text-xs text-slate-500">
                         {overallTotal === 0
-                          ? 'No saved customers yet.'
+                          ? 'No saved customers yet. Fill the fields below to add one.'
                           : `No saved customers match "${customerSearch.trim()}".`}
                       </div>
-                      <button
-                        type="button"
-                        onClick={handleSwitchToNewWithQuery}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 text-white text-xs font-bold hover:bg-orange-700"
-                      >
-                        <UserPlus className="w-3.5 h-3.5" />
-                        <span>Add New Customer</span>
-                      </button>
+                      {customerSearch.trim() && (
+                        <button
+                          type="button"
+                          onClick={handleUseQueryAsNew}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 text-white text-xs font-bold hover:bg-orange-700"
+                        >
+                          <UserPlus className="w-3.5 h-3.5" />
+                          <span>Use "{customerSearch.trim()}" as New Customer</span>
+                        </button>
+                      )}
                     </>
                   )}
                 </div>
               ) : (
                 <div
                   onScroll={handleDirectoryScroll}
-                  className="max-h-[230px] sm:max-h-[260px] overflow-y-auto divide-y divide-slate-100"
+                  className="max-h-[250px] overflow-y-auto divide-y divide-slate-100"
                 >
                   {displayedCustomers.map((c) => {
                     const selected = custForm.customerId === c.id;
                     const totalOrders = Number(c.total_orders || 0);
-                    const tagList = String(c.tags || '')
-                      .split(',')
-                      .map((t) => t.trim())
-                      .filter(Boolean)
-                      .slice(0, 2);
+                    const tagList = parseCustomerTags(c.tags);
 
                     return (
                       <button
@@ -633,7 +653,9 @@ export function PosCustomerModal({
                             {tagList.map((tag) => (
                               <span
                                 key={tag}
-                                className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold shrink-0"
+                                className={`px-1.5 py-0.5 rounded-md border text-[10px] font-semibold shrink-0 ${getCustomerTagClass(
+                                  tag
+                                )}`}
                               >
                                 {tag}
                               </span>
@@ -712,129 +734,256 @@ export function PosCustomerModal({
                 </div>
               )}
             </div>
-          </div>
-        ) : (
-          /* SECTION 2: New / Edit Guest Billing Details */
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Customer &amp; Billing Details
+          )}
+        </div>
+
+        {/* Selected Saved Customer Banner */}
+        {isSavedSelected && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-lg bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                {getInitials(custForm.customerName || custForm.customerPhone)}
               </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <UserCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <span className="text-xs font-bold text-slate-900 truncate">
+                    {custForm.customerName || 'Saved Customer'}
+                  </span>
+                  {selectedTags.map((tag) => (
+                    <span
+                      key={tag}
+                      className={`px-1.5 py-0.5 rounded-md border text-[10px] font-semibold shrink-0 ${getCustomerTagClass(
+                        tag
+                      )}`}
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+                <div className="text-[11px] text-emerald-800/80 mt-0.5">
+                  Selected from directory — customer fields below are locked.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleClearToWalkIn}
+              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white text-[11px] font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              <X className="w-3 h-3" />
+              <span>Change / New</span>
+            </button>
+          </div>
+        )}
+
+        {/* Customer & Billing Details Form (Auto-filled & disabled when saved customer selected) */}
+        <div className="space-y-3 pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Customer &amp; Billing Details
+            </span>
+            {isSavedSelected ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                <Lock className="w-3 h-3 text-slate-500" />
+                Locked · Saved Customer
+              </span>
+            ) : (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600">
                 <UserPlus className="w-3 h-3 text-slate-500" />
                 Phone number auto-saves to CRM
               </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="min-w-0">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Customer Name</label>
+              <div className="relative">
+                <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  ref={nameInputRef}
+                  type="text"
+                  maxLength={120}
+                  disabled={isSavedSelected}
+                  placeholder="Walk-in Customer"
+                  value={custForm.customerName}
+                  onChange={(e) =>
+                    setCustForm((f) => ({ ...f, customerId: '', customerName: e.target.value }))
+                  }
+                  className={`w-full min-h-[42px] rounded-xl border pl-9 pr-3 py-2 text-sm transition-colors ${
+                    isSavedSelected ? disabledInputClass : enabledInputClass
+                  }`}
+                />
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="min-w-0">
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Customer Name</label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    maxLength={120}
-                    placeholder="Walk-in Customer"
-                    value={custForm.customerName}
-                    onChange={(e) =>
-                      setCustForm((f) => ({ ...f, customerId: '', customerName: e.target.value }))
-                    }
-                    className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                  />
-                </div>
+            <div className="min-w-0">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Mobile Number</label>
+              <div className="relative">
+                <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  ref={phoneInputRef}
+                  type="tel"
+                  inputMode="tel"
+                  maxLength={16}
+                  disabled={isSavedSelected}
+                  placeholder="e.g. 9876543210"
+                  value={custForm.customerPhone}
+                  onChange={(e) => {
+                    const clean = sanitizePhoneInput(e.target.value);
+                    setCustForm((f) => ({ ...f, customerId: '', customerPhone: clean }));
+                    setFieldErrors((p) => ({ ...p, mobile: undefined }));
+                  }}
+                  onBlur={() => {
+                    if (isSavedSelected) return;
+                    setFieldErrors((p) => ({
+                      ...p,
+                      mobile: validateIndianMobile(custForm.customerPhone)
+                    }));
+                  }}
+                  className={`w-full min-h-[42px] rounded-xl border pl-9 pr-3 py-2 text-sm tabular-nums transition-colors ${
+                    isSavedSelected
+                      ? disabledInputClass
+                      : fieldErrors.mobile
+                      ? 'bg-white text-slate-900 border-red-400 focus:outline-none focus:ring-2 focus:ring-red-100'
+                      : enabledInputClass
+                  }`}
+                />
               </div>
+              {fieldErrors.mobile && !isSavedSelected && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.mobile}</p>
+              )}
+            </div>
 
-              <div className="min-w-0">
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Mobile Number</label>
-                <div className="relative">
-                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="tel"
-                    inputMode="tel"
-                    maxLength={16}
-                    placeholder="e.g. 9876543210"
-                    value={custForm.customerPhone}
-                    onChange={(e) => {
-                      const clean = sanitizePhoneInput(e.target.value);
-                      setCustForm((f) => ({ ...f, customerId: '', customerPhone: clean }));
-                      setFieldErrors((p) => ({ ...p, mobile: undefined }));
-                    }}
-                    onBlur={() =>
-                      setFieldErrors((p) => ({
-                        ...p,
-                        mobile: validateIndianMobile(custForm.customerPhone)
-                      }))
-                    }
-                    className={`w-full min-h-[42px] rounded-xl border bg-white pl-9 pr-3 py-2 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900/10 ${
-                      fieldErrors.mobile ? 'border-red-400' : 'border-slate-300 focus:border-slate-900'
-                    }`}
-                  />
-                </div>
-                {fieldErrors.mobile && (
-                  <p className="mt-1 text-xs text-red-600">{fieldErrors.mobile}</p>
+            <div className="min-w-0">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                Customer GSTIN <span className="text-[11px] font-normal text-slate-400">(optional)</span>
+              </label>
+              <div className="relative">
+                <FileText className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  maxLength={15}
+                  disabled={isSavedSelected}
+                  placeholder="e.g. 29ABCDE1234F1Z5"
+                  value={custForm.customerGstin}
+                  onChange={(e) => {
+                    setCustForm((f) => ({
+                      ...f,
+                      customerGstin: e.target.value.toUpperCase()
+                    }));
+                    setFieldErrors((p) => ({ ...p, gstin: undefined }));
+                  }}
+                  onBlur={() => {
+                    if (isSavedSelected) return;
+                    setFieldErrors((p) => ({
+                      ...p,
+                      gstin: validateGstin(custForm.customerGstin)
+                    }));
+                  }}
+                  className={`w-full min-h-[42px] rounded-xl border pl-9 pr-3 py-2 text-sm uppercase tracking-wide placeholder:normal-case placeholder:tracking-normal transition-colors ${
+                    isSavedSelected
+                      ? disabledInputClass
+                      : fieldErrors.gstin
+                      ? 'bg-white text-slate-900 border-red-400 focus:outline-none focus:ring-2 focus:ring-red-100'
+                      : enabledInputClass
+                  }`}
+                />
+              </div>
+              {fieldErrors.gstin && !isSavedSelected && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.gstin}</p>
+              )}
+            </div>
+
+            <div className="min-w-0">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                Delivery Address{' '}
+                {orderType === 'delivery' ? (
+                  <span className="text-[11px] font-semibold text-amber-600">(delivery order)</span>
+                ) : (
+                  <span className="text-[11px] font-normal text-slate-400">(optional)</span>
                 )}
+              </label>
+              <div className="relative">
+                <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  maxLength={500}
+                  disabled={isSavedSelected}
+                  placeholder="House no., street, landmark..."
+                  value={custForm.deliveryAddress}
+                  onChange={(e) => setCustForm((f) => ({ ...f, deliveryAddress: e.target.value }))}
+                  className={`w-full min-h-[42px] rounded-xl border pl-9 pr-3 py-2 text-sm transition-colors ${
+                    isSavedSelected ? disabledInputClass : enabledInputClass
+                  }`}
+                />
               </div>
+            </div>
 
-              <div className="min-w-0">
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Customer GSTIN <span className="text-[11px] font-normal text-slate-400">(optional)</span>
-                </label>
-                <div className="relative">
-                  <FileText className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    maxLength={15}
-                    placeholder="e.g. 29ABCDE1234F1Z5"
-                    value={custForm.customerGstin}
-                    onChange={(e) => {
-                      setCustForm((f) => ({
-                        ...f,
-                        customerGstin: e.target.value.toUpperCase()
-                      }));
-                      setFieldErrors((p) => ({ ...p, gstin: undefined }));
-                    }}
-                    onBlur={() =>
-                      setFieldErrors((p) => ({
-                        ...p,
-                        gstin: validateGstin(custForm.customerGstin)
-                      }))
-                    }
-                    className={`w-full min-h-[42px] rounded-xl border bg-white pl-9 pr-3 py-2 text-sm uppercase tracking-wide placeholder:normal-case placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-slate-900/10 ${
-                      fieldErrors.gstin ? 'border-red-400' : 'border-slate-300 focus:border-slate-900'
-                    }`}
-                  />
-                </div>
-                {fieldErrors.gstin && (
-                  <p className="mt-1 text-xs text-red-600">{fieldErrors.gstin}</p>
-                )}
+            {/* Customer Tags */}
+            <div className="min-w-0 sm:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                Customer Tag <span className="text-[11px] font-normal text-slate-400">(optional)</span>
+              </label>
+              <div className="relative">
+                <Tag className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  maxLength={200}
+                  disabled={isSavedSelected}
+                  placeholder={isSavedSelected ? 'No tags' : 'e.g. VIP, Regular, Corporate'}
+                  value={custForm.customerTags}
+                  onChange={(e) => setCustForm((f) => ({ ...f, customerTags: e.target.value }))}
+                  className={`w-full min-h-[42px] rounded-xl border pl-9 pr-3 py-2 text-sm transition-colors ${
+                    isSavedSelected ? disabledInputClass : enabledInputClass
+                  }`}
+                />
               </div>
-
-              <div className="min-w-0">
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Delivery Address{' '}
-                  {orderType === 'delivery' ? (
-                    <span className="text-[11px] font-semibold text-amber-600">(delivery order)</span>
-                  ) : (
-                    <span className="text-[11px] font-normal text-slate-400">(optional)</span>
-                  )}
-                </label>
-                <div className="relative">
-                  <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    maxLength={500}
-                    placeholder="House no., street, landmark..."
-                    value={custForm.deliveryAddress}
-                    onChange={(e) => setCustForm((f) => ({ ...f, deliveryAddress: e.target.value }))}
-                    className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                  />
-                </div>
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {QUICK_CUSTOMER_TAGS.map((tag) => {
+                  const active = selectedTags.some((t) => t.toLowerCase() === tag.toLowerCase());
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      disabled={isSavedSelected}
+                      onClick={() => toggleQuickTag(tag)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                        active
+                          ? isSavedSelected
+                            ? `${getCustomerTagClass(tag)} opacity-85 cursor-not-allowed`
+                            : 'bg-orange-600 text-white border-orange-600'
+                          : isSavedSelected
+                          ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {active ? '✓ ' : '+ '}
+                      {tag}
+                    </button>
+                  );
+                })}
+                {/* Render any non-preset tags when a saved customer is selected */}
+                {isSavedSelected &&
+                  selectedTags
+                    .filter((t) => !QUICK_CUSTOMER_TAGS.some((qt) => qt.toLowerCase() === t.toLowerCase()))
+                    .map((customTag) => (
+                      <span
+                        key={customTag}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${getCustomerTagClass(
+                          customTag
+                        )} opacity-90`}
+                      >
+                        ✓ {customTag}
+                      </span>
+                    ))}
               </div>
             </div>
           </div>
-        )}
+        </div>
 
-        {/* Shared Order & Kitchen Notes */}
+        {/* Shared Order & Kitchen Notes (Always editable) */}
         <div className="space-y-2 pt-2.5 border-t border-slate-100">
           <label className="block text-xs font-bold text-slate-700">Order &amp; Kitchen Notes</label>
           <div className="flex flex-wrap gap-1.5">

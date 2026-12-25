@@ -184,17 +184,25 @@ const PersistentMainContent = React.memo(function PersistentMainContent({
 }) {
   const { rightPanel } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   return (
-    <div ref={scrollContainerRef} className="flex-1 min-w-0 lg:overflow-y-auto print:overflow-visible">
+    <div
+      ref={scrollContainerRef}
+      className={`flex-1 min-w-0 print:overflow-visible ${
+        rightPanel ? 'lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden' : 'lg:overflow-y-auto'
+      }`}
+    >
       <main
         id="main-content"
         tabIndex={-1}
         className={`w-full print:p-0 focus:outline-none ${
           isPosOrKotScreen || rightPanel ? 'p-2.5 sm:p-4' : 'p-3 sm:p-5 lg:p-6'
-        }`}
+        } ${rightPanel ? 'lg:flex-1 lg:min-h-0 lg:flex lg:flex-col' : ''}`}
       >
         <ErrorBoundary homePath={homePath}>
           <Suspense fallback={<RouteContentSkeleton pathname={pathname} />}>
-            <div key={pathname} className="animate-ui-page">
+            <div
+              key={pathname}
+              className={`animate-ui-page ${rightPanel ? 'lg:flex-1 lg:min-h-0 lg:flex lg:flex-col' : ''}`}
+            >
               <Outlet />
             </div>
           </Suspense>
@@ -1089,7 +1097,12 @@ function AppLayoutShellView({
             store={store}
           />
         ) : (
-          <div ref={scrollContainerRef} className="flex-1 min-w-0 lg:overflow-y-auto print:overflow-visible">
+          <div
+            ref={scrollContainerRef}
+            className={`flex-1 min-w-0 print:overflow-visible ${
+              rightPanel ? 'lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden' : 'lg:overflow-y-auto'
+            }`}
+          >
               <main
                 id="main-content"
                 tabIndex={-1}
@@ -1097,10 +1110,13 @@ function AppLayoutShellView({
                   isPosOrKotScreen || rightPanel
                     ? 'p-2.5 sm:p-4'
                     : 'p-3 sm:p-5 lg:p-6'
-                }`}
+                } ${rightPanel ? 'lg:flex-1 lg:min-h-0 lg:flex lg:flex-col' : ''}`}
               >
                 <ErrorBoundary homePath={hasPermission('dashboard:view') ? '/app/dashboard' : '/app/pos'}>
-                  <div key={location.pathname} className="animate-ui-page">
+                  <div
+                    key={location.pathname}
+                    className={`animate-ui-page ${rightPanel ? 'lg:flex-1 lg:min-h-0 lg:flex lg:flex-col' : ''}`}
+                  >
                     {children}
                   </div>
                 </ErrorBoundary>

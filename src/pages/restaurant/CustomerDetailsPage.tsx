@@ -38,6 +38,7 @@ import { DataTable } from '../../components/ui/DataTable';
 import { DateRangePicker, type DateRangeValue } from '../../components/ui/DateRangePicker';
 import { Modal } from '../../components/ui/Modal';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
+import { Select } from '../../components/ui/Select';
 import { Skeleton, TableSkeleton } from '../../components/ui/StateViews';
 import { SummaryKpiCard, SummaryKpiSkeletonGrid } from '../../components/ui/SummaryKpiCard';
 import { Tabs } from '../../components/ui/Tabs';
@@ -974,34 +975,38 @@ export function CustomerDetailsPage() {
                   size="sm"
                   ariaLabel="Filter customer orders by date range"
                 />
-                <select
+                <Select
+                  size="sm"
                   value={orderTypeFilter}
-                  onChange={(e) => setOrderTypeFilter(e.target.value)}
-                  aria-label="Filter orders by type"
-                  className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm"
-                >
-                  <option value="">All Types</option>
-                  <option value="dine_in">Dine-In</option>
-                  <option value="takeaway">Takeaway</option>
-                  <option value="delivery">Delivery</option>
-                  <option value="hold">Hold Bills Only</option>
-                </select>
-                <select
+                  onChange={(val) => setOrderTypeFilter(val)}
+                  ariaLabel="Filter orders by type"
+                  className="w-36 sm:w-40"
+                  options={[
+                    { value: '', label: 'All Types' },
+                    { value: 'dine_in', label: 'Dine-In' },
+                    { value: 'takeaway', label: 'Takeaway' },
+                    { value: 'delivery', label: 'Delivery' },
+                    { value: 'hold', label: 'Hold Bills Only' }
+                  ]}
+                />
+                <Select
+                  size="sm"
                   value={orderStatusFilter}
-                  onChange={(e) => setOrderStatusFilter(e.target.value)}
-                  aria-label="Filter orders by status"
-                  className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm"
-                >
-                  <option value="">All Statuses</option>
-                  <option value="draft">Draft</option>
-                  <option value="placed">Placed</option>
-                  <option value="preparing">Preparing</option>
-                  <option value="ready">Ready</option>
-                  <option value="billed">Billed</option>
-                  <option value="partially_paid">Partially Paid</option>
-                  <option value="paid">Paid</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
+                  onChange={(val) => setOrderStatusFilter(val)}
+                  ariaLabel="Filter orders by status"
+                  className="w-36 sm:w-40"
+                  options={[
+                    { value: '', label: 'All Statuses' },
+                    { value: 'draft', label: 'Draft' },
+                    { value: 'placed', label: 'Placed' },
+                    { value: 'preparing', label: 'Preparing' },
+                    { value: 'ready', label: 'Ready' },
+                    { value: 'billed', label: 'Billed' },
+                    { value: 'partially_paid', label: 'Partially Paid' },
+                    { value: 'paid', label: 'Paid' },
+                    { value: 'cancelled', label: 'Cancelled' }
+                  ]}
+                />
               </div>
             }
             emptyTitle="No orders found"

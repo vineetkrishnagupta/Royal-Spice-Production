@@ -29,6 +29,7 @@ import { DataTable } from '../../components/ui/DataTable';
 import { DateRangePicker } from '../../components/ui/DateRangePicker';
 import { ReportsSkeleton } from '../../components/ui/StateViews';
 import { Tabs } from '../../components/ui/Tabs';
+import { Select } from '../../components/ui/Select';
 import {
   DonutBreakdownChart,
   RankedBarListCard,
@@ -781,17 +782,19 @@ export function ReportsPage() {
               />
 
               {tab === 'sales' && (
-                <select
+                <Select
+                  size="xs"
                   value={groupBy}
-                  onChange={(e) => setGroupBy(e.target.value as any)}
-                  className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs font-medium bg-white"
-                  aria-label="Time Grouping"
-                >
-                  <option value="hour">Group: By Hour</option>
-                  <option value="day">Group: By Day</option>
-                  <option value="week">Group: By Week</option>
-                  <option value="month">Group: By Month</option>
-                </select>
+                  onChange={(val) => setGroupBy(val as any)}
+                  ariaLabel="Time Grouping"
+                  className="w-36"
+                  options={[
+                    { value: 'hour', label: 'Group: By Hour' },
+                    { value: 'day', label: 'Group: By Day' },
+                    { value: 'week', label: 'Group: By Week' },
+                    { value: 'month', label: 'Group: By Month' }
+                  ]}
+                />
               )}
             </div>
 
@@ -829,185 +832,180 @@ export function ReportsPage() {
           {showFilters && (
             <div className="pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-2.5">
               {showOrderTypeFilter && (
-                <select
+                <Select
+                  size="xs"
                   value={orderType}
-                  onChange={(e) => setOrderType(e.target.value)}
-                  className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-                  aria-label="Order Type Filter"
-                >
-                  <option value="all">Channel: All Orders</option>
-                  <option value="dine_in">Dine-In</option>
-                  <option value="takeaway">Takeaway</option>
-                  <option value="delivery">Delivery</option>
-                </select>
+                  onChange={(val) => setOrderType(val)}
+                  ariaLabel="Order Type Filter"
+                  options={[
+                    { value: 'all', label: 'Channel: All Orders' },
+                    { value: 'dine_in', label: 'Dine-In' },
+                    { value: 'takeaway', label: 'Takeaway' },
+                    { value: 'delivery', label: 'Delivery' }
+                  ]}
+                />
               )}
 
               {showOrderStatusFilter && (
-                <select
+                <Select
+                  size="xs"
                   value={orderStatus}
-                  onChange={(e) => setOrderStatus(e.target.value)}
-                  className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-                  aria-label="Order Status Filter"
-                >
-                  <option value="all">Status: All</option>
-                  <option value="paid">Paid / Settled</option>
-                  <option value="open">Open / Pending Due</option>
-                  <option value="billed">Billed</option>
-                  <option value="partially_paid">Partially Paid</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
+                  onChange={(val) => setOrderStatus(val)}
+                  ariaLabel="Order Status Filter"
+                  options={[
+                    { value: 'all', label: 'Status: All' },
+                    { value: 'paid', label: 'Paid / Settled' },
+                    { value: 'open', label: 'Open / Pending Due' },
+                    { value: 'billed', label: 'Billed' },
+                    { value: 'partially_paid', label: 'Partially Paid' },
+                    { value: 'cancelled', label: 'Cancelled' }
+                  ]}
+                />
               )}
 
               {showPaymentMethodFilter && (
-                <select
+                <Select
+                  size="xs"
                   value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
-                  className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-                  aria-label="Payment Mode Filter"
-                >
-                  <option value="all">Payment: All Modes</option>
-                  <option value="upi">UPI / QR</option>
-                  <option value="cash">Cash</option>
-                  <option value="card">Card</option>
-                  <option value="other">Other / Wallet</option>
-                </select>
+                  onChange={(val) => setPaymentMethod(val)}
+                  ariaLabel="Payment Mode Filter"
+                  options={[
+                    { value: 'all', label: 'Payment: All Modes' },
+                    { value: 'upi', label: 'UPI / QR' },
+                    { value: 'cash', label: 'Cash' },
+                    { value: 'card', label: 'Card' },
+                    { value: 'other', label: 'Other / Wallet' }
+                  ]}
+                />
               )}
 
               {showCategoryFilter && (
-                <select
+                <Select
+                  size="xs"
                   value={categoryId}
-                  onChange={(e) => setCategoryId(e.target.value)}
-                  className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-                  aria-label="Menu Category Filter"
-                >
-                  <option value="all">Category: All</option>
-                  {filterOptions.categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setCategoryId(val)}
+                  ariaLabel="Menu Category Filter"
+                  options={[
+                    { value: 'all', label: 'Category: All' },
+                    ...filterOptions.categories.map((c) => ({ value: c.id, label: c.name }))
+                  ]}
+                />
               )}
 
               {showDietFilter && (
-                <select
+                <Select
+                  size="xs"
                   value={foodType}
-                  onChange={(e) => setFoodType(e.target.value)}
-                  className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-                  aria-label="Diet Preference Filter"
-                >
-                  <option value="all">Diet: All Types</option>
-                  <option value="veg">Veg</option>
-                  <option value="non_veg">Non-Veg</option>
-                  <option value="egg">Egg</option>
-                </select>
+                  onChange={(val) => setFoodType(val)}
+                  ariaLabel="Diet Preference Filter"
+                  options={[
+                    { value: 'all', label: 'Diet: All Types' },
+                    { value: 'veg', label: 'Veg' },
+                    { value: 'non_veg', label: 'Non-Veg' },
+                    { value: 'egg', label: 'Egg' }
+                  ]}
+                />
               )}
 
               {showStationFilter && (
-                <select
+                <Select
+                  size="xs"
                   value={stationName}
-                  onChange={(e) => setStationName(e.target.value)}
-                  className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-                  aria-label="Kitchen Station Filter"
-                >
-                  <option value="all">Kitchen Station: All</option>
-                  {filterOptions.stations.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setStationName(val)}
+                  ariaLabel="Kitchen Station Filter"
+                  options={[
+                    { value: 'all', label: 'Kitchen Station: All' },
+                    ...filterOptions.stations.map((s) => ({ value: s, label: s }))
+                  ]}
+                />
               )}
 
               {showKotStatusFilter && (
-                <select
+                <Select
+                  size="xs"
                   value={kotStatus}
-                  onChange={(e) => setKotStatus(e.target.value)}
-                  className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-                  aria-label="KOT Stage Filter"
-                >
-                  <option value="all">KOT Stage: All</option>
-                  <option value="new">New</option>
-                  <option value="preparing">Preparing</option>
-                  <option value="ready">Ready</option>
-                  <option value="completed">Completed</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
+                  onChange={(val) => setKotStatus(val)}
+                  ariaLabel="KOT Stage Filter"
+                  options={[
+                    { value: 'all', label: 'KOT Stage: All' },
+                    { value: 'new', label: 'New' },
+                    { value: 'preparing', label: 'Preparing' },
+                    { value: 'ready', label: 'Ready' },
+                    { value: 'completed', label: 'Completed' },
+                    { value: 'cancelled', label: 'Cancelled' }
+                  ]}
+                />
               )}
 
               {showFloorFilter && (
-                <select
+                <Select
+                  size="xs"
                   value={floorSection}
-                  onChange={(e) => setFloorSection(e.target.value)}
-                  className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-                  aria-label="Floor Section Filter"
-                >
-                  <option value="all">Floor Section: All</option>
-                  {filterOptions.floorSections.map((fl) => (
-                    <option key={fl} value={fl}>
-                      {fl}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setFloorSection(val)}
+                  ariaLabel="Floor Section Filter"
+                  options={[
+                    { value: 'all', label: 'Floor Section: All' },
+                    ...filterOptions.floorSections.map((fl) => ({ value: fl, label: fl }))
+                  ]}
+                />
               )}
 
               {showTaxModeFilter && (
-                <select
+                <Select
+                  size="xs"
                   value={taxMode}
-                  onChange={(e) => setTaxMode(e.target.value)}
-                  className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-                  aria-label="GST Mode Filter"
-                >
-                  <option value="all">Tax Mode: All</option>
-                  <option value="cgst_sgst">CGST + SGST (Intra-State)</option>
-                  <option value="igst">IGST (Inter-State)</option>
-                </select>
+                  onChange={(val) => setTaxMode(val)}
+                  ariaLabel="GST Mode Filter"
+                  options={[
+                    { value: 'all', label: 'Tax Mode: All' },
+                    { value: 'cgst_sgst', label: 'CGST + SGST (Intra-State)' },
+                    { value: 'igst', label: 'IGST (Inter-State)' }
+                  ]}
+                />
               )}
 
               {showDiscountTypeFilter && (
-                <select
+                <Select
+                  size="xs"
                   value={discountType}
-                  onChange={(e) => setDiscountType(e.target.value)}
-                  className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-                  aria-label="Discount Type Filter"
-                >
-                  <option value="all">Discount Type: All</option>
-                  <option value="percent">Percent (%)</option>
-                  <option value="fixed">Flat Fixed (₹)</option>
-                  <option value="none">Item-Only Discount</option>
-                </select>
+                  onChange={(val) => setDiscountType(val)}
+                  ariaLabel="Discount Type Filter"
+                  options={[
+                    { value: 'all', label: 'Discount Type: All' },
+                    { value: 'percent', label: 'Percent (%)' },
+                    { value: 'fixed', label: 'Flat Fixed (₹)' },
+                    { value: 'none', label: 'Item-Only Discount' }
+                  ]}
+                />
               )}
 
               {showStaffFilter && (
-                <select
+                <Select
+                  size="xs"
                   value={staffId}
-                  onChange={(e) => setStaffId(e.target.value)}
-                  className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-                  aria-label="Staff Filter"
-                >
-                  <option value="all">Staff / Cashier: All</option>
-                  {filterOptions.staff.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.full_name} (@{st.username})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setStaffId(val)}
+                  ariaLabel="Staff Filter"
+                  options={[
+                    { value: 'all', label: 'Staff / Cashier: All' },
+                    ...filterOptions.staff.map((st) => ({
+                      value: st.id,
+                      label: `${st.full_name} (@${st.username})`
+                    }))
+                  ]}
+                />
               )}
 
               {showAuditActionFilter && (
-                <select
+                <Select
+                  size="xs"
                   value={auditAction}
-                  onChange={(e) => setAuditAction(e.target.value)}
-                  className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs bg-white"
-                  aria-label="Audit Action Filter"
-                >
-                  <option value="all">Audit Action: All</option>
-                  {filterOptions.auditActions.map((act) => (
-                    <option key={act} value={act}>
-                      {act}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setAuditAction(val)}
+                  ariaLabel="Audit Action Filter"
+                  options={[
+                    { value: 'all', label: 'Audit Action: All' },
+                    ...filterOptions.auditActions.map((act) => ({ value: act, label: act }))
+                  ]}
+                />
               )}
             </div>
           )}

@@ -9,6 +9,7 @@ import {
   TrendingUp
 } from 'lucide-react';
 import { formatInr } from '../../utils/format';
+import { Select } from '../ui/Select';
 
 export interface SalesTrendPoint {
   bucket: string | number;
@@ -1079,11 +1080,12 @@ export function ReportChartExplorer({
         <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs animate-ui-fade">
           <div className="flex flex-wrap items-center gap-2">
             {dimensions.length > 1 && (
-              <select
+              <Select
+                size="xs"
                 value={activeDim?.id || ''}
-                onChange={(e) => {
-                  const nextDim = dimensions.find((d) => d.id === e.target.value);
-                  setDimId(e.target.value);
+                onChange={(val) => {
+                  const nextDim = dimensions.find((d) => d.id === val);
+                  setDimId(val);
                   if (nextDim) {
                     if (!nextDim.metrics.some((m) => m.id === metricId)) {
                       setMetricId(nextDim.metrics[0]?.id || '');
@@ -1091,55 +1093,52 @@ export function ReportChartExplorer({
                     setChartType(nextDim.defaultType || 'bar');
                   }
                 }}
-                aria-label="Chart Dimension"
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
-              >
-                {dimensions.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    Group: {d.label}
-                  </option>
-                ))}
-              </select>
+                ariaLabel="Chart Dimension"
+                options={dimensions.map((d) => ({
+                  value: d.id,
+                  label: `Group: ${d.label}`
+                }))}
+              />
             )}
 
             {activeDim && activeDim.metrics.length > 1 && (
-              <select
+              <Select
+                size="xs"
                 value={activeMetric?.id || ''}
-                onChange={(e) => setMetricId(e.target.value)}
-                aria-label="Chart Metric"
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
-              >
-                {activeDim.metrics.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    Metric: {m.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setMetricId(val)}
+                ariaLabel="Chart Metric"
+                options={activeDim.metrics.map((m) => ({
+                  value: m.id,
+                  label: `Metric: ${m.label}`
+                }))}
+              />
             )}
 
-            <select
+            <Select
+              size="xs"
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as 'default' | 'desc' | 'asc')}
-              aria-label="Chart Sort Order"
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
-            >
-              <option value="default">Order: Default</option>
-              <option value="desc">Sort: Highest First</option>
-              <option value="asc">Sort: Lowest First</option>
-            </select>
+              onChange={(val) => setSortBy(val as 'default' | 'desc' | 'asc')}
+              ariaLabel="Chart Sort Order"
+              options={[
+                { value: 'default', label: 'Order: Default' },
+                { value: 'desc', label: 'Sort: Highest First' },
+                { value: 'asc', label: 'Sort: Lowest First' }
+              ]}
+            />
 
-            <select
-              value={limitN}
-              onChange={(e) => setLimitN(Number(e.target.value))}
-              aria-label="Max Chart Items"
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
-            >
-              <option value={5}>Show: Top 5</option>
-              <option value={8}>Show: Top 8</option>
-              <option value={12}>Show: Top 12</option>
-              <option value={25}>Show: Top 25</option>
-              <option value={0}>Show: All ({rawSeries.length})</option>
-            </select>
+            <Select
+              size="xs"
+              value={String(limitN)}
+              onChange={(val) => setLimitN(Number(val))}
+              ariaLabel="Max Chart Items"
+              options={[
+                { value: '5', label: 'Show: Top 5' },
+                { value: '8', label: 'Show: Top 8' },
+                { value: '12', label: 'Show: Top 12' },
+                { value: '25', label: 'Show: Top 25' },
+                { value: '0', label: `Show: All (${rawSeries.length})` }
+              ]}
+            />
 
             <button
               type="button"

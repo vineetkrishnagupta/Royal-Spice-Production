@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Printer } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import {
+  computeDisplayBillTotals,
   formatDateTimeIst,
   formatInr,
   formatInrInWords,
@@ -635,22 +636,33 @@ export function PrintPreviewModal({
           </table>
 
           <div className="border-t border-dashed border-black pt-1.5 space-y-0.5">
-            <div className="flex justify-between">
-              <span>Subtotal</span>
-              <span>{formatInr(data.subtotal)}</span>
-            </div>
-            {(Number(data.item_discount_total) > 0 || Number(data.bill_discount_total) > 0) && (
-              <div className="flex justify-between">
-                <span>Discount</span>
-                <span>
-                  -{formatInr(Number(data.item_discount_total) + Number(data.bill_discount_total))}
-                </span>
-              </div>
-            )}
-            <div className="flex justify-between">
-              <span>Taxable Value</span>
-              <span>{formatInr(data.taxable_amount)}</span>
-            </div>
+            {(() => {
+              const totals = computeDisplayBillTotals(data);
+              return (
+                <>
+                  {totals.discountAmount > 0 && (
+                    <>
+                      <div className="flex justify-between">
+                        <span>Subtotal</span>
+                        <span>{formatInr(totals.subtotal)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Discount</span>
+                        <span>-{formatInr(totals.discountAmount)}</span>
+                      </div>
+                    </>
+                  )}
+                  <div className="flex justify-between font-semibold">
+                    <span>Item Total</span>
+                    <span>{formatInr(totals.itemTotal)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Taxable Amount</span>
+                    <span>{formatInr(totals.taxableAmount)}</span>
+                  </div>
+                </>
+              );
+            })()}
             {data.tax_mode === 'igst' ? (
               <div className="flex justify-between">
                 <span>IGST</span>
@@ -759,23 +771,36 @@ export function PrintPreviewModal({
           </div>
 
           <div className="space-y-1.5">
-            {(data.items || []).map((item: any) => (
-              <div key={item.id} className="border-b border-dotted border-slate-400 pb-1">
-                <div className="flex justify-between font-bold">
-                  <span>
-                    {item.item_name}
-                    {item.variant_name ? ` (${item.variant_name})` : ''}
-                  </span>
-                  <span className="text-sm">x{item.quantity}</span>
+            {(data.items || []).map((item: any) => {
+              const isCancelled = item.status === 'cancelled';
+              return (
+                <div key={item.id} className="border-b border-dotted border-slate-400 pb-1">
+                  <div className={`flex justify-between font-bold ${isCancelled ? 'line-through' : ''}`}>
+                    <span>
+                      {item.item_name}
+                      {item.variant_name ? ` (${item.variant_name})` : ''}
+                      {isCancelled ? ' [CANCELLED]' : ''}
+                    </span>
+                    <span className="text-sm">x{item.quantity}</span>
+                  </div>
+                  {item.modifiers_summary && (
+                    <div className={`text-[11px] pl-2 ${isCancelled ? 'line-through' : ''}`}>
+                      + {item.modifiers_summary}
+                    </div>
+                  )}
+                  {item.item_notes && (
+                    <div className={`text-[11px] pl-2 font-bold ${isCancelled ? 'line-through' : ''}`}>
+                      Note: {item.item_notes}
+                    </div>
+                  )}
+                  {isCancelled && (
+                    <div className="text-[11px] pl-2 font-bold uppercase">
+                      CANCELLED{item.cancellation_reason ? ` — Reason: ${item.cancellation_reason}` : ''}
+                    </div>
+                  )}
                 </div>
-                {item.modifiers_summary && (
-                  <div className="text-[11px] pl-2">+ {item.modifiers_summary}</div>
-                )}
-                {item.item_notes && (
-                  <div className="text-[11px] pl-2 font-bold">Note: {item.item_notes}</div>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {data.notes && (

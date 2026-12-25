@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Modal } from '../ui/Modal';
+import { Select } from '../ui/Select';
 import { useToast } from '../ui/ToastContext';
 import { api, ApiError, generateIdempotencyKey } from '../../services/api';
 
@@ -85,16 +86,17 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
         </div>
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">Refund Method</label>
-          <select
+          <Select
             value={form.refundMethod}
-            onChange={(e) => setForm({ ...form, refundMethod: e.target.value as any })}
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-          >
-            <option value="cash">Cash</option>
-            <option value="upi">UPI</option>
-            <option value="card">Card</option>
-            <option value="other">Other</option>
-          </select>
+            onChange={(val) => setForm({ ...form, refundMethod: val as any })}
+            ariaLabel="Refund Method"
+            options={[
+              { value: 'cash', label: 'Cash' },
+              { value: 'upi', label: 'UPI' },
+              { value: 'card', label: 'Card' },
+              { value: 'other', label: 'Other' }
+            ]}
+          />
         </div>
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">Reason *</label>

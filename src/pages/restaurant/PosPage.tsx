@@ -33,6 +33,7 @@ import {
 import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Modal } from '../../components/ui/Modal';
+import { Select } from '../../components/ui/Select';
 import { ResizeHandle, useResizablePanel } from '../../components/ui/Resizable';
 import {
   PosMenuGridSkeleton,
@@ -42,13 +43,17 @@ import {
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
-import { formatDateTimeIst, formatInr } from '../../utils/format';
+import { computeDisplayBillTotals, formatDateTimeIst, formatInr } from '../../utils/format';
 import { usePlatformCapabilities } from '../../utils/platform';
 import { PrintPreviewModal, type PrintDocType } from '../../components/print/PrintTemplates';
 import { RecordPaymentModal } from '../../components/orders/RecordPaymentModal';
 import { DiscountModal } from '../../components/orders/DiscountModal';
 import { ORDER_STATUS_STYLE } from '../../components/orders/RefundModal';
-import { PosCustomerModal } from '../../components/pos/PosCustomerModal';
+import {
+  PosCustomerModal,
+  getCustomerTagClass,
+  parseCustomerTags
+} from '../../components/pos/PosCustomerModal';
 import { PosTransferMergeModal } from '../../components/pos/PosTransferMergeModal';
 import { PosItemModal, type PosAddItemPayload } from '../../components/pos/PosItemModal';
 
@@ -98,6 +103,7 @@ interface LocalDraftState {
   customerPhone: string;
   customerGstin: string;
   deliveryAddress: string;
+  customerTags: string;
   orderNotes: string;
   taxMode: 'cgst_sgst' | 'igst';
   discountType: 'none' | 'percent' | 'fixed';
@@ -131,6 +137,7 @@ function hydrateLocalDraftFromServer(srv: any, fallbackTaxMode: 'cgst_sgst' | 'i
     customerPhone: srv?.customer_phone || '',
     customerGstin: srv?.customer_gstin || '',
     deliveryAddress: srv?.delivery_address || '',
+    customerTags: srv?.customer_tags || '',
     orderNotes: srv?.order_notes || '',
     taxMode: srv?.tax_mode === 'igst' ? 'igst' : fallbackTaxMode,
     discountType:
@@ -262,7 +269,7 @@ export function PosPage() {
   const [collectingOrderId, setCollectingOrderId] = useState<string | null>(null);
   const [tdOrders, setTdOrders] = useState<any[]>(initialWarm.tdOrders);
   const [tdSummary, setTdSummary] = useState(initialWarm.tdSummary);
-  const [tdFilter, setTdFilter] = useState<'all' | 'takeaway' | 'delivery' | 'drafts' | 'hold'>('all');
+  const [tdFilter, setTdFilter] = useState<'all' | 'takeaway' | 'delivery' | 'hold'>('all');
   const [tdSearch, setTdSearch] = useState('');
   const [customers, setCustomers] = useState<any[]>(initialWarm.customers);
   const [totalCustomers, setTotalCustomers] = useState<number>(initialWarm.totalCustomers);
@@ -290,6 +297,7 @@ export function PosPage() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerGstin, setCustomerGstin] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [customerTags, setCustomerTags] = useState('');
   const [orderNotes, setOrderNotes] = useState('');
 
   // Customer Picker / Edit Modal in POS
@@ -302,6 +310,7 @@ export function PosPage() {
     customerPhone: '',
     customerGstin: '',
     deliveryAddress: '',
+    customerTags: '',
     orderNotes: ''
   });
 
@@ -423,6 +432,7 @@ export function PosPage() {
         customerPhone: snapshot.customerPhone.trim() || null,
         customerGstin: snapshot.customerGstin.trim().toUpperCase() || null,
         deliveryAddress: snapshot.deliveryAddress.trim() || null,
+        customerTags: snapshot.customerTags.trim() || null,
         orderNotes: snapshot.orderNotes.trim() || null,
         taxMode: snapshot.taxMode,
         discountType: snapshot.discountType,
@@ -480,6 +490,7 @@ export function PosPage() {
       customerPhone,
       customerGstin,
       deliveryAddress,
+      customerTags,
       orderNotes,
       taxMode: 'cgst_sgst',
       discountType: 'none',
@@ -615,6 +626,7 @@ export function PosPage() {
         customerPhone,
         customerGstin,
         deliveryAddress,
+        customerTags,
         orderNotes,
         taxMode: 'cgst_sgst',
         discountType: 'none',
@@ -683,12 +695,17 @@ export function PosPage() {
         const netLine = lineGross * discRatio;
         const rate = Number(it.tax_rate_percent || 0);
         if (it.tax_inclusive && rate > 0) {
-          const baseLine = netLine / (1 + rate / 100);
+          const baseLine = Number((netLine / (1 + rate / 100)).toFixed(2));
+          const taxLine = Number((netLine - baseLine).toFixed(2));
           taxableAmt += baseLine;
-          taxTotal += netLine - baseLine;
+          taxTotal += taxLine;
+          it.line_total = (baseLine + taxLine).toFixed(2);
         } else {
-          taxableAmt += netLine;
-          taxTotal += netLine * (rate / 100);
+          const baseLine = Number(netLine.toFixed(2));
+          const taxLine = Number(((baseLine * rate) / 100).toFixed(2));
+          taxableAmt += baseLine;
+          taxTotal += taxLine;
+          it.line_total = (baseLine + taxLine).toFixed(2);
         }
       }
 
@@ -750,6 +767,9 @@ export function PosPage() {
       );
       const estGrand =
         billingSettings?.enableRoundOff !== false ? Math.round(estRawGrand) : Number(estRawGrand.toFixed(2));
+      const estRoundOff = estGrand - estRawGrand;
+      const draftCgst = Number((taxTotal / 2).toFixed(2));
+      const draftSgst = Number((taxTotal - draftCgst).toFixed(2));
 
       return {
         id: draftObj.id || '__temp_draft__',
@@ -765,6 +785,7 @@ export function PosPage() {
         customer_phone: draftObj.customerPhone.trim() || null,
         customer_gstin: draftObj.customerGstin.trim() || null,
         delivery_address: draftObj.deliveryAddress.trim() || null,
+        customer_tags: draftObj.customerTags.trim() || null,
         order_notes: draftObj.orderNotes.trim() || null,
         tax_mode: draftObj.taxMode,
         discount_type: draftObj.discountType,
@@ -778,12 +799,14 @@ export function PosPage() {
         delivery_charge_override: draftObj.deliveryChargeOverride,
         subtotal: subtotal.toFixed(2),
         taxable_amount: taxableAmt.toFixed(2),
-        cgst_amount: (taxTotal / 2).toFixed(2),
-        sgst_amount: (taxTotal / 2).toFixed(2),
+        tax_amount: taxTotal.toFixed(2),
+        cgst_amount: draftCgst.toFixed(2),
+        sgst_amount: draftSgst.toFixed(2),
         igst_amount: taxTotal.toFixed(2),
         service_charge_amount: serviceChargeAmt.toFixed(2),
         packaging_charge_amount: packagingChargeAmt.toFixed(2),
         delivery_charge_amount: deliveryChargeAmt.toFixed(2),
+        round_off: estRoundOff.toFixed(2),
         grand_total: estGrand.toFixed(2),
         items: computedItems
       };
@@ -827,37 +850,52 @@ export function PosPage() {
     const gstPricingMode = billingSettings?.gstPricingMode || 'product_wise';
 
     let subtotal = 0;
+    let taxableTotal = 0;
     let taxTotal = 0;
     let itemLevelDisc = 0;
-    for (const it of items) {
-      if (it.prep_status === 'cancelled') continue;
+    const rawItems = items.filter((it: any) => it.prep_status !== 'cancelled');
+    const rawSubtotal = rawItems.reduce(
+      (sum: number, it: any) =>
+        sum + (Number(it.unit_price || 0) + Number(it.modifiers_unit_total || 0)) * Number(it.quantity || 0),
+      0
+    );
+    const rawItemDisc = rawItems.reduce((sum: number, it: any) => sum + Number(it.discount_amount || 0), 0);
+    const billDiscAmt = Number(base.bill_discount_total || 0);
+    const afterItemDiscTotal = Math.max(0, rawSubtotal - rawItemDisc);
+    const billDiscRatio =
+      afterItemDiscTotal > 0 ? Math.max(0, afterItemDiscTotal - billDiscAmt) / afterItemDiscTotal : 1;
+
+    for (const it of rawItems) {
       const lineGross =
         (Number(it.unit_price || 0) + Number(it.modifiers_unit_total || 0)) *
         Number(it.quantity || 0);
       const rate = Number(it.tax_rate_percent || 0);
       const disc = Number(it.discount_amount || 0);
       itemLevelDisc += disc;
-      const netAmt = Math.max(0, lineGross - disc);
+      const netAmt = Math.max(0, lineGross - disc) * billDiscRatio;
       const itemTaxIncl =
         gstPricingMode === 'included'
           ? true
           : gstPricingMode === 'excluded'
           ? false
           : Boolean(it.tax_inclusive);
+      subtotal += lineGross;
       if (itemTaxIncl && rate > 0) {
-        const baseAmt = netAmt / (1 + rate / 100);
-        subtotal += lineGross;
-        taxTotal += netAmt - baseAmt;
+        const baseAmt = Number((netAmt / (1 + rate / 100)).toFixed(2));
+        const taxLine = Number((netAmt - baseAmt).toFixed(2));
+        taxableTotal += baseAmt;
+        taxTotal += taxLine;
       } else {
-        subtotal += lineGross;
-        taxTotal += netAmt * (rate / 100);
+        const baseAmt = Number(netAmt.toFixed(2));
+        const taxLine = Number(((baseAmt * rate) / 100).toFixed(2));
+        taxableTotal += baseAmt;
+        taxTotal += taxLine;
       }
     }
 
-    const billDiscAmt = Number(base.bill_discount_total || 0);
     const discountAmt = Number(base.discount_amount || itemLevelDisc + billDiscAmt || 0);
     const postDiscBase = Math.max(0, subtotal - discountAmt);
-    const taxable = Math.max(0, subtotal - discountAmt);
+    const taxable = Math.max(0, taxableTotal);
 
     // Live Service Charge preview
     let serviceChargeAmt = 0;
@@ -928,18 +966,23 @@ export function PosPage() {
     const estRawGrand = Math.max(0, taxable + taxTotal + serviceChargeAmt + packagingChargeAmt + deliveryChargeAmt);
     const estGrand =
       billingSettings?.enableRoundOff !== false ? Math.round(estRawGrand) : Number(estRawGrand.toFixed(2));
+    const estRoundOff = estGrand - estRawGrand;
+    const optCgst = Number((taxTotal / 2).toFixed(2));
+    const optSgst = Number((taxTotal - optCgst).toFixed(2));
 
     return {
       ...base,
       items,
       subtotal: subtotal.toFixed(2),
       taxable_amount: taxable.toFixed(2),
-      cgst_amount: (taxTotal / 2).toFixed(2),
-      sgst_amount: (taxTotal / 2).toFixed(2),
+      tax_amount: taxTotal.toFixed(2),
+      cgst_amount: optCgst.toFixed(2),
+      sgst_amount: optSgst.toFixed(2),
       igst_amount: taxTotal.toFixed(2),
       service_charge_amount: serviceChargeAmt.toFixed(2),
       packaging_charge_amount: packagingChargeAmt.toFixed(2),
       delivery_charge_amount: deliveryChargeAmt.toFixed(2),
+      round_off: estRoundOff.toFixed(2),
       grand_total: estGrand.toFixed(2),
       _optimistic: true
     };
@@ -956,6 +999,7 @@ export function PosPage() {
     customerPhone,
     customerGstin,
     deliveryAddress,
+    customerTags,
     billingSettings,
     orderNotes
   ]);
@@ -1060,6 +1104,7 @@ export function PosPage() {
     setCustomerPhone('');
     setCustomerGstin('');
     setDeliveryAddress('');
+    setCustomerTags('');
     setOrderNotes('');
   };
 
@@ -1090,6 +1135,7 @@ export function PosPage() {
           customerPhone: '',
           customerGstin: '',
           deliveryAddress: '',
+          customerTags: '',
           orderNotes: '',
           taxMode: 'cgst_sgst',
           discountType: 'none',
@@ -1106,6 +1152,7 @@ export function PosPage() {
     setCustomerPhone(hydratedDraft.customerPhone);
     setCustomerGstin(hydratedDraft.customerGstin);
     setDeliveryAddress(hydratedDraft.deliveryAddress);
+    setCustomerTags(hydratedDraft.customerTags);
     setOrderNotes(hydratedDraft.orderNotes);
     setOrderType('dine_in');
     setSelectedTableId(table.id);
@@ -1129,6 +1176,7 @@ export function PosPage() {
             customerPhone: '',
             customerGstin: '',
             deliveryAddress: '',
+            customerTags: '',
             orderNotes: '',
             taxMode: 'cgst_sgst',
             discountType: 'none',
@@ -1148,24 +1196,6 @@ export function PosPage() {
     } else {
       setPosView('tables');
     }
-  };
-
-  const openSavedDraft = (srvDraft: any) => {
-    ++orderRequestSeqRef.current;
-    setOrderLoading(false);
-    setOrderLoadError(null);
-    setPendingOrderLabel('');
-    const hydratedDraft = hydrateLocalDraftFromServer(srvDraft);
-    resetOrderSession(null, hydratedDraft);
-    setOrderType(hydratedDraft.orderType);
-    setSelectedTableId(hydratedDraft.tableId || '');
-    setSelectedCustomerId(hydratedDraft.customerId);
-    setCustomerName(hydratedDraft.customerName);
-    setCustomerPhone(hydratedDraft.customerPhone);
-    setCustomerGstin(hydratedDraft.customerGstin);
-    setDeliveryAddress(hydratedDraft.deliveryAddress);
-    setOrderNotes(hydratedDraft.orderNotes);
-    setPosView('menu');
   };
 
   const handleConfirmDeleteDraft = async () => {
@@ -1575,6 +1605,7 @@ export function PosPage() {
         customerPhone: ord.customer_phone || '',
         customerGstin: ord.customer_gstin || '',
         deliveryAddress: ord.delivery_address || '',
+        customerTags: ord.customer_tags || '',
         orderNotes: ord.order_notes || ''
       });
     } else {
@@ -1584,6 +1615,7 @@ export function PosPage() {
         customerPhone,
         customerGstin,
         deliveryAddress,
+        customerTags,
         orderNotes
       });
     }
@@ -1607,6 +1639,7 @@ export function PosPage() {
         setCustomerPhone(custForm.customerPhone);
         setCustomerGstin(custForm.customerGstin);
         setDeliveryAddress(custForm.deliveryAddress);
+        setCustomerTags(custForm.customerTags);
         setOrderNotes(custForm.orderNotes);
         mutateActiveDraft(
           (cur) => ({
@@ -1616,6 +1649,7 @@ export function PosPage() {
             customerPhone: custForm.customerPhone.trim(),
             customerGstin: custForm.customerGstin.trim().toUpperCase(),
             deliveryAddress: custForm.deliveryAddress.trim(),
+            customerTags: custForm.customerTags.trim(),
             orderNotes: custForm.orderNotes.trim()
           }),
           true
@@ -1633,6 +1667,7 @@ export function PosPage() {
         customerPhone: custForm.customerPhone.trim(),
         customerGstin: custForm.customerGstin.trim().toUpperCase(),
         deliveryAddress: custForm.deliveryAddress.trim(),
+        customerTags: custForm.customerTags.trim() || null,
         orderNotes: custForm.orderNotes.trim()
       });
       setSelectedOrder(updated);
@@ -1703,6 +1738,7 @@ export function PosPage() {
             customerPhone: currentDraft!.customerPhone.trim() || null,
             customerGstin: currentDraft!.customerGstin.trim().toUpperCase() || null,
             deliveryAddress: currentDraft!.deliveryAddress.trim() || null,
+            customerTags: currentDraft!.customerTags.trim() || null,
             orderNotes: currentDraft!.orderNotes.trim() || null,
             taxMode: currentDraft!.taxMode,
             discountType: currentDraft!.discountType,
@@ -2073,15 +2109,6 @@ export function PosPage() {
                         : 'Takeaway'
                     } Draft`}
               </span>
-              {committedOrder?.order_serial_number !== undefined &&
-                committedOrder?.order_serial_number !== null && (
-                  <span
-                    className="px-1.5 py-0.5 rounded bg-slate-200/80 text-[10px] font-mono font-bold text-slate-700 shrink-0"
-                    title="Lifetime running order serial (day-independent)"
-                  >
-                    #{committedOrder.order_serial_number}
-                  </span>
-                )}
               {committedOrder ? (
                 <>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-orange-100 text-orange-800 shrink-0">
@@ -2247,6 +2274,9 @@ export function PosPage() {
                 ? selectedOrder.customer_name || 'Walk-in Customer'
                 : customerName.trim() || 'Walk-in Customer';
               const displayCustPhone = selectedOrder ? selectedOrder.customer_phone : customerPhone.trim();
+              const displayCustTags = parseCustomerTags(
+                selectedOrder ? selectedOrder.customer_tags : customerTags
+              );
               const displayNote = selectedOrder ? selectedOrder.order_notes : orderNotes.trim();
               const isWalkIn =
                 !selectedOrder?.customer_id &&
@@ -2267,7 +2297,26 @@ export function PosPage() {
                       <User className="w-3.5 h-3.5" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 truncate">{displayCustName}</div>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-xs font-bold text-slate-900 truncate">
+                          {displayCustName}
+                        </span>
+                        {displayCustTags.slice(0, 2).map((tag) => (
+                          <span
+                            key={tag}
+                            className={`px-1.5 py-0.5 rounded-md border text-[9px] font-bold leading-none shrink-0 ${getCustomerTagClass(
+                              tag
+                            )}`}
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                        {displayCustTags.length > 2 && (
+                          <span className="text-[9px] font-bold text-slate-500 shrink-0">
+                            +{displayCustTags.length - 2}
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-slate-500 truncate flex items-center gap-2">
                         {displayCustPhone ? (
                           <span className="inline-flex items-center gap-1">
@@ -2749,60 +2798,80 @@ export function PosPage() {
                   </button>
                 </div>
 
-                <div className="space-y-0.5 text-[11px] text-slate-600 tabular-nums leading-tight">
-                  <div className="flex justify-between">
-                    <span>Subtotal</span>
-                    <span>{formatInr(selectedOrder.subtotal)}</span>
-                  </div>
-                  {Number(selectedOrder.discount_amount) > 0 && (
-                    <div className="flex justify-between text-emerald-700 font-semibold">
-                      <span>Discount</span>
-                      <span>-{formatInr(selectedOrder.discount_amount)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between">
-                    <span>Taxable Amount</span>
-                    <span>{formatInr(selectedOrder.taxable_amount)}</span>
-                  </div>
-                  {selectedOrder.tax_mode === 'igst' ? (
-                    <div className="flex justify-between">
-                      <span>IGST</span>
-                      <span>{formatInr(selectedOrder.igst_amount)}</span>
-                    </div>
-                  ) : (
-                    <div className="flex justify-between">
-                      <span>CGST + SGST</span>
-                      <span>{formatInr(Number(selectedOrder.cgst_amount) + Number(selectedOrder.sgst_amount))}</span>
-                    </div>
-                  )}
-                  {Number(selectedOrder.service_charge_amount) > 0 && (
-                    <div className="flex justify-between">
-                      <span>{billingSettings?.serviceChargeLabel || 'Service Charge'}</span>
-                      <span>{formatInr(selectedOrder.service_charge_amount)}</span>
-                    </div>
-                  )}
-                  {Number(selectedOrder.packaging_charge_amount) > 0 && (
-                    <div className="flex justify-between">
-                      <span>{billingSettings?.packagingChargeLabel || 'Packaging Charge'}</span>
-                      <span>{formatInr(selectedOrder.packaging_charge_amount)}</span>
-                    </div>
-                  )}
-                  {Number(selectedOrder.delivery_charge_amount) > 0 && (
-                    <div className="flex justify-between">
-                      <span>{billingSettings?.deliveryChargeLabel || 'Delivery Charge'}</span>
-                      <span>{formatInr(selectedOrder.delivery_charge_amount)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between text-sm sm:text-base font-extrabold text-slate-900 pt-1.5 border-t border-slate-200">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span>Grand Total</span>
-                      {isOrderSyncing && (
-                        <span className="text-[10px] font-semibold text-amber-700">(saving...)</span>
+                {(() => {
+                  const totals = computeDisplayBillTotals(selectedOrder);
+                  return (
+                    <div className="space-y-0.5 text-[11px] text-slate-600 tabular-nums leading-tight">
+                      {totals.discountAmount > 0 && (
+                        <>
+                          <div className="flex justify-between">
+                            <span>Subtotal</span>
+                            <span>{formatInr(totals.subtotal)}</span>
+                          </div>
+                          <div className="flex justify-between text-emerald-700 font-semibold">
+                            <span>Discount</span>
+                            <span>-{formatInr(totals.discountAmount)}</span>
+                          </div>
+                        </>
                       )}
-                    </span>
-                    <span>{formatInr(selectedOrder.grand_total)}</span>
-                  </div>
-                </div>
+                      <div className="flex justify-between font-semibold text-slate-800">
+                        <span>Item Total</span>
+                        <span>{formatInr(totals.itemTotal)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Taxable Amount</span>
+                        <span>{formatInr(totals.taxableAmount)}</span>
+                      </div>
+                      {selectedOrder.tax_mode === 'igst' ? (
+                        <div className="flex justify-between">
+                          <span>IGST</span>
+                          <span>{formatInr(totals.gstAmount)}</span>
+                        </div>
+                      ) : (
+                        <div className="flex justify-between">
+                          <span>GST (CGST + SGST)</span>
+                          <span>{formatInr(totals.gstAmount)}</span>
+                        </div>
+                      )}
+                      {Number(selectedOrder.service_charge_amount) > 0 && (
+                        <div className="flex justify-between">
+                          <span>{billingSettings?.serviceChargeLabel || 'Service Charge'}</span>
+                          <span>{formatInr(selectedOrder.service_charge_amount)}</span>
+                        </div>
+                      )}
+                      {Number(selectedOrder.packaging_charge_amount) > 0 && (
+                        <div className="flex justify-between">
+                          <span>{billingSettings?.packagingChargeLabel || 'Packaging Charge'}</span>
+                          <span>{formatInr(selectedOrder.packaging_charge_amount)}</span>
+                        </div>
+                      )}
+                      {Number(selectedOrder.delivery_charge_amount) > 0 && (
+                        <div className="flex justify-between">
+                          <span>{billingSettings?.deliveryChargeLabel || 'Delivery Charge'}</span>
+                          <span>{formatInr(selectedOrder.delivery_charge_amount)}</span>
+                        </div>
+                      )}
+                      {Number(selectedOrder.round_off || 0) !== 0 && (
+                        <div className="flex justify-between">
+                          <span>Round Off</span>
+                          <span>
+                            {Number(selectedOrder.round_off) > 0 ? '+' : ''}
+                            {formatInr(selectedOrder.round_off)}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex justify-between text-sm sm:text-base font-extrabold text-slate-900 pt-1.5 border-t border-slate-200">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span>Grand Total</span>
+                          {isOrderSyncing && (
+                            <span className="text-[10px] font-semibold text-amber-700">(saving...)</span>
+                          )}
+                        </span>
+                        <span>{formatInr(selectedOrder.grand_total)}</span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="grid grid-cols-2 gap-2 pt-0.5">
                   {hasPermission('kot:send', 'pos:create_order') && (
@@ -2976,7 +3045,7 @@ export function PosPage() {
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-4">
+                      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,155px),1fr))] sm:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-3 sm:gap-4">
                         {tables
                           .filter((t) => (t.floor_section || 'Main Hall') === section)
                           .map((t) => {
@@ -3038,7 +3107,7 @@ export function PosPage() {
                                 key={t.id}
                                 type="button"
                                 onClick={() => handleTableClick(t)}
-                                className={`text-left rounded-2xl border-2 p-3.5 sm:p-4 transition-all hover:shadow-md active:scale-[0.98] flex flex-col justify-between min-h-[144px] sm:min-h-[152px] ${cardSurface}`}
+                                className={`w-full min-w-0 text-left rounded-2xl border-2 p-3.5 sm:p-4 transition-all hover:shadow-md active:scale-[0.98] flex flex-col justify-between min-h-[144px] sm:min-h-[152px] ${cardSurface}`}
                               >
                                 <div className="space-y-1.5">
                                   {/* Row 1: Table # + Single Concise Status Badge */}
@@ -3087,10 +3156,6 @@ export function PosPage() {
                                       <div className="flex items-center justify-between gap-2 text-xs font-bold">
                                         <span className="text-slate-700 truncate">
                                           {t.active_order_number}
-                                          {t.active_order_serial_number !== undefined &&
-                                          t.active_order_serial_number !== null
-                                            ? ` · #${t.active_order_serial_number}`
-                                            : ''}
                                         </span>
                                         <span
                                           className={`text-sm font-extrabold tabular-nums shrink-0 ${
@@ -3193,7 +3258,6 @@ export function PosPage() {
                     ...(publicConfig?.features.enableDelivery !== false
                       ? [{ id: 'delivery' as const, label: `Delivery (${tdSummary.deliveryOrders})` }]
                       : []),
-                    { id: 'drafts' as const, label: `Drafts (${posDrafts.length})` },
                     { id: 'hold' as const, label: `Hold / Due (${holdBills.length})` }
                   ].map((tab) => (
                     <button
@@ -3207,8 +3271,6 @@ export function PosPage() {
                             : 'bg-slate-900 text-white'
                           : tab.id === 'hold' && holdBills.length > 0
                           ? 'text-amber-700 bg-amber-50/70 hover:bg-amber-100/70'
-                          : tab.id === 'drafts' && posDrafts.length > 0
-                          ? 'text-orange-700 bg-orange-50/70 hover:bg-orange-100/70'
                           : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                       }`}
                     >
@@ -3217,11 +3279,7 @@ export function PosPage() {
                   ))}
                 </div>
 
-                {(tdFilter === 'hold'
-                  ? holdBills.length > 0
-                  : tdFilter === 'drafts'
-                  ? posDrafts.length > 0
-                  : tdOrders.length > 0) && (
+                {(tdFilter === 'hold' ? holdBills.length > 0 : tdOrders.length > 0) && (
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
@@ -3231,8 +3289,6 @@ export function PosPage() {
                       placeholder={
                         tdFilter === 'hold'
                           ? 'Search held bill #, table, guest, note...'
-                          : tdFilter === 'drafts'
-                          ? 'Search draft table, guest, mobile...'
                           : 'Search order #, guest, mobile...'
                       }
                       className="w-full pl-8 pr-8 py-1.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
@@ -3251,89 +3307,8 @@ export function PosPage() {
                 )}
               </div>
 
-              {/* Orders List, Saved Temp Drafts, or Hold / Due List */}
-              {tdFilter === 'drafts' ? (
-                (() => {
-                  const q = tdSearch.trim().toLowerCase();
-                  const filteredDrafts = q
-                    ? posDrafts.filter(
-                        (d) =>
-                          (d.table_number || '').toLowerCase().includes(q) ||
-                          (d.order_type || '').toLowerCase().includes(q) ||
-                          (d.customer_name || '').toLowerCase().includes(q) ||
-                          (d.customer_phone || '').toLowerCase().includes(q)
-                      )
-                    : posDrafts;
-                  return filteredDrafts.length === 0 ? (
-                    <div className="p-8 text-center space-y-2">
-                      <ShoppingCart className="w-7 h-7 text-slate-300 mx-auto" />
-                      <div className="text-sm font-bold text-slate-700">
-                        {posDrafts.length === 0 ? 'No unsent drafts' : 'No drafts match this search'}
-                      </div>
-                      <p className="text-xs text-slate-500 max-w-[260px] mx-auto">
-                        Unsent cart drafts stay cleanly in temporary storage without generating Order # or Invoices until you click KOT or Bill &amp; Pay.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-slate-100 max-h-[480px] lg:max-h-[calc(100dvh-20rem)] overflow-y-auto">
-                      {filteredDrafts.map((d) => {
-                        const qtyCount = Array.isArray(d.items)
-                          ? d.items.reduce((s: number, it: any) => s + Number(it.quantity || 0), 0)
-                          : 0;
-                        return (
-                          <div key={d.id} className="px-4 py-3 hover:bg-slate-50 transition-colors flex items-center justify-between gap-3">
-                            <button
-                              type="button"
-                              onClick={() => openSavedDraft(d)}
-                              className="min-w-0 flex-1 text-left space-y-1"
-                            >
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-slate-900 text-white">
-                                  {d.order_type === 'dine_in' && d.table_number
-                                    ? `Table ${d.table_number}`
-                                    : d.order_type}
-                                </span>
-                                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
-                                  Temp Draft
-                                </span>
-                              </div>
-                              <div className="text-xs font-medium text-slate-700 truncate">
-                                {d.customer_name || 'Walk-in Customer'}
-                                {d.customer_phone ? ` · ${d.customer_phone}` : ''}
-                              </div>
-                              <div className="text-[11px] text-slate-400">
-                                {qtyCount} item(s) · {formatDateTimeIst(d.updated_at || d.created_at)}
-                              </div>
-                            </button>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <div className="text-right">
-                                <div className="text-sm font-extrabold text-slate-900 tabular-nums">
-                                  {formatInr(d.grand_total)}
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => openSavedDraft(d)}
-                                  className="text-[11px] font-bold text-orange-600 hover:underline"
-                                >
-                                  Resume →
-                                </button>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => setDeleteDraftTarget(d)}
-                                title="Delete draft"
-                                className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200 transition-colors"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })()
-              ) : tdFilter === 'hold' ? (
+              {/* Orders List or Hold / Due List */}
+              {tdFilter === 'hold' ? (
                 filteredHoldBills.length === 0 ? (
                   <div className="p-8 text-center space-y-2">
                     <PauseCircle className="w-7 h-7 text-slate-300 mx-auto" />
@@ -3362,11 +3337,6 @@ export function PosPage() {
                                     : ao.order_type}
                                 </span>
                                 <span className="text-xs font-extrabold text-slate-900">{ao.order_number}</span>
-                                {ao.order_serial_number !== undefined && ao.order_serial_number !== null && (
-                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono font-bold text-slate-600">
-                                    #{ao.order_serial_number}
-                                  </span>
-                                )}
                                 {ao.is_payment_held && (
                                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
                                     <PauseCircle className="w-3 h-3" /> On Hold
@@ -3485,11 +3455,6 @@ export function PosPage() {
                               {ao.order_type}
                             </span>
                             <span className="text-xs font-extrabold text-slate-900">{ao.order_number}</span>
-                            {ao.order_serial_number !== undefined && ao.order_serial_number !== null && (
-                              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono font-bold text-slate-600">
-                                #{ao.order_serial_number}
-                              </span>
-                            )}
                             <span
                               className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold capitalize ${
                                 ORDER_STATUS_STYLE[ao.status] || 'bg-slate-100 text-slate-700'
@@ -3544,9 +3509,9 @@ export function PosPage() {
         </div>
       ) : (
       <>
-      <div className="pb-24 lg:pb-0 min-w-0">
+      <div className="pb-24 lg:pb-0 min-w-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
         {/* Unified Menu Browser Card (3 independent scroll containers on desktop: Categories, Menu, Cart Ticket) */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col lg:h-[calc(100dvh-5.9rem)]">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col lg:flex-1 lg:min-h-0">
             {/* Top Touch Menu Toolbar (pinned above Categories & Menu) */}
             <div className="shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 border-b border-slate-200 bg-slate-50/60">
               <div className="flex flex-wrap items-center gap-2">
@@ -3592,19 +3557,17 @@ export function PosPage() {
                 </div>
 
                 {showStationFilter && (
-                  <select
+                  <Select
                     value={stationFilter}
-                    onChange={(e) => setStationFilter(e.target.value)}
-                    aria-label="Filter by Kitchen Station"
-                    className="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 shrink-0"
-                  >
-                    <option value="">All Stations</option>
-                    {stationFilterOptions.map((stName) => (
-                      <option key={stName} value={stName}>
-                        {stName}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setStationFilter(val)}
+                    ariaLabel="Filter by Kitchen Station"
+                    className="w-44 shrink-0"
+                    buttonClassName="min-h-[42px] text-xs sm:text-sm font-semibold"
+                    options={[
+                      { value: '', label: 'All Stations' },
+                      ...stationFilterOptions.map((stName) => ({ value: stName, label: stName }))
+                    ]}
+                  />
                 )}
 
                 <div className="w-full sm:w-auto inline-flex items-center p-1 rounded-xl bg-white border border-slate-200 max-w-full overflow-x-auto">
@@ -3646,13 +3609,13 @@ export function PosPage() {
               {/* Scroll #1: Resizable Categories Sidebar */}
               <aside
                 style={{ '--pos-cat-width': `${categoryResize.size}px` } as React.CSSProperties}
-                className="xl:w-[var(--pos-cat-width)] shrink-0 border-b xl:border-b-0 xl:border-r border-slate-200 bg-slate-50/60 p-2.5 sm:p-3 flex flex-col xl:h-full min-h-0"
+                className="xl:w-[var(--pos-cat-width)] shrink-0 border-b xl:border-b-0 xl:border-r border-slate-200 bg-slate-50/60 p-2 xl:py-2.5 xl:pl-2.5 xl:pr-0 flex flex-col xl:h-full min-h-0"
               >
-                <div className="hidden xl:flex items-center justify-between px-2 pb-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-400 shrink-0">
+                <div className="hidden xl:flex items-center justify-between px-2 pr-3 pb-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-400 shrink-0">
                   <span>Categories</span>
                   <span>{categories.length}</span>
                 </div>
-                <div className="flex xl:flex-col gap-1.5 overflow-x-auto xl:overflow-x-hidden xl:overflow-y-auto xl:flex-1 min-h-0 pr-0.5">
+                <div className="flex xl:flex-col gap-1.5 overflow-x-auto xl:overflow-x-hidden xl:overflow-y-auto xl:flex-1 min-h-0 xl:pr-1">
                   <button
                     type="button"
                     onClick={() => setCatFilter('')}
@@ -3712,8 +3675,8 @@ export function PosPage() {
               />
 
               {/* Scroll #2: Dish Cards Area */}
-              <div className="flex-1 p-3.5 sm:p-4 flex flex-col min-w-0 min-h-0 overflow-hidden">
-                <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
+              <div className="flex-1 pl-2.5 sm:pl-3 py-2.5 sm:py-3 pr-0 flex flex-col min-w-0 min-h-0 overflow-hidden">
+                <div className="flex items-center justify-between gap-2 mb-2.5 pr-2.5 sm:pr-3 shrink-0">
                   <div className="text-xs font-semibold text-slate-500">
                     <span className="font-bold text-slate-800">
                       {catFilter ? categories.find((c) => c.id === catFilter)?.name || 'Category' : 'All Items'}
@@ -3731,7 +3694,7 @@ export function PosPage() {
                   )}
                 </div>
 
-                <div className="flex-1 min-h-0 lg:overflow-y-auto pr-0.5">
+                <div className="flex-1 min-h-0 lg:overflow-y-auto pr-1.5">
                 {filteredMenu.length === 0 ? (
                   <div className="flex-1 rounded-2xl border border-dashed border-slate-200 p-8 text-center flex flex-col items-center justify-center gap-2 min-h-[220px]">
                     <Search className="w-6 h-6 text-slate-300" />
@@ -4164,137 +4127,264 @@ export function PosPage() {
       <Modal
         isOpen={chargesModalOpen}
         onClose={() => setChargesModalOpen(false)}
-        title="Order Charges (Service / Packaging / Delivery)"
-        subtitle={committedOrder ? `Order ${committedOrder.order_number}` : 'Temporary Draft'}
-        size="sm"
+        title="Order Charges"
+        subtitle={
+          committedOrder
+            ? `Customize extra charges for ${committedOrder.order_number}`
+            : 'Customize extra charges for this order'
+        }
+        size="md"
       >
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (chargesSaving) return;
-            const serviceChargeOverride =
-              chargeForm.serviceMode === 'enabled'
-                ? true
-                : chargeForm.serviceMode === 'waived'
-                ? false
-                : null;
-            const packagingChargeOverride =
-              chargeForm.packagingOverride.trim() === ''
-                ? null
-                : Number(chargeForm.packagingOverride);
-            const deliveryChargeOverride =
-              chargeForm.deliveryOverride.trim() === ''
-                ? null
-                : Number(chargeForm.deliveryOverride);
+        {(() => {
+          const svcPct = Number(billingSettings?.serviceChargePercent ?? 0);
+          const svcLabel = billingSettings?.serviceChargeLabel || 'Service Charge';
+          const pkgLabel = billingSettings?.packagingChargeLabel || 'Packaging Charge';
+          const delLabel = billingSettings?.deliveryChargeLabel || 'Delivery Charge';
+          const pkgVal = Number(billingSettings?.packagingChargeValue ?? 0);
+          const delVal = Number(billingSettings?.deliveryChargeValue ?? 0);
+          const pkgRuleText = billingSettings?.packagingChargeEnabled && pkgVal > 0
+            ? `Default: ${billingSettings.packagingChargeType === 'percent' ? `${pkgVal}%` : formatInr(pkgVal)} (${billingSettings.packagingChargeApplyTo === 'all' ? 'All orders' : 'Takeaway & Delivery'})`
+            : 'Default: Off (₹0)';
+          const delFreeAbove = billingSettings?.deliveryChargeFreeAbove;
+          const delRuleText = billingSettings?.deliveryChargeEnabled && delVal > 0
+            ? `Default: ${billingSettings.deliveryChargeType === 'percent' ? `${delVal}%` : formatInr(delVal)} (Delivery${delFreeAbove && delFreeAbove > 0 ? ` · Free above ${formatInr(delFreeAbove)}` : ''})`
+            : 'Default: Off (₹0)';
 
-            if (!committedOrder) {
-              mutateActiveDraft(
-                (cur) => ({
-                  ...cur,
-                  serviceChargeOverride,
-                  packagingChargeOverride,
-                  deliveryChargeOverride
-                }),
-                true
-              );
-              setChargesModalOpen(false);
-              showToast('Charges updated on draft', 'success');
-              return;
-            }
+          const pkgTrim = chargeForm.packagingOverride.trim();
+          const delTrim = chargeForm.deliveryOverride.trim();
+          const pkgStatus =
+            pkgTrim === '' ? 'Auto' : Number(pkgTrim) === 0 ? 'Free (₹0)' : `Custom: ${formatInr(Number(pkgTrim) || 0)}`;
+          const delStatus =
+            delTrim === '' ? 'Auto' : Number(delTrim) === 0 ? 'Free (₹0)' : `Custom: ${formatInr(Number(delTrim) || 0)}`;
 
-            setChargesSaving(true);
-            try {
-              const res = await api.patch<any>(`/orders/${committedOrder.id}/charges`, {
-                serviceChargeOverride,
-                packagingChargeOverride,
-                deliveryChargeOverride
-              });
-              setSelectedOrder(res);
-              setChargesModalOpen(false);
-              showToast('Order charges updated', 'success');
-              void loadWorkspace(committedOrder.id, true);
-            } catch (err) {
-              showToast(err instanceof ApiError ? err.message : 'Failed to update charges', 'error');
-            } finally {
-              setChargesSaving(false);
-            }
-          }}
-          className="space-y-4"
-        >
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              {billingSettings?.serviceChargeLabel || 'Service Charge'} ({billingSettings?.serviceChargePercent ?? 0}%)
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {([
-                { id: 'default', label: 'Store Default' },
-                { id: 'enabled', label: 'Force Apply' },
-                { id: 'waived', label: 'Waive (₹0)' }
-              ] as const).map((opt) => (
+          return (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (chargesSaving) return;
+                const serviceChargeOverride =
+                  chargeForm.serviceMode === 'enabled'
+                    ? true
+                    : chargeForm.serviceMode === 'waived'
+                    ? false
+                    : null;
+                const packagingChargeOverride =
+                  chargeForm.packagingOverride.trim() === ''
+                    ? null
+                    : Number(chargeForm.packagingOverride);
+                const deliveryChargeOverride =
+                  chargeForm.deliveryOverride.trim() === ''
+                    ? null
+                    : Number(chargeForm.deliveryOverride);
+
+                if (!committedOrder) {
+                  mutateActiveDraft(
+                    (cur) => ({
+                      ...cur,
+                      serviceChargeOverride,
+                      packagingChargeOverride,
+                      deliveryChargeOverride
+                    }),
+                    true
+                  );
+                  setChargesModalOpen(false);
+                  showToast('Charges updated on draft', 'success');
+                  return;
+                }
+
+                setChargesSaving(true);
+                try {
+                  const res = await api.patch<any>(`/orders/${committedOrder.id}/charges`, {
+                    serviceChargeOverride,
+                    packagingChargeOverride,
+                    deliveryChargeOverride
+                  });
+                  setSelectedOrder(res);
+                  setChargesModalOpen(false);
+                  showToast('Order charges updated', 'success');
+                  void loadWorkspace(committedOrder.id, true);
+                } catch (err) {
+                  showToast(err instanceof ApiError ? err.message : 'Failed to update charges', 'error');
+                } finally {
+                  setChargesSaving(false);
+                }
+              }}
+              className="space-y-3"
+            >
+              {/* 1. Service Charge */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">{svcLabel}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {svcPct > 0
+                        ? `Default: ${svcPct}% (${billingSettings?.serviceChargeEnabled ? (billingSettings?.serviceChargeDineInOnly ? 'Dine-In only' : 'All orders') : 'Off'})`
+                        : 'Set to 0% in Settings → Billing & Tax'}
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-bold text-slate-700 whitespace-nowrap">
+                    {svcPct}%
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {([
+                    { id: 'default', label: 'Auto' },
+                    { id: 'enabled', label: 'Apply' },
+                    { id: 'waived', label: 'Free (₹0)' }
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setChargeForm({ ...chargeForm, serviceMode: opt.id })}
+                      className={`py-2 px-2 rounded-lg border text-xs font-semibold transition ${
+                        chargeForm.serviceMode === opt.id
+                          ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 2. Packaging Charge */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">{pkgLabel}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">{pkgRuleText}</div>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${
+                      pkgTrim === ''
+                        ? 'bg-white border-slate-200 text-slate-600'
+                        : Number(pkgTrim) === 0
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        : 'bg-orange-50 border-orange-200 text-orange-700'
+                    }`}
+                  >
+                    {pkgStatus}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1 min-w-0">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
+                      ₹
+                    </span>
+                    <input
+                      type="number"
+                      step="1"
+                      min="0"
+                      placeholder="Custom amount"
+                      value={chargeForm.packagingOverride}
+                      onChange={(e) => setChargeForm({ ...chargeForm, packagingOverride: e.target.value })}
+                      className="w-full min-h-[38px] rounded-lg border border-slate-300 bg-white pl-7 pr-3 py-1.5 text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setChargeForm({ ...chargeForm, packagingOverride: '' })}
+                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition ${
+                      pkgTrim === ''
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Auto
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChargeForm({ ...chargeForm, packagingOverride: '0' })}
+                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition ${
+                      pkgTrim !== '' && Number(pkgTrim) === 0
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Free (₹0)
+                  </button>
+                </div>
+              </div>
+
+              {/* 3. Delivery Charge */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">{delLabel}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">{delRuleText}</div>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${
+                      delTrim === ''
+                        ? 'bg-white border-slate-200 text-slate-600'
+                        : Number(delTrim) === 0
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        : 'bg-orange-50 border-orange-200 text-orange-700'
+                    }`}
+                  >
+                    {delStatus}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1 min-w-0">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
+                      ₹
+                    </span>
+                    <input
+                      type="number"
+                      step="1"
+                      min="0"
+                      placeholder="Custom amount"
+                      value={chargeForm.deliveryOverride}
+                      onChange={(e) => setChargeForm({ ...chargeForm, deliveryOverride: e.target.value })}
+                      className="w-full min-h-[38px] rounded-lg border border-slate-300 bg-white pl-7 pr-3 py-1.5 text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setChargeForm({ ...chargeForm, deliveryOverride: '' })}
+                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition ${
+                      delTrim === ''
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Auto
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChargeForm({ ...chargeForm, deliveryOverride: '0' })}
+                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition ${
+                      delTrim !== '' && Number(delTrim) === 0
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Free (₹0)
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
-                  key={opt.id}
                   type="button"
-                  onClick={() => setChargeForm({ ...chargeForm, serviceMode: opt.id })}
-                  className={`py-2 px-2 rounded-xl border text-xs font-semibold transition ${
-                    chargeForm.serviceMode === opt.id
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                  }`}
+                  onClick={() => setChargesModalOpen(false)}
+                  className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  {opt.label}
+                  Cancel
                 </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                {billingSettings?.packagingChargeLabel || 'Packaging Charge'} Override (₹)
-              </label>
-              <input
-                type="number"
-                step="1"
-                min="0"
-                placeholder="Blank = store rule, 0 = free"
-                value={chargeForm.packagingOverride}
-                onChange={(e) => setChargeForm({ ...chargeForm, packagingOverride: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                {billingSettings?.deliveryChargeLabel || 'Delivery Charge'} Override (₹)
-              </label>
-              <input
-                type="number"
-                step="1"
-                min="0"
-                placeholder="Blank = store rule, 0 = free"
-                value={chargeForm.deliveryOverride}
-                onChange={(e) => setChargeForm({ ...chargeForm, deliveryOverride: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setChargesModalOpen(false)}
-              className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={chargesSaving}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-orange-600 text-white text-xs font-bold hover:bg-orange-700 disabled:opacity-50"
-            >
-              {chargesSaving ? 'Applying...' : 'Apply Charges'}
-            </button>
-          </div>
-        </form>
+                <button
+                  type="submit"
+                  disabled={chargesSaving}
+                  className="min-h-[42px] px-5 py-2 rounded-xl bg-orange-600 text-white text-xs font-bold hover:bg-orange-700 disabled:opacity-50"
+                >
+                  {chargesSaving ? 'Applying...' : 'Apply Charges'}
+                </button>
+              </div>
+            </form>
+          );
+        })()}
       </Modal>
 
       <ConfirmDialog

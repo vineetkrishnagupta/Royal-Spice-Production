@@ -26,6 +26,7 @@ import {
 import { AppLayout } from '../../components/ui/AppLayout';
 import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
 import { SearchableSelect } from '../../components/ui/SearchableSelect';
+import { Select } from '../../components/ui/Select';
 import { Skeleton } from '../../components/ui/StateViews';
 import { BiodataPrintModal } from '../../components/staff/BiodataPrintModal';
 import {
@@ -729,21 +730,17 @@ export function StaffFormPage() {
                     <label className="block text-xs font-bold text-slate-700 mb-1">
                       System Role <span className="text-rose-600">*</span>
                     </label>
-                    <select
-                      required
+                    <Select
                       value={form.roleId}
-                      onChange={(e) => setField('roleId', e.target.value)}
-                      className={`w-full rounded-xl border px-3.5 py-2 text-sm bg-white ${
-                        errors.roleId ? 'border-red-400' : 'border-slate-300'
-                      }`}
-                    >
-                      <option value="">Select Role</option>
-                      {roles.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setField('roleId', val)}
+                      error={errors.roleId}
+                      ariaLabel="System Role"
+                      placeholder="Select Role"
+                      options={[
+                        { value: '', label: 'Select Role' },
+                        ...roles.map((r) => ({ value: r.id, label: r.name }))
+                      ]}
+                    />
                     {errors.roleId && <p className="mt-1 text-xs text-red-600">{errors.roleId}</p>}
                   </div>
 
@@ -751,18 +748,15 @@ export function StaffFormPage() {
                     <label className="block text-xs font-bold text-slate-700 mb-1">
                       Assigned Branch (Optional)
                     </label>
-                    <select
+                    <Select
                       value={form.branchId}
-                      onChange={(e) => setField('branchId', e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm bg-white"
-                    >
-                      <option value="">Default Branch</option>
-                      {branches.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name} ({b.code})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setField('branchId', val)}
+                      ariaLabel="Assigned Branch"
+                      options={[
+                        { value: '', label: 'Default Branch' },
+                        ...branches.map((b) => ({ value: b.id, label: `${b.name} (${b.code})` }))
+                      ]}
+                    />
                   </div>
 
                   {!isEdit && (
@@ -946,17 +940,18 @@ export function StaffFormPage() {
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Gender</label>
-                    <select
+                    <Select
                       value={form.gender}
-                      onChange={(e) => setField('gender', e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm bg-white"
-                    >
-                      <option value="">Not specified</option>
-                      <option value="male">Male</option>
-                      <option value="female">Female</option>
-                      <option value="other">Other</option>
-                      <option value="prefer_not_to_say">Prefer not to say</option>
-                    </select>
+                      onChange={(val) => setField('gender', val)}
+                      ariaLabel="Gender"
+                      options={[
+                        { value: '', label: 'Not specified' },
+                        { value: 'male', label: 'Male' },
+                        { value: 'female', label: 'Female' },
+                        { value: 'other', label: 'Other' },
+                        { value: 'prefer_not_to_say', label: 'Prefer not to say' }
+                      ]}
+                    />
                   </div>
 
                   <div>
@@ -971,32 +966,30 @@ export function StaffFormPage() {
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Blood Group</label>
-                    <select
+                    <Select
                       value={form.bloodGroup}
-                      onChange={(e) => setField('bloodGroup', e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm bg-white"
-                    >
-                      <option value="">Not specified</option>
-                      {BLOOD_GROUPS.map((bg) => (
-                        <option key={bg} value={bg}>
-                          {bg}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setField('bloodGroup', val)}
+                      ariaLabel="Blood Group"
+                      options={[
+                        { value: '', label: 'Not specified' },
+                        ...BLOOD_GROUPS.map((bg) => ({ value: bg, label: bg }))
+                      ]}
+                    />
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Marital Status</label>
-                    <select
+                    <Select
                       value={form.maritalStatus}
-                      onChange={(e) => setField('maritalStatus', e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm bg-white"
-                    >
-                      <option value="">Not specified</option>
-                      <option value="single">Single</option>
-                      <option value="married">Married</option>
-                      <option value="other">Other</option>
-                    </select>
+                      onChange={(val) => setField('maritalStatus', val)}
+                      ariaLabel="Marital Status"
+                      options={[
+                        { value: '', label: 'Not specified' },
+                        { value: 'single', label: 'Single' },
+                        { value: 'married', label: 'Married' },
+                        { value: 'other', label: 'Other' }
+                      ]}
+                    />
                   </div>
 
                   <div>
@@ -1135,17 +1128,18 @@ export function StaffFormPage() {
                     <label className="block text-xs font-bold text-slate-700 mb-1">
                       Employment Type
                     </label>
-                    <select
+                    <Select
                       value={form.employmentType}
-                      onChange={(e) => setField('employmentType', e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm bg-white"
-                    >
-                      <option value="">Not specified</option>
-                      <option value="full_time">Full-Time</option>
-                      <option value="part_time">Part-Time</option>
-                      <option value="contract">Contract</option>
-                      <option value="intern">Intern / Trainee</option>
-                    </select>
+                      onChange={(val) => setField('employmentType', val)}
+                      ariaLabel="Employment Type"
+                      options={[
+                        { value: '', label: 'Not specified' },
+                        { value: 'full_time', label: 'Full-Time' },
+                        { value: 'part_time', label: 'Part-Time' },
+                        { value: 'contract', label: 'Contract' },
+                        { value: 'intern', label: 'Intern / Trainee' }
+                      ]}
+                    />
                   </div>
 
                   <div>

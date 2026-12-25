@@ -246,3 +246,55 @@ export function formatPlaceOfSupply(state?: string | null, gstin?: string | null
   if (code) return `State Code (${code})`;
   return 'India';
 }
+
+export interface DisplayBillTotals {
+  /** Base item amount before discount and before adding exclusive GST. */
+  subtotal: number;
+  /** Total item-level + bill-level discount applied on base subtotal. */
+  discountAmount: number;
+  /** Taxable value after discount (with inclusive GST already stripped out). */
+  taxableAmount: number;
+  /** Total GST (CGST + SGST or IGST). */
+  gstAmount: number;
+  /** GST-inclusive item total (= taxableAmount + gstAmount), matching displayed dish prices. */
+  itemTotal: number;
+}
+
+/**
+ * Separates `Subtotal` (base before discount/exclusive GST) from `Item Total`
+ * (GST-inclusive sum = Taxable Amount + GST) so mixed GST-Included and GST-Excluded
+ * dishes always reconcile transparently with their displayed prices.
+ */
+export function computeDisplayBillTotals(doc: {
+  subtotal?: number | string | null;
+  discount_amount?: number | string | null;
+  item_discount_total?: number | string | null;
+  bill_discount_total?: number | string | null;
+  taxable_amount?: number | string | null;
+  tax_amount?: number | string | null;
+  tax_mode?: string | null;
+  cgst_amount?: number | string | null;
+  sgst_amount?: number | string | null;
+  igst_amount?: number | string | null;
+}): DisplayBillTotals {
+  const subtotal = Number(doc?.subtotal || 0);
+  const discountAmount =
+    doc?.discount_amount !== undefined && doc?.discount_amount !== null
+      ? Number(doc.discount_amount || 0)
+      : Number(doc?.item_discount_total || 0) + Number(doc?.bill_discount_total || 0);
+  const taxableAmount = Number(doc?.taxable_amount || 0);
+  const gstAmount =
+    doc?.tax_mode === 'igst'
+      ? Number(doc?.igst_amount || 0)
+      : doc?.cgst_amount !== undefined || doc?.sgst_amount !== undefined
+      ? Number(doc?.cgst_amount || 0) + Number(doc?.sgst_amount || 0)
+      : Number(doc?.tax_amount || 0);
+  const itemTotal = Number((taxableAmount + gstAmount).toFixed(2));
+  return {
+    subtotal: Number(subtotal.toFixed(2)),
+    discountAmount: Number(discountAmount.toFixed(2)),
+    taxableAmount: Number(taxableAmount.toFixed(2)),
+    gstAmount: Number(gstAmount.toFixed(2)),
+    itemTotal
+  };
+}

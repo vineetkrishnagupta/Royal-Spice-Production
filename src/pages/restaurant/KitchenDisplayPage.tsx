@@ -14,6 +14,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
+import { Select } from '../../components/ui/Select';
 import { DateRangePicker, type DateRangeValue } from '../../components/ui/DateRangePicker';
 import { CardGridSkeleton, EmptyState } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
@@ -228,19 +229,18 @@ export function KitchenDisplayPage() {
       {/* Station + Search */}
       <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 flex-1 min-w-0 w-full lg:w-auto">
         {stations.length > 0 && (
-          <select
+          <Select
+            size="sm"
             value={stationFilter}
-            onChange={(e) => setStationFilter(e.target.value)}
-            aria-label="Filter by kitchen station"
-            className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 shrink-0"
-          >
-            <option value="">All Stations ({stations.length})</option>
-            {stations.map((st) => (
-              <option key={st} value={st}>
-                {st}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setStationFilter(val)}
+            ariaLabel="Filter by kitchen station"
+            className="w-44 shrink-0"
+            buttonClassName="min-h-[40px] text-xs font-semibold"
+            options={[
+              { value: '', label: `All Stations (${stations.length})` },
+              ...stations.map((st) => ({ value: st, label: st }))
+            ]}
+          />
         )}
 
         <div className="relative flex-1 min-w-[140px]">
@@ -580,31 +580,66 @@ export function KitchenDisplayPage() {
                                 )}
                               </div>
 
-                              {/* Items List with crisp green qty prefix */}
+                              {/* Items List with crisp green qty prefix & cancelled strikethrough */}
                               <div className="py-2.5 space-y-1.5">
-                                {(t.items || []).map((it: any) => (
-                                  <div key={it.id} className="text-sm leading-snug">
-                                    <div className="flex items-start gap-2">
-                                      <span className="font-extrabold text-emerald-700 tabular-nums shrink-0">
-                                        {it.quantity}×
-                                      </span>
-                                      <div className="min-w-0">
-                                        <span className="font-semibold text-slate-900 break-words">
-                                          {it.item_name}
-                                          {it.variant_name ? ` (${it.variant_name})` : ''}
+                                {(t.items || []).map((it: any) => {
+                                  const isCancelled = it.status === 'cancelled';
+                                  return (
+                                    <div key={it.id} className="text-sm leading-snug">
+                                      <div className="flex items-start gap-2">
+                                        <span
+                                          className={`font-extrabold tabular-nums shrink-0 ${
+                                            isCancelled ? 'text-red-500 line-through' : 'text-emerald-700'
+                                          }`}
+                                        >
+                                          {it.quantity}×
                                         </span>
-                                        {it.modifiers_summary && (
-                                          <div className="text-xs text-slate-500">+ {it.modifiers_summary}</div>
-                                        )}
-                                        {it.item_notes && (
-                                          <div className="text-xs text-red-700 font-semibold">
-                                            Note: {it.item_notes}
+                                        <div className="min-w-0 flex-1">
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <span
+                                              className={`font-semibold break-words ${
+                                                isCancelled
+                                                  ? 'line-through decoration-2 decoration-red-500 text-red-700/90'
+                                                  : 'text-slate-900'
+                                              }`}
+                                            >
+                                              {it.item_name}
+                                              {it.variant_name ? ` (${it.variant_name})` : ''}
+                                            </span>
+                                            {isCancelled && (
+                                              <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[9px] font-bold uppercase tracking-wide shrink-0">
+                                                Cancelled
+                                              </span>
+                                            )}
                                           </div>
-                                        )}
+                                          {it.modifiers_summary && (
+                                            <div
+                                              className={`text-xs ${
+                                                isCancelled ? 'line-through text-red-400' : 'text-slate-500'
+                                              }`}
+                                            >
+                                              + {it.modifiers_summary}
+                                            </div>
+                                          )}
+                                          {it.item_notes && (
+                                            <div
+                                              className={`text-xs font-semibold ${
+                                                isCancelled ? 'line-through text-red-400' : 'text-red-700'
+                                              }`}
+                                            >
+                                              Note: {it.item_notes}
+                                            </div>
+                                          )}
+                                          {isCancelled && it.cancellation_reason && (
+                                            <div className="text-[11px] font-semibold text-red-700 mt-0.5 break-words">
+                                              Reason: {it.cancellation_reason}
+                                            </div>
+                                          )}
+                                        </div>
                                       </div>
                                     </div>
-                                  </div>
-                                ))}
+                                  );
+                                })}
                               </div>
 
                               {t.notes && (
@@ -729,25 +764,67 @@ export function KitchenDisplayPage() {
                   </div>
 
                   <div className="py-3 space-y-2.5">
-                    {(t.items || []).map((it: any) => (
-                      <div key={it.id} className="flex items-start justify-between gap-2 text-sm">
-                        <div className="min-w-0">
-                          <div className="font-bold text-slate-900 break-words">
-                            {it.item_name}
-                            {it.variant_name ? ` (${it.variant_name})` : ''}
+                    {(t.items || []).map((it: any) => {
+                      const isCancelled = it.status === 'cancelled';
+                      return (
+                        <div
+                          key={it.id}
+                          className="flex items-start justify-between gap-2 text-sm"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`font-bold break-words ${
+                                  isCancelled
+                                    ? 'line-through decoration-2 decoration-red-500 text-red-700/90'
+                                    : 'text-slate-900'
+                                }`}
+                              >
+                                {it.item_name}
+                                {it.variant_name ? ` (${it.variant_name})` : ''}
+                              </span>
+                              {isCancelled && (
+                                <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[9px] font-bold uppercase tracking-wide shrink-0">
+                                  Cancelled
+                                </span>
+                              )}
+                            </div>
+                            {it.modifiers_summary && (
+                              <div
+                                className={`text-xs ${
+                                  isCancelled ? 'line-through text-red-400' : 'text-slate-500'
+                                }`}
+                              >
+                                + {it.modifiers_summary}
+                              </div>
+                            )}
+                            {it.item_notes && (
+                              <div
+                                className={`text-xs font-semibold ${
+                                  isCancelled ? 'line-through text-red-400' : 'text-red-700'
+                                }`}
+                              >
+                                Note: {it.item_notes}
+                              </div>
+                            )}
+                            {isCancelled && it.cancellation_reason && (
+                              <div className="text-[11px] font-semibold text-red-700 mt-0.5 break-words">
+                                Reason: {it.cancellation_reason}
+                              </div>
+                            )}
                           </div>
-                          {it.modifiers_summary && (
-                            <div className="text-xs text-slate-500">+ {it.modifiers_summary}</div>
-                          )}
-                          {it.item_notes && (
-                            <div className="text-xs text-red-700 font-semibold">Note: {it.item_notes}</div>
-                          )}
+                          <span
+                            className={`text-base font-extrabold px-2.5 py-0.5 rounded-lg shrink-0 tabular-nums ${
+                              isCancelled
+                                ? 'bg-red-100 text-red-600 line-through decoration-2'
+                                : 'bg-slate-100 text-slate-900'
+                            }`}
+                          >
+                            x{it.quantity}
+                          </span>
                         </div>
-                        <span className="text-base font-extrabold px-2.5 py-0.5 rounded-lg bg-slate-100 shrink-0 tabular-nums">
-                          x{it.quantity}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {t.notes && (

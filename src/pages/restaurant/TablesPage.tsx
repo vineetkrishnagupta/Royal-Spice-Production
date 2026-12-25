@@ -19,6 +19,7 @@ import {
 import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
+import { Select } from '../../components/ui/Select';
 import {
   downloadQrPng,
   printQrStickerSheet,
@@ -394,16 +395,20 @@ export function TablesPage() {
                 header: 'Status',
                 sortValue: (t) => t.status,
                 render: (t) => (
-                  <select
+                  <Select
+                    size="xs"
                     value={t.status}
-                    onChange={(e) => handleStatusChange(t.id, e.target.value)}
-                    className={`text-xs font-semibold rounded-lg px-2.5 py-1 border capitalize ${STATUS_BADGE[t.status] || ''}`}
-                  >
-                    <option value="available">Available</option>
-                    <option value="occupied">Occupied</option>
-                    <option value="reserved">Reserved</option>
-                    <option value="cleaning">Cleaning</option>
-                  </select>
+                    onChange={(val) => handleStatusChange(t.id, val)}
+                    ariaLabel={`Table ${t.table_number} status`}
+                    className="w-28"
+                    buttonClassName={`capitalize font-semibold ${STATUS_BADGE[t.status] || ''}`}
+                    options={[
+                      { value: 'available', label: 'Available' },
+                      { value: 'occupied', label: 'Occupied' },
+                      { value: 'reserved', label: 'Reserved' },
+                      { value: 'cleaning', label: 'Cleaning' }
+                    ]}
+                  />
                 )
               },
               {
@@ -514,16 +519,19 @@ export function TablesPage() {
                       </div>
 
                       <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                        <select
+                        <Select
+                          size="xs"
                           value={t.status}
-                          onChange={(e) => handleStatusChange(t.id, e.target.value)}
-                          className="text-xs rounded-lg border border-slate-300 px-2 py-1.5 bg-white flex-1"
-                        >
-                          <option value="available">Available</option>
-                          <option value="occupied">Occupied</option>
-                          <option value="reserved">Reserved</option>
-                          <option value="cleaning">Cleaning</option>
-                        </select>
+                          onChange={(val) => handleStatusChange(t.id, val)}
+                          ariaLabel={`Table ${t.table_number} status`}
+                          className="flex-1"
+                          options={[
+                            { value: 'available', label: 'Available' },
+                            { value: 'occupied', label: 'Occupied' },
+                            { value: 'reserved', label: 'Reserved' },
+                            { value: 'cleaning', label: 'Cleaning' }
+                          ]}
+                        />
                         <button
                           type="button"
                           onClick={() => setQrTarget(t)}

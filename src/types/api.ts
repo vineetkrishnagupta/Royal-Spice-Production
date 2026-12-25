@@ -74,6 +74,7 @@ export interface PosSettingsConfig {
   showItemImagesOnPos: boolean;
   showSkuOnTiles: boolean;
   showStationFilterOnPos: boolean;
+  enableSplitPayments: boolean;
   showKeyboardHints: boolean;
   showQuickNotesBar: boolean;
   showTableElapsedTimer: boolean;

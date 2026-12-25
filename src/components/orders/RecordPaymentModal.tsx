@@ -104,7 +104,7 @@ export function RecordPaymentModal({
       publicConfig?.features.enablePartialPayments !== false);
   const canSplitPay =
     (enableSplitPayments ?? true) &&
-    session?.tenant?.billingSettings?.allowSplitPayments !== false &&
+    Boolean(session?.tenant?.posSettings?.enableSplitPayments) &&
     publicConfig?.features.enableSplitPayments !== false;
 
   // Single fast touch payment vs Split vs Hold Pay Later

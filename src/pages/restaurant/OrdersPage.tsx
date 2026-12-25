@@ -20,6 +20,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { DateRangePicker, type DateRangeValue } from '../../components/ui/DateRangePicker';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
+import { Select } from '../../components/ui/Select';
 import { SummaryKpiCard, SummaryKpiSkeletonGrid } from '../../components/ui/SummaryKpiCard';
 import { Tabs } from '../../components/ui/Tabs';
 import { ORDER_STATUS_STYLE, RefundModal } from '../../components/orders/RefundModal';
@@ -440,34 +441,38 @@ export function OrdersPage() {
                   size="sm"
                   ariaLabel="Filter orders by date range"
                 />
-                <select
+                <Select
+                  size="sm"
                   value={typeFilter}
-                  onChange={(e) => setTypeFilter(e.target.value)}
-                  aria-label="Filter by order type"
-                  className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm"
-                >
-                  <option value="">All Types</option>
-                  <option value="dine_in">Dine-In</option>
-                  <option value="takeaway">Takeaway</option>
-                  <option value="delivery">Delivery</option>
-                  <option value="hold">Hold Bills Only</option>
-                </select>
-                <select
+                  onChange={(val) => setTypeFilter(val)}
+                  ariaLabel="Filter by order type"
+                  className="w-36 sm:w-40"
+                  options={[
+                    { value: '', label: 'All Types' },
+                    { value: 'dine_in', label: 'Dine-In' },
+                    { value: 'takeaway', label: 'Takeaway' },
+                    { value: 'delivery', label: 'Delivery' },
+                    { value: 'hold', label: 'Hold Bills Only' }
+                  ]}
+                />
+                <Select
+                  size="sm"
                   value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  aria-label="Filter by order status"
-                  className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm"
-                >
-                  <option value="">All Statuses</option>
-                  <option value="draft">Draft</option>
-                  <option value="placed">Placed</option>
-                  <option value="preparing">Preparing</option>
-                  <option value="ready">Ready</option>
-                  <option value="billed">Billed</option>
-                  <option value="partially_paid">Partially Paid</option>
-                  <option value="paid">Paid</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
+                  onChange={(val) => setStatusFilter(val)}
+                  ariaLabel="Filter by order status"
+                  className="w-36 sm:w-40"
+                  options={[
+                    { value: '', label: 'All Statuses' },
+                    { value: 'draft', label: 'Draft' },
+                    { value: 'placed', label: 'Placed' },
+                    { value: 'preparing', label: 'Preparing' },
+                    { value: 'ready', label: 'Ready' },
+                    { value: 'billed', label: 'Billed' },
+                    { value: 'partially_paid', label: 'Partially Paid' },
+                    { value: 'paid', label: 'Paid' },
+                    { value: 'cancelled', label: 'Cancelled' }
+                  ]}
+                />
                 <button
                   type="button"
                   disabled={refreshing}
@@ -703,44 +708,46 @@ export function OrdersPage() {
                   ariaLabel="Filter KOT history by date range"
                 />
                 {kotStations.length > 0 && (
-                  <select
+                  <Select
+                    size="sm"
                     value={kotStationFilter}
-                    onChange={(e) => setKotStationFilter(e.target.value)}
-                    aria-label="Filter KOT by station"
-                    className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm"
-                  >
-                    <option value="">All Stations</option>
-                    {kotStations.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setKotStationFilter(val)}
+                    ariaLabel="Filter KOT by station"
+                    className="w-40"
+                    options={[
+                      { value: '', label: 'All Stations' },
+                      ...kotStations.map((st) => ({ value: st, label: st }))
+                    ]}
+                  />
                 )}
-                <select
+                <Select
+                  size="sm"
                   value={kotTypeFilter}
-                  onChange={(e) => setKotTypeFilter(e.target.value)}
-                  aria-label="Filter KOT by order type"
-                  className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm"
-                >
-                  <option value="">All Types</option>
-                  <option value="dine_in">Dine-In</option>
-                  <option value="takeaway">Takeaway</option>
-                  <option value="delivery">Delivery</option>
-                </select>
-                <select
+                  onChange={(val) => setKotTypeFilter(val)}
+                  ariaLabel="Filter KOT by order type"
+                  className="w-36"
+                  options={[
+                    { value: '', label: 'All Types' },
+                    { value: 'dine_in', label: 'Dine-In' },
+                    { value: 'takeaway', label: 'Takeaway' },
+                    { value: 'delivery', label: 'Delivery' }
+                  ]}
+                />
+                <Select
+                  size="sm"
                   value={kotStatusFilter}
-                  onChange={(e) => setKotStatusFilter(e.target.value)}
-                  aria-label="Filter KOT by stage"
-                  className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm"
-                >
-                  <option value="">All KOT Stages</option>
-                  <option value="new">New</option>
-                  <option value="preparing">Preparing</option>
-                  <option value="ready">Ready</option>
-                  <option value="completed">Completed</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
+                  onChange={(val) => setKotStatusFilter(val)}
+                  ariaLabel="Filter KOT by stage"
+                  className="w-36"
+                  options={[
+                    { value: '', label: 'All KOT Stages' },
+                    { value: 'new', label: 'New' },
+                    { value: 'preparing', label: 'Preparing' },
+                    { value: 'ready', label: 'Ready' },
+                    { value: 'completed', label: 'Completed' },
+                    { value: 'cancelled', label: 'Cancelled' }
+                  ]}
+                />
                 <button
                   type="button"
                   disabled={kotsRefreshing}
@@ -821,18 +828,48 @@ export function OrdersPage() {
                 header: 'Items',
                 render: (kt) => (
                   <div className="flex flex-wrap gap-1 max-w-sm">
-                    {(kt.items || []).map((it: any) => (
-                      <span
-                        key={it.id}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-xs font-medium"
-                      >
-                        <strong className="text-orange-700">{it.quantity}×</strong>
-                        <span>
-                          {it.item_name}
-                          {it.variant_name ? ` (${it.variant_name})` : ''}
+                    {(kt.items || []).map((it: any) => {
+                      const isCancelled = it.status === 'cancelled';
+                      return (
+                        <span
+                          key={it.id}
+                          title={
+                            isCancelled && it.cancellation_reason
+                              ? `Cancelled: ${it.cancellation_reason}`
+                              : isCancelled
+                              ? 'Cancelled'
+                              : undefined
+                          }
+                          className={`inline-flex flex-wrap items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium border ${
+                            isCancelled
+                              ? 'bg-red-50 border-red-200 text-red-700'
+                              : 'bg-slate-100 border-transparent text-slate-800'
+                          }`}
+                        >
+                          <strong
+                            className={
+                              isCancelled ? 'text-red-500 line-through' : 'text-orange-700'
+                            }
+                          >
+                            {it.quantity}×
+                          </strong>
+                          <span className={isCancelled ? 'line-through decoration-red-500' : ''}>
+                            {it.item_name}
+                            {it.variant_name ? ` (${it.variant_name})` : ''}
+                          </span>
+                          {isCancelled && (
+                            <span className="px-1 rounded bg-red-600 text-white text-[9px] font-bold uppercase">
+                              Cancelled
+                            </span>
+                          )}
+                          {isCancelled && it.cancellation_reason && (
+                            <span className="text-[10px] font-semibold text-red-700">
+                              ({it.cancellation_reason})
+                            </span>
+                          )}
                         </span>
-                      </span>
-                    ))}
+                      );
+                    })}
                   </div>
                 )
               },
