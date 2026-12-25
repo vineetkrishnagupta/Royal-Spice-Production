@@ -198,7 +198,8 @@ export function TenantOrdersTab({ tenantId }: { tenantId: string }) {
                 { value: 'billed', label: 'Billed' },
                 { value: 'partially_paid', label: 'Partially Paid' },
                 { value: 'paid', label: 'Paid' },
-                { value: 'cancelled', label: 'Cancelled' }
+                { value: 'cancelled', label: 'Cancelled' },
+                { value: 'refunded', label: 'Refunded' }
               ]}
             />
             <button
@@ -273,8 +274,16 @@ export function TenantOrdersTab({ tenantId }: { tenantId: string }) {
                       >
                         {o.status.replace('_', ' ')}
                       </span>
-                      {o.is_payment_held && (
-                        <div className="text-[10px] font-semibold text-amber-700 mt-0.5">Held</div>
+                      {o.is_payment_held && Number(o.due_amount || 0) > 0 && (
+                        <div className="text-[10px] font-semibold text-amber-700 mt-0.5">On Hold</div>
+                      )}
+                      {Number(o.refunded_total || 0) > 0 && (
+                        <div className="text-[10px] font-semibold text-rose-700 mt-0.5">
+                          {Number(o.paid_amount || 0) > 0 &&
+                          Number(o.refunded_total || 0) >= Number(o.paid_amount || 0) - 0.009
+                            ? 'Refunded'
+                            : 'Partial Refund'}
+                        </div>
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">
