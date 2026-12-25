@@ -73,6 +73,7 @@ export interface PosSettingsConfig {
   menuGridDensity: 'compact' | 'comfortable' | 'large';
   showItemImagesOnPos: boolean;
   showSkuOnTiles: boolean;
+  showStationFilterOnPos: boolean;
   showKeyboardHints: boolean;
   showQuickNotesBar: boolean;
   showTableElapsedTimer: boolean;

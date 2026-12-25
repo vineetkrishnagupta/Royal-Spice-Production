@@ -306,6 +306,7 @@ export function PosPage() {
   });
 
   const [catFilter, setCatFilter] = useState('');
+  const [stationFilter, setStationFilter] = useState('');
   const [foodFilter, setFoodFilter] = useState('');
   const [search, setSearch] = useState('');
   const [floorFilter, setFloorFilter] = useState('');
@@ -1938,9 +1939,29 @@ export function PosPage() {
     await submitCancelReason(cancelReason);
   };
 
+  const showStationFilter = Boolean(posSettings?.showStationFilterOnPos);
+
+  const stationFilterOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const it of menuItems) {
+      const name = String(it?.kitchen_station || '').trim();
+      if (name && !map.has(name.toLowerCase())) {
+        map.set(name.toLowerCase(), name);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [menuItems]);
+
   const filteredMenu = useMemo(() => {
     return menuItems.filter((it) => {
       if (catFilter && it.category_id !== catFilter) return false;
+      if (
+        showStationFilter &&
+        stationFilter &&
+        String(it.kitchen_station || '').trim().toLowerCase() !== stationFilter.toLowerCase()
+      ) {
+        return false;
+      }
       if (foodFilter && it.food_type !== foodFilter) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
@@ -1948,7 +1969,7 @@ export function PosPage() {
       }
       return true;
     });
-  }, [menuItems, catFilter, foodFilter, search]);
+  }, [menuItems, catFilter, showStationFilter, stationFilter, foodFilter, search]);
 
   const holdBills = useMemo(() => {
     const map = new Map<string, any>();
@@ -2375,138 +2396,297 @@ export function PosPage() {
                   </p>
                 </div>
               ) : (
-                visibleItems.map((oi: any) => {
-                  const sentQty = Number(oi.kot_sent_qty || 0);
-                  const currentQty = Number(oi.quantity || 0);
-                  const kotComplete = sentQty >= currentQty;
-                  const isKitchenFired = sentQty > 0;
-                  const unsentDelta = Math.max(0, currentQty - sentQty);
-                  const unitWithMods = Number(oi.unit_price) + Number(oi.modifiers_unit_total || 0);
-                  const rowPending = Boolean(oi._optimistic);
-                  const rowSyncing = Boolean(oi._syncing);
-                  const canDec =
-                    canEditTicketItems &&
-                    !rowPending &&
-                    (isKitchenFired ? currentQty > sentQty : currentQty >= 1);
-                  const canInc = canEditTicketItems && !rowPending;
-                  const canRemove = canEditTicketItems && !rowPending;
-                  return (
-                    <div
-                      key={oi.id}
-                      className={`px-3 py-1.5 flex items-center justify-between gap-2 transition-colors ${
-                        rowPending
-                          ? 'bg-orange-50/50'
-                          : 'bg-white hover:bg-slate-50/70'
-                      }`}
-                    >
-                      {/* Left: Dish Title + Sub-rate + KOT Badge (+ optional modifiers/notes) */}
-                      <div className="min-w-0 flex-1">
-                        <div className="font-bold text-xs sm:text-[13px] text-slate-900 leading-tight truncate">
-                          {oi.item_name_snapshot}
-                          {oi.variant_name_snapshot ? ` (${oi.variant_name_snapshot})` : ''}
-                        </div>
-                        <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
-                          <span className="text-[11px] font-medium text-slate-500 tabular-nums whitespace-nowrap">
-                            {formatInr(unitWithMods)}
-                          </span>
-                          {rowPending || rowSyncing ? (
-                            <span className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1 py-px rounded border bg-amber-50 border-amber-200 text-amber-800 whitespace-nowrap">
-                              <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                              Save
-                            </span>
-                          ) : kotComplete ? (
-                            <span className="text-[9px] font-bold px-1 py-px rounded border tabular-nums bg-emerald-50 border-emerald-200 text-emerald-700 whitespace-nowrap">
-                              KOT {sentQty}/{currentQty}
-                            </span>
-                          ) : isKitchenFired ? (
-                            <span className="text-[9px] font-bold px-1 py-px rounded border tabular-nums bg-sky-50 border-sky-200 text-sky-800 whitespace-nowrap">
-                              KOT {sentQty}/{currentQty} (+{unsentDelta})
-                            </span>
-                          ) : (
-                            <span className="text-[9px] font-bold px-1 py-px rounded border tabular-nums bg-amber-50 border-amber-200 text-amber-900 whitespace-nowrap">
-                              0/{currentQty}
-                            </span>
-                          )}
-                        </div>
-                        {(oi.modifiers?.length > 0 || oi.item_notes) && (
-                          <div className="text-[10px] text-slate-500 truncate mt-0.5">
-                            {oi.modifiers?.length > 0 && `+ ${oi.modifiers.map((m: any) => m.option_name).join(', ')}`}
-                            {oi.modifiers?.length > 0 && oi.item_notes ? ' · ' : ''}
-                            {oi.item_notes && <span className="text-orange-700 italic">{oi.item_notes}</span>}
-                          </div>
-                        )}
+                (() => {
+                  const renderModifiersLine = (oi: any) => {
+                    if (!(oi.modifiers?.length > 0 || oi.item_notes)) return null;
+                    return (
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5 leading-snug">
+                        {oi.modifiers?.length > 0 &&
+                          oi.modifiers.map((m: any, mIdx: number) => (
+                            <React.Fragment key={m.id || mIdx}>
+                              {mIdx > 0 && <span className="text-slate-300"> · </span>}
+                              {m.modifier_name ? (
+                                <>
+                                  <span className="font-semibold text-slate-700">{m.modifier_name}:</span>{' '}
+                                  <span>{m.option_name}</span>
+                                </>
+                              ) : (
+                                <span>{m.option_name}</span>
+                              )}
+                            </React.Fragment>
+                          ))}
+                        {oi.modifiers?.length > 0 && oi.item_notes ? ' · ' : ''}
+                        {oi.item_notes && <span className="text-orange-700 italic">{oi.item_notes}</span>}
                       </div>
+                    );
+                  };
 
-                      {/* Right: Compact Stepper + Line Total + Void/Remove */}
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {!orderClosed && (
-                          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 gap-0.5">
+                  const renderItemRow = (
+                    oi: any,
+                    opts?: {
+                      rowKey?: string;
+                      displayQty?: number;
+                      displayTotal?: number;
+                      isSplitFiredSlice?: boolean;
+                      isUnsentDeltaSlice?: boolean;
+                    }
+                  ) => {
+                    const sentQty = Number(oi.kot_sent_qty || 0);
+                    const currentQty = Number(oi.quantity || 0);
+                    const isKitchenFired = sentQty > 0;
+                    const displayQty = opts?.displayQty ?? currentQty;
+                    const displayTotal = opts?.displayTotal ?? Number(oi.line_total || 0);
+                    const unitWithMods = Number(oi.unit_price) + Number(oi.modifiers_unit_total || 0);
+                    const rowPending = Boolean(oi._optimistic);
+                    const rowSyncing = Boolean(oi._syncing);
+                    const canDec =
+                      !opts?.isSplitFiredSlice &&
+                      canEditTicketItems &&
+                      !rowPending &&
+                      (opts?.isUnsentDeltaSlice
+                        ? displayQty >= 1
+                        : isKitchenFired
+                        ? currentQty > sentQty
+                        : currentQty >= 1);
+                    const canInc = !opts?.isSplitFiredSlice && canEditTicketItems && !rowPending;
+                    const canRemove = canEditTicketItems && !rowPending;
+                    const removeIsVoid = isKitchenFired && !opts?.isUnsentDeltaSlice;
+
+                    return (
+                      <div
+                        key={opts?.rowKey || oi.id}
+                        className={`px-3 py-1.5 flex items-center justify-between gap-2 transition-colors ${
+                          rowPending ? 'bg-orange-50/50' : 'bg-white hover:bg-slate-50/70'
+                        }`}
+                      >
+                        {/* Left: Dish Title + Sub-rate (+ modifiers/notes) */}
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-xs sm:text-[13px] text-slate-900 leading-tight truncate">
+                            {oi.item_name_snapshot}
+                            {oi.variant_name_snapshot ? ` (${oi.variant_name_snapshot})` : ''}
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                            <span className="text-[11px] font-medium text-slate-500 tabular-nums whitespace-nowrap">
+                              {formatInr(unitWithMods)}
+                            </span>
+                            {(rowPending || rowSyncing) && (
+                              <span className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1 py-px rounded border bg-amber-50 border-amber-200 text-amber-800 whitespace-nowrap">
+                                <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                Save
+                              </span>
+                            )}
+                          </div>
+                          {renderModifiersLine(oi)}
+                        </div>
+
+                        {/* Right: Compact Stepper + Line Total + Void/Remove */}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {!orderClosed && (
+                            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 gap-0.5">
+                              <button
+                                type="button"
+                                disabled={!canDec}
+                                onClick={() => handleQtyDelta(oi, -1)}
+                                className="w-6 h-6 rounded-md bg-white text-slate-700 hover:bg-slate-50 shadow-2xs disabled:bg-transparent disabled:shadow-none disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
+                                aria-label="Decrease quantity"
+                                title={
+                                  orderBilled
+                                    ? 'Reopen bill to modify quantity'
+                                    : opts?.isSplitFiredSlice || (isKitchenFired && currentQty <= sentQty)
+                                    ? 'Already sent to kitchen — use Void button to cancel'
+                                    : 'Decrease quantity'
+                                }
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
+                              <span className="min-w-[20px] text-center text-xs font-extrabold tabular-nums text-slate-900">
+                                {displayQty}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={!canInc}
+                                onClick={() => handleQtyDelta(oi, 1)}
+                                className="w-6 h-6 rounded-md bg-white text-slate-700 hover:bg-slate-50 shadow-2xs disabled:bg-transparent disabled:shadow-none disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
+                                aria-label="Increase quantity"
+                                title={orderBilled ? 'Reopen bill to add quantity' : 'Add 1 more'}
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                            </div>
+                          )}
+
+                          <div className="min-w-[58px] text-right font-extrabold text-xs text-slate-900 tabular-nums">
+                            {formatInr(displayTotal)}
+                          </div>
+
+                          {!orderClosed && (
                             <button
                               type="button"
-                              disabled={!canDec}
-                              onClick={() => handleQtyDelta(oi, -1)}
-                              className="w-6 h-6 rounded-md bg-white text-slate-700 hover:bg-slate-50 shadow-2xs disabled:bg-transparent disabled:shadow-none disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
-                              aria-label="Decrease quantity"
+                              disabled={!canRemove}
+                              onClick={() =>
+                                opts?.isUnsentDeltaSlice
+                                  ? handleQtyDelta(oi, -displayQty)
+                                  : handleRemoveItem(oi)
+                              }
+                              className={`w-6 h-6 rounded-lg border transition-colors flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed ${
+                                removeIsVoid
+                                  ? 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
+                                  : 'border-slate-200 bg-white text-slate-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50'
+                              }`}
                               title={
                                 orderBilled
-                                  ? 'Reopen bill to modify quantity'
-                                  : isKitchenFired && currentQty <= sentQty
-                                  ? 'Already sent to kitchen — use Void button to cancel'
-                                  : 'Decrease quantity'
+                                  ? 'Reopen bill to remove item'
+                                  : removeIsVoid
+                                  ? 'Void / Cancel kitchen-fired item'
+                                  : opts?.isUnsentDeltaSlice
+                                  ? 'Remove unsent extra quantity'
+                                  : 'Remove unsent item'
                               }
+                              aria-label={removeIsVoid ? 'Void kitchen item' : 'Remove item'}
                             >
-                              <Minus className="w-3 h-3" />
+                              {removeIsVoid ? (
+                                <Ban className="w-3 h-3" />
+                              ) : (
+                                <Trash2 className="w-3 h-3" />
+                              )}
                             </button>
-                            <span className="min-w-[20px] text-center text-xs font-extrabold tabular-nums text-slate-900">
-                              {oi.quantity}
-                            </span>
-                            <button
-                              type="button"
-                              disabled={!canInc}
-                              onClick={() => handleQtyDelta(oi, 1)}
-                              className="w-6 h-6 rounded-md bg-white text-slate-700 hover:bg-slate-50 shadow-2xs disabled:bg-transparent disabled:shadow-none disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
-                              aria-label="Increase quantity"
-                              title={orderBilled ? 'Reopen bill to add quantity' : 'Add 1 more'}
-                            >
-                              <Plus className="w-3 h-3" />
-                            </button>
-                          </div>
-                        )}
-
-                        <div className="min-w-[58px] text-right font-extrabold text-xs text-slate-900 tabular-nums">
-                          {formatInr(oi.line_total)}
+                          )}
                         </div>
-
-                        {!orderClosed && (
-                          <button
-                            type="button"
-                            disabled={!canRemove}
-                            onClick={() => handleRemoveItem(oi)}
-                            className={`w-6 h-6 rounded-lg border transition-colors flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed ${
-                              isKitchenFired
-                                ? 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
-                                : 'border-slate-200 bg-white text-slate-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50'
-                            }`}
-                            title={
-                              orderBilled
-                                ? 'Reopen bill to remove item'
-                                : isKitchenFired
-                                ? 'Void / Cancel kitchen-fired item'
-                                : 'Remove unsent item'
-                            }
-                            aria-label={isKitchenFired ? 'Void kitchen item' : 'Remove item'}
-                          >
-                            {isKitchenFired ? (
-                              <Ban className="w-3 h-3" />
-                            ) : (
-                              <Trash2 className="w-3 h-3" />
-                            )}
-                          </button>
-                        )}
                       </div>
-                    </div>
+                    );
+                  };
+
+                  const activeKots = Array.isArray(committedOrder?.kotTickets)
+                    ? committedOrder.kotTickets.filter((kt: any) => kt.status !== 'cancelled')
+                    : [];
+
+                  if (activeKots.length === 0) {
+                    return visibleItems.map((oi: any) => renderItemRow(oi));
+                  }
+
+                  const itemById = new Map<string, any>(visibleItems.map((oi: any) => [oi.id, oi]));
+                  const kotSliceCounts = new Map<string, number>();
+                  const latestKotIndexByItem = new Map<string, number>();
+
+                  activeKots.forEach((kt: any, ktIdx: number) => {
+                    for (const ki of kt.items || []) {
+                      if (ki.status === 'cancelled' || !ki.order_item_id) continue;
+                      if (!itemById.has(ki.order_item_id)) continue;
+                      kotSliceCounts.set(
+                        ki.order_item_id,
+                        (kotSliceCounts.get(ki.order_item_id) || 0) + 1
+                      );
+                      latestKotIndexByItem.set(ki.order_item_id, ktIdx);
+                    }
+                  });
+
+                  const referencedItemIds = new Set<string>(kotSliceCounts.keys());
+
+                  const pendingRows = visibleItems.filter((oi: any) => {
+                    const unsent = Number(oi.quantity || 0) - Number(oi.kot_sent_qty || 0);
+                    return unsent > 0 || !referencedItemIds.has(oi.id);
+                  });
+
+                  const groups = activeKots
+                    .map((kt: any, ktIdx: number) => {
+                      const rows = (kt.items || [])
+                        .filter(
+                          (ki: any) =>
+                            ki.status !== 'cancelled' &&
+                            ki.order_item_id &&
+                            itemById.has(ki.order_item_id)
+                        )
+                        .map((ki: any) => {
+                          const oi = itemById.get(ki.order_item_id);
+                          const currentQty = Number(oi.quantity || 0);
+                          const kotQty = Number(ki.quantity || 0);
+                          const hasUnsentExtra = currentQty > Number(oi.kot_sent_qty || 0);
+                          const isMultiKotItem = (kotSliceCounts.get(oi.id) || 0) > 1;
+                          const isLatestKotSlice = latestKotIndexByItem.get(oi.id) === ktIdx;
+                          const unitShare =
+                            currentQty > 0 ? Number(oi.line_total || 0) / currentQty : 0;
+                          const isSplitFiredSlice = hasUnsentExtra || (isMultiKotItem && !isLatestKotSlice);
+                          return {
+                            oi,
+                            rowKey: `${kt.id}-${ki.id}`,
+                            displayQty: kotQty,
+                            displayTotal:
+                              isMultiKotItem || hasUnsentExtra
+                                ? unitShare * kotQty
+                                : Number(oi.line_total || 0),
+                            isSplitFiredSlice
+                          };
+                        });
+
+                      return {
+                        id: kt.id,
+                        label: `KOT-${ktIdx + 1}`,
+                        meta: [kt.kot_number, kt.station_name].filter(Boolean).join(' · '),
+                        rows
+                      };
+                    })
+                    .filter((g: any) => g.rows.length > 0);
+
+                  if (groups.length === 0) {
+                    return visibleItems.map((oi: any) => renderItemRow(oi));
+                  }
+
+                  return (
+                    <>
+                      {groups.map((group: any) => (
+                        <React.Fragment key={group.id}>
+                          <div className="px-3 py-1.5 bg-slate-50 border-y first:border-t-0 border-slate-200/80 flex items-center justify-between gap-2">
+                            <span className="text-xs font-extrabold tracking-tight text-slate-800">
+                              {group.label}
+                            </span>
+                            {group.meta && (
+                              <span className="text-[10px] font-medium text-slate-400 truncate">
+                                {group.meta}
+                              </span>
+                            )}
+                          </div>
+                          {group.rows.map((r: any) =>
+                            renderItemRow(r.oi, {
+                              rowKey: r.rowKey,
+                              displayQty: r.displayQty,
+                              displayTotal: r.displayTotal,
+                              isSplitFiredSlice: r.isSplitFiredSlice
+                            })
+                          )}
+                        </React.Fragment>
+                      ))}
+
+                      {pendingRows.length > 0 && (
+                        <>
+                          <div className="px-3 py-1.5 bg-amber-50/80 border-y border-amber-200/70 flex items-center justify-between gap-2">
+                            <span className="text-xs font-extrabold tracking-tight text-amber-900">
+                              Pending KOT
+                            </span>
+                            <span className="text-[10px] font-semibold text-amber-700">
+                              Not sent yet
+                            </span>
+                          </div>
+                          {pendingRows.map((oi: any) => {
+                            const sentQty = Number(oi.kot_sent_qty || 0);
+                            const currentQty = Number(oi.quantity || 0);
+                            const isDeltaSlice = sentQty > 0 && referencedItemIds.has(oi.id);
+                            const unsentQty = isDeltaSlice ? Math.max(0, currentQty - sentQty) : currentQty;
+                            const unitShare =
+                              currentQty > 0 ? Number(oi.line_total || 0) / currentQty : 0;
+                            return renderItemRow(oi, {
+                              rowKey: isDeltaSlice ? `pending-${oi.id}` : oi.id,
+                              displayQty: unsentQty,
+                              displayTotal: isDeltaSlice
+                                ? unitShare * unsentQty
+                                : Number(oi.line_total || 0),
+                              isUnsentDeltaSlice: isDeltaSlice
+                            });
+                          })}
+                        </>
+                      )}
+                    </>
                   );
-                })
+                })()
               )}
             </div>
 
@@ -3411,6 +3591,22 @@ export function PosPage() {
                   )}
                 </div>
 
+                {showStationFilter && (
+                  <select
+                    value={stationFilter}
+                    onChange={(e) => setStationFilter(e.target.value)}
+                    aria-label="Filter by Kitchen Station"
+                    className="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 shrink-0"
+                  >
+                    <option value="">All Stations</option>
+                    {stationFilterOptions.map((stName) => (
+                      <option key={stName} value={stName}>
+                        {stName}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
                 <div className="w-full sm:w-auto inline-flex items-center p-1 rounded-xl bg-white border border-slate-200 max-w-full overflow-x-auto">
                   {[
                     { value: '', label: 'All', dot: '' },
@@ -3540,12 +3736,13 @@ export function PosPage() {
                   <div className="flex-1 rounded-2xl border border-dashed border-slate-200 p-8 text-center flex flex-col items-center justify-center gap-2 min-h-[220px]">
                     <Search className="w-6 h-6 text-slate-300" />
                     <div className="text-sm font-bold text-slate-700">No items match your filter</div>
-                    {(search || catFilter || foodFilter) && (
+                    {(search || catFilter || (showStationFilter && stationFilter) || foodFilter) && (
                       <button
                         type="button"
                         onClick={() => {
                           setSearch('');
                           setCatFilter('');
+                          setStationFilter('');
                           setFoodFilter('');
                         }}
                         className="mt-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700"

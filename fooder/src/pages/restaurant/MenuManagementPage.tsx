@@ -67,6 +67,7 @@ export function MenuManagementPage() {
   );
 
   const [catFilter, setCatFilter] = useState('');
+  const [stationFilter, setStationFilter] = useState('');
   const [foodFilter, setFoodFilter] = useState('');
   const [gstFilter, setGstFilter] = useState('');
 
@@ -476,8 +477,31 @@ export function MenuManagementPage() {
     }
   };
 
+  const stationFilterOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const st of kitchenStations) {
+      const name = String(st?.name || '').trim();
+      if (name && !map.has(name.toLowerCase())) {
+        map.set(name.toLowerCase(), name);
+      }
+    }
+    for (const it of items) {
+      const name = String(it?.kitchen_station || '').trim();
+      if (name && !map.has(name.toLowerCase())) {
+        map.set(name.toLowerCase(), name);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [kitchenStations, items]);
+
   const filteredItems = items.filter((it) => {
     if (catFilter && it.category_id !== catFilter) return false;
+    if (
+      stationFilter &&
+      String(it.kitchen_station || '').trim().toLowerCase() !== stationFilter.toLowerCase()
+    ) {
+      return false;
+    }
     if (foodFilter && it.food_type !== foodFilter) return false;
     if (gstFilter === 'inclusive' && !it.tax_inclusive) return false;
     if (gstFilter === 'exclusive' && Boolean(it.tax_inclusive)) return false;
@@ -668,6 +692,18 @@ export function MenuManagementPage() {
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={stationFilter}
+                  onChange={(e) => setStationFilter(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm"
+                >
+                  <option value="">All Stations</option>
+                  {stationFilterOptions.map((stName) => (
+                    <option key={stName} value={stName}>
+                      {stName}
                     </option>
                   ))}
                 </select>

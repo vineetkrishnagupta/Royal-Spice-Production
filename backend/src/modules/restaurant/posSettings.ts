@@ -9,6 +9,7 @@ export interface PosSettingsConfig {
   menuGridDensity: 'compact' | 'comfortable' | 'large';
   showItemImagesOnPos: boolean;
   showSkuOnTiles: boolean;
+  showStationFilterOnPos: boolean;
   showKeyboardHints: boolean;
   showQuickNotesBar: boolean;
   showTableElapsedTimer: boolean;
@@ -35,6 +36,7 @@ export const DEFAULT_POS_SETTINGS: PosSettingsConfig = {
   menuGridDensity: 'compact',
   showItemImagesOnPos: false,
   showSkuOnTiles: false,
+  showStationFilterOnPos: false,
   showKeyboardHints: true,
   showQuickNotesBar: true,
   showTableElapsedTimer: true,
@@ -61,6 +63,7 @@ export const PosSettingsSchema = z.object({
   menuGridDensity: z.enum(['compact', 'comfortable', 'large']).default('compact'),
   showItemImagesOnPos: z.boolean().default(false),
   showSkuOnTiles: z.boolean().default(false),
+  showStationFilterOnPos: z.boolean().default(false),
   showKeyboardHints: z.boolean().default(true),
   showQuickNotesBar: z.boolean().default(true),
   showTableElapsedTimer: z.boolean().default(true),
