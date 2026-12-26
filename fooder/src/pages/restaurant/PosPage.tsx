@@ -33,6 +33,7 @@ import {
 import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Modal } from '../../components/ui/Modal';
+import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { Select } from '../../components/ui/Select';
 import { ResizeHandle, useResizablePanel } from '../../components/ui/Resizable';
 import {
@@ -108,6 +109,7 @@ interface LocalDraftState {
   discountValue: number;
   discountReason: string | null;
   serviceChargeOverride: boolean | null;
+  serviceChargePercentOverride: number | null;
   packagingChargeOverride: number | null;
   deliveryChargeOverride: number | null;
   items: DraftLineItem[];
@@ -146,6 +148,11 @@ function hydrateLocalDraftFromServer(srv: any, fallbackTaxMode: 'cgst_sgst' | 'i
       srv?.service_charge_override === true || srv?.service_charge_override === false
         ? srv.service_charge_override
         : null,
+    serviceChargePercentOverride:
+      srv?.service_charge_percent_override !== null &&
+      srv?.service_charge_percent_override !== undefined
+        ? Number(srv.service_charge_percent_override)
+        : null,
     packagingChargeOverride:
       srv?.packaging_charge_override !== null && srv?.packaging_charge_override !== undefined
         ? Number(srv.packaging_charge_override)
@@ -180,8 +187,8 @@ function getInitialPosWorkspace() {
   const activeOrds = api.peek<{ items: any[] }>('/orders?activeOnly=true&limit=100');
   const draftsPeek = api.peek<any[]>('/pos-drafts');
   const heldOrds = api.peek<{ items: any[] }>('/orders?heldOnly=true&limit=100');
-  const takeawayRes = api.peek<{ items: any[]; total?: number }>('/orders?orderType=takeaway&limit=100');
-  const deliveryRes = api.peek<{ items: any[]; total?: number }>('/orders?orderType=delivery&limit=100');
+  const takeawayRes = api.peek<{ items: any[]; total?: number }>('/orders?orderType=takeaway&activeOnly=true&limit=100');
+  const deliveryRes = api.peek<{ items: any[]; total?: number }>('/orders?orderType=delivery&activeOnly=true&limit=100');
   const custs = api.peek<{ items: any[]; total?: number }>('/customers?status=active&limit=40');
 
   const takeawayItems = takeawayRes?.items || [];
@@ -220,7 +227,9 @@ function getApplicableOrderCharges(
     (Boolean(billingSettings?.serviceChargeEnabled) &&
       (!billingSettings?.serviceChargeDineInOnly || orderType === 'dine_in')) ||
     order?.service_charge_override === true ||
-    order?.service_charge_override === false;
+    order?.service_charge_override === false ||
+    (order?.service_charge_percent_override !== null &&
+      order?.service_charge_percent_override !== undefined);
   const showPackaging =
     (Boolean(billingSettings?.packagingChargeEnabled) &&
       (billingSettings?.packagingChargeApplyTo === 'all' ||
@@ -366,10 +375,15 @@ export function PosPage() {
   const [chargesModalOpen, setChargesModalOpen] = useState(false);
   const [chargesSaving, setChargesSaving] = useState(false);
   const [chargeForm, setChargeForm] = useState<{
-    serviceMode: 'default' | 'enabled' | 'waived';
+    servicePercentOverride: string;
     packagingOverride: string;
     deliveryOverride: string;
-  }>({ serviceMode: 'default', packagingOverride: '', deliveryOverride: '' });
+  }>({ servicePercentOverride: '', packagingOverride: '', deliveryOverride: '' });
+  const [chargeErrors, setChargeErrors] = useState<{
+    service?: string;
+    packaging?: string;
+    delivery?: string;
+  }>({});
 
   // Transfer / Merge Table Modal
   const [transferModalOpen, setTransferModalOpen] = useState(false);
@@ -474,6 +488,7 @@ export function PosPage() {
         discountValue: snapshot.discountValue,
         discountReason: snapshot.discountReason,
         serviceChargeOverride: snapshot.serviceChargeOverride,
+        serviceChargePercentOverride: snapshot.serviceChargePercentOverride,
         packagingChargeOverride: snapshot.packagingChargeOverride,
         deliveryChargeOverride: snapshot.deliveryChargeOverride,
         items: snapshot.items.map((it) => ({
@@ -532,6 +547,7 @@ export function PosPage() {
       discountValue: 0,
       discountReason: null,
       serviceChargeOverride: null,
+      serviceChargePercentOverride: null,
       packagingChargeOverride: null,
       deliveryChargeOverride: null,
       items: []
@@ -590,8 +606,8 @@ export function PosPage() {
         api.get<{ items: any[] }>('/orders?activeOnly=true&limit=100', liveOpts),
         api.get<any[]>('/pos-drafts', liveOpts).catch(() => []),
         api.get<{ items: any[] }>('/orders?heldOnly=true&limit=100', liveOpts).catch(() => ({ items: [] })),
-        api.get<{ items: any[]; total?: number }>('/orders?orderType=takeaway&limit=100', liveOpts),
-        api.get<{ items: any[]; total?: number }>('/orders?orderType=delivery&limit=100', liveOpts),
+        api.get<{ items: any[]; total?: number }>('/orders?orderType=takeaway&activeOnly=true&limit=100', liveOpts),
+        api.get<{ items: any[]; total?: number }>('/orders?orderType=delivery&activeOnly=true&limit=100', liveOpts),
         api.get<{ items: any[]; total?: number }>('/customers?status=active&limit=40', staticOpts).catch(() => ({
           items: [],
           total: 0
@@ -668,6 +684,7 @@ export function PosPage() {
         discountValue: 0,
         discountReason: null,
         serviceChargeOverride: null,
+        serviceChargePercentOverride: null,
         packagingChargeOverride: null,
         deliveryChargeOverride: null,
         items: []
@@ -747,14 +764,20 @@ export function PosPage() {
       const postDiscBase = Math.max(0, subtotal - billDiscAmt);
       let serviceChargeAmt = 0;
       if (subtotal > 0) {
-        const svcPct = Number(billingSettings?.serviceChargePercent || 0);
-        const svcAllowed =
-          draftObj.serviceChargeOverride === true
-            ? true
-            : draftObj.serviceChargeOverride === false
-            ? false
-            : Boolean(billingSettings?.serviceChargeEnabled) &&
-              (!billingSettings?.serviceChargeDineInOnly || effectiveOrderType === 'dine_in');
+        const hasSvcPctOv =
+          draftObj.serviceChargePercentOverride !== null &&
+          draftObj.serviceChargePercentOverride !== undefined;
+        const svcPct = hasSvcPctOv
+          ? Math.max(0, Number(draftObj.serviceChargePercentOverride))
+          : Number(billingSettings?.serviceChargePercent || 0);
+        const svcAllowed = hasSvcPctOv
+          ? svcPct > 0
+          : draftObj.serviceChargeOverride === true
+          ? true
+          : draftObj.serviceChargeOverride === false
+          ? false
+          : Boolean(billingSettings?.serviceChargeEnabled) &&
+            (!billingSettings?.serviceChargeDineInOnly || effectiveOrderType === 'dine_in');
         if (svcAllowed && svcPct > 0 && postDiscBase > 0) {
           serviceChargeAmt = Number(((postDiscBase * svcPct) / 100).toFixed(2));
         }
@@ -830,6 +853,7 @@ export function PosPage() {
         bill_discount_total: billDiscAmt.toFixed(2),
         discount_amount: billDiscAmt.toFixed(2),
         service_charge_override: draftObj.serviceChargeOverride,
+        service_charge_percent_override: draftObj.serviceChargePercentOverride,
         packaging_charge_override: draftObj.packagingChargeOverride,
         delivery_charge_override: draftObj.deliveryChargeOverride,
         subtotal: subtotal.toFixed(2),
@@ -936,14 +960,20 @@ export function PosPage() {
     let serviceChargeAmt = 0;
     if (subtotal > 0) {
       if (base._optimistic || pendingOps.length > 0) {
-        const svcPct = Number(billingSettings?.serviceChargePercent || 0);
-        const svcAllowed =
-          base.service_charge_override === true
-            ? true
-            : base.service_charge_override === false
-            ? false
-            : Boolean(billingSettings?.serviceChargeEnabled) &&
-              (!billingSettings?.serviceChargeDineInOnly || effectiveOrderType === 'dine_in');
+        const hasSvcPctOv =
+          base.service_charge_percent_override !== null &&
+          base.service_charge_percent_override !== undefined;
+        const svcPct = hasSvcPctOv
+          ? Math.max(0, Number(base.service_charge_percent_override))
+          : Number(billingSettings?.serviceChargePercent || 0);
+        const svcAllowed = hasSvcPctOv
+          ? svcPct > 0
+          : base.service_charge_override === true
+          ? true
+          : base.service_charge_override === false
+          ? false
+          : Boolean(billingSettings?.serviceChargeEnabled) &&
+            (!billingSettings?.serviceChargeDineInOnly || effectiveOrderType === 'dine_in');
         if (svcAllowed && svcPct > 0 && postDiscBase > 0) {
           serviceChargeAmt = Number(((postDiscBase * svcPct) / 100).toFixed(2));
         }
@@ -1177,6 +1207,7 @@ export function PosPage() {
           discountValue: 0,
           discountReason: null,
           serviceChargeOverride: null,
+          serviceChargePercentOverride: null,
           packagingChargeOverride: null,
           deliveryChargeOverride: null,
           items: []
@@ -1218,6 +1249,7 @@ export function PosPage() {
             discountValue: 0,
             discountReason: null,
             serviceChargeOverride: null,
+            serviceChargePercentOverride: null,
             packagingChargeOverride: null,
             deliveryChargeOverride: null,
             items: []
@@ -1780,6 +1812,7 @@ export function PosPage() {
             discountValue: currentDraft!.discountValue,
             discountReason: currentDraft!.discountReason,
             serviceChargeOverride: currentDraft!.serviceChargeOverride,
+            serviceChargePercentOverride: currentDraft!.serviceChargePercentOverride,
             packagingChargeOverride: currentDraft!.packagingChargeOverride,
             deliveryChargeOverride: currentDraft!.deliveryChargeOverride,
             items: currentDraft!.items.map((it) => ({
@@ -2075,6 +2108,7 @@ export function PosPage() {
     const q = tdSearch.trim().toLowerCase();
     const serialQ = q.replace(/^#/, '');
     return tdOrders.filter((o) => {
+      if (['paid', 'cancelled'].includes(o.status)) return false;
       if (tdFilter === 'takeaway' && o.order_type !== 'takeaway') return false;
       if (tdFilter === 'delivery' && o.order_type !== 'delivery') return false;
       if (q) {
@@ -2119,11 +2153,12 @@ export function PosPage() {
   const posTicketPanel =
     posView === 'menu' ? (
       <>
-        {/* Ticket Header */}
-        <div className="min-h-[58px] px-3.5 py-2.5 sm:px-4 border-b border-slate-200 bg-slate-50/60 flex items-center justify-between gap-2 shrink-0">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-extrabold text-base text-slate-900 truncate">
+        {/* Ticket Header (2 aligned rows: Title + Actions on row 1, Meta + Loading on row 2) */}
+        <div className="min-h-[60px] lg:h-16 lg:py-0 px-3.5 py-2 sm:px-4 border-b border-slate-200 bg-slate-50/60 flex flex-col justify-center gap-0.5 shrink-0">
+          {/* Row 1: Order # / Draft + Status Badge | Quick Icons + 3-dot Menu */}
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <span className="font-extrabold text-[15px] sm:text-base text-slate-900 truncate leading-tight">
                 {committedOrder
                   ? committedOrder.order_number
                   : pendingOrderLabel
@@ -2140,42 +2175,248 @@ export function PosPage() {
               </span>
               {committedOrder ? (
                 <>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-orange-100 text-orange-800 shrink-0">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-orange-100 text-orange-800 shrink-0 leading-none">
                     {String(committedOrder.status || '').replace('_', ' ')}
                   </span>
                   {committedOrder.is_payment_held && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-800 shrink-0">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-800 shrink-0 leading-none">
                       <PauseCircle className="w-3 h-3" /> Hold
                     </span>
                   )}
                 </>
               ) : (
                 <span
-                  className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-200 text-slate-700 shrink-0"
+                  className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-200 text-slate-700 shrink-0 leading-none"
                   title="Temp draft — order number and invoice are generated only on KOT / Bill"
                 >
                   Draft
                 </span>
               )}
-              {(orderLoading || busy || isOrderSyncing || draftSaveState === 'saving') && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 shrink-0">
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                  {orderLoading
-                    ? 'Loading'
-                    : checkoutMode === 'kot'
-                    ? 'Sending KOT...'
-                    : checkoutMode === 'bill'
-                    ? 'Creating Bill...'
-                    : 'Saving...'}
-                </span>
-              )}
               {!committedOrder && draftSaveState === 'error' && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-100 text-rose-700 shrink-0">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-100 text-rose-700 shrink-0 leading-none">
                   Local Draft
                 </span>
               )}
             </div>
-            <div className="text-[11px] font-semibold text-slate-500 uppercase truncate mt-0.5">
+
+            <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+              {selectedOrder &&
+                (() => {
+                  const chargeVis = getApplicableOrderCharges(selectedOrder, billingSettings);
+                  const canOpenCharges =
+                    hasPermission('pos:update_order', 'pos:create_order') &&
+                    canEditTicketItems &&
+                    chargeVis.hasAny;
+                  const canEditCust = !orderClosed && hasPermission('pos:update_order');
+                  const hasPayments = Boolean(
+                    committedOrder && Number(committedOrder.paid_amount || 0) > 0.009
+                  );
+                  const canCancelCommitted = Boolean(
+                    committedOrder &&
+                      !isOrderSyncing &&
+                      hasPermission('pos:cancel_order') &&
+                      committedOrder.status !== 'cancelled' &&
+                      (!hasPayments || hasPermission('billing:refund_void'))
+                  );
+                  const canTransfer = Boolean(
+                    committedOrder &&
+                      !isOrderSyncing &&
+                      committedOrder.order_type === 'dine_in' &&
+                      hasPermission('pos:transfer_merge_table')
+                  );
+                  const hasDisc = Number(selectedOrder.discount_amount) > 0;
+
+                  return (
+                    <>
+                      {committedOrder && !isOrderSyncing && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPrintState({ open: true, type: 'token', data: committedOrder })
+                          }
+                          title="Print Order Token"
+                          aria-label="Print Order Token"
+                          className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 transition-colors"
+                        >
+                          <Ticket className="w-4 h-4" />
+                        </button>
+                      )}
+
+                      {canCancelCommitted && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!hasPayments && posSettings?.confirmBeforeCancelOrder === false) {
+                              void submitCancelReason('Cancelled from POS');
+                            } else {
+                              setCancelModalOpen(true);
+                            }
+                          }}
+                          title={hasPayments ? 'Cancel Order & Refund' : 'Cancel Order'}
+                          aria-label={hasPayments ? 'Cancel Order & Refund' : 'Cancel Order'}
+                          className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-red-500 hover:bg-red-50 hover:text-red-600 transition-colors"
+                        >
+                          <XCircle className="w-4 h-4" />
+                        </button>
+                      )}
+
+                      {!committedOrder && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            setDeleteDraftTarget({
+                              id: activeDraft?.id || '__temp_draft__',
+                              order_type: activeDraft?.orderType || orderType,
+                              table_id: activeDraft?.tableId || selectedTableId || null,
+                              table_number: selectedTableObj?.table_number || null,
+                              grand_total: selectedOrder.grand_total
+                            })
+                          }
+                          title="Discard Draft"
+                          aria-label="Discard Draft"
+                          className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-red-500 hover:bg-red-50 hover:text-red-600 transition-colors disabled:opacity-40"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+
+                      <RowActionsMenu
+                        label="Order options"
+                        orientation="vertical"
+                        triggerClassName="w-7 h-7 rounded-lg text-slate-600 hover:bg-slate-200/70 hover:text-slate-900"
+                        items={[
+                          {
+                            key: 'customer',
+                            label:
+                              selectedOrder.customer_id || selectedOrder.customer_name
+                                ? 'Change Customer / Note'
+                                : 'Add Customer / Note',
+                            icon: <UserPlus className="w-3.5 h-3.5" />,
+                            disabled: busy || isOrderSyncing,
+                            hidden: !canEditCust,
+                            onClick: openCustomerModal
+                          },
+                          {
+                            key: 'discount',
+                            label: hasDisc
+                              ? `Edit Discount (-${formatInr(selectedOrder.discount_amount)})`
+                              : 'Add Discount',
+                            icon: <Tag className="w-3.5 h-3.5" />,
+                            disabled: busy || isOrderSyncing || !canEditTicketItems,
+                            hidden: !hasPermission('pos:apply_discount'),
+                            onClick: () => setDiscountModalOpen(true)
+                          },
+                          {
+                            key: 'charges',
+                            label: `Order Charges (${chargeVis.tags.join('/')})`,
+                            icon: <SlidersHorizontal className="w-3.5 h-3.5" />,
+                            disabled: busy || isOrderSyncing,
+                            hidden: !canOpenCharges,
+                            onClick: () => {
+                              setChargeForm({
+                                servicePercentOverride:
+                                  selectedOrder?.service_charge_percent_override !== null &&
+                                  selectedOrder?.service_charge_percent_override !== undefined
+                                    ? String(Number(selectedOrder.service_charge_percent_override))
+                                    : selectedOrder?.service_charge_override === false
+                                    ? '0'
+                                    : '',
+                                packagingOverride:
+                                  selectedOrder?.packaging_charge_override !== null &&
+                                  selectedOrder?.packaging_charge_override !== undefined
+                                    ? String(selectedOrder.packaging_charge_override)
+                                    : '',
+                                deliveryOverride:
+                                  selectedOrder?.delivery_charge_override !== null &&
+                                  selectedOrder?.delivery_charge_override !== undefined
+                                    ? String(selectedOrder.delivery_charge_override)
+                                    : ''
+                              });
+                              setChargeErrors({});
+                              setChargesModalOpen(true);
+                            }
+                          },
+                          {
+                            key: 'tax',
+                            label: `Switch Tax to ${selectedOrder.tax_mode === 'igst' ? 'CGST+SGST' : 'IGST'}`,
+                            icon: <Receipt className="w-3.5 h-3.5" />,
+                            disabled: busy || isOrderSyncing || !canEditTicketItems,
+                            hidden: !canEditTicketItems,
+                            onClick: handleToggleTaxMode
+                          },
+                          {
+                            key: 'transfer',
+                            label: 'Change / Merge Table',
+                            icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
+                            hidden: !canTransfer,
+                            dividerBefore: true,
+                            onClick: () => {
+                              setTransferTargetTableId('');
+                              setMergeSourceOrderId('');
+                              setTransferModalOpen(true);
+                            }
+                          },
+                          {
+                            key: 'token',
+                            label: 'Print Order Token',
+                            icon: <Ticket className="w-3.5 h-3.5" />,
+                            hidden: !(committedOrder && !isOrderSyncing),
+                            onClick: () =>
+                              setPrintState({ open: true, type: 'token', data: committedOrder })
+                          },
+                          {
+                            key: 'cancel',
+                            label: hasPayments ? 'Cancel Order & Refund' : 'Cancel Order',
+                            icon: <XCircle className="w-3.5 h-3.5" />,
+                            variant: 'danger',
+                            dividerBefore: true,
+                            hidden: !canCancelCommitted,
+                            onClick: () => {
+                              if (!hasPayments && posSettings?.confirmBeforeCancelOrder === false) {
+                                void submitCancelReason('Cancelled from POS');
+                              } else {
+                                setCancelModalOpen(true);
+                              }
+                            }
+                          },
+                          {
+                            key: 'discard',
+                            label: 'Discard Draft',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            variant: 'danger',
+                            dividerBefore: true,
+                            disabled: busy,
+                            hidden: Boolean(committedOrder),
+                            onClick: () =>
+                              setDeleteDraftTarget({
+                                id: activeDraft?.id || '__temp_draft__',
+                                order_type: activeDraft?.orderType || orderType,
+                                table_id: activeDraft?.tableId || selectedTableId || null,
+                                table_number: selectedTableObj?.table_number || null,
+                                grand_total: selectedOrder.grand_total
+                              })
+                          }
+                        ]}
+                      />
+                    </>
+                  );
+                })()}
+
+              <button
+                type="button"
+                onClick={() => setMobileCartOpen(false)}
+                className="lg:hidden w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200/70"
+                aria-label="Close order ticket"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Row 2: Order Meta (left) | Loading / Sync Status Pill (right) */}
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="text-[11px] font-semibold text-slate-500 uppercase truncate leading-tight">
               {(selectedOrder?.order_type || orderType).replace('_', ' ')}
               {selectedOrder?.table_number
                 ? ` · Table ${selectedOrder.table_number}`
@@ -2187,86 +2428,21 @@ export function PosPage() {
                 : ''}
               {!committedOrder ? ' · No Order # Yet' : ''}
             </div>
-          </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            {!committedOrder && selectedOrder && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  setDeleteDraftTarget({
-                    id: activeDraft?.id || '__temp_draft__',
-                    order_type: activeDraft?.orderType || orderType,
-                    table_id: activeDraft?.tableId || selectedTableId || null,
-                    table_number: selectedTableObj?.table_number || null,
-                    grand_total: selectedOrder.grand_total
-                  })
-                }
-                title="Discard Draft"
-                className="p-2 rounded-lg text-red-500 hover:bg-red-50 border border-transparent hover:border-red-200 transition-colors disabled:opacity-40"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+            {(orderLoading || busy || isOrderSyncing || draftSaveState === 'saving') && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 shrink-0 leading-none">
+                <Loader2 className="w-2.5 h-2.5 animate-spin shrink-0" />
+                <span>
+                  {orderLoading
+                    ? 'Loading...'
+                    : checkoutMode === 'kot'
+                    ? 'Sending KOT...'
+                    : checkoutMode === 'bill'
+                    ? 'Creating Bill...'
+                    : 'Saving...'}
+                </span>
+              </span>
             )}
-            {committedOrder && !isOrderSyncing && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setPrintState({ open: true, type: 'token', data: committedOrder })}
-                  title="Print Order Token"
-                  className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 border border-transparent hover:border-slate-200 transition-colors"
-                >
-                  <Ticket className="w-4 h-4" />
-                </button>
-                {committedOrder.order_type === 'dine_in' && hasPermission('pos:transfer_merge_table') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTransferTargetTableId('');
-                      setMergeSourceOrderId('');
-                      setTransferModalOpen(true);
-                    }}
-                    title="Transfer or Merge Table"
-                    className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 border border-transparent hover:border-slate-200 transition-colors"
-                  >
-                    <ArrowRightLeft className="w-4 h-4" />
-                  </button>
-                )}
-                {hasPermission('pos:cancel_order') &&
-                  committedOrder.status !== 'cancelled' &&
-                  (Number(committedOrder.paid_amount || 0) <= 0.009 ||
-                    hasPermission('billing:refund_void')) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const hasPayments = Number(committedOrder.paid_amount || 0) > 0.009;
-                      if (!hasPayments && posSettings?.confirmBeforeCancelOrder === false) {
-                        void submitCancelReason('Cancelled from POS');
-                      } else {
-                        setCancelModalOpen(true);
-                      }
-                    }}
-                    title={
-                      Number(committedOrder.paid_amount || 0) > 0.009
-                        ? 'Cancel Order & Refund'
-                        : 'Cancel Order'
-                    }
-                    className="p-2 rounded-lg text-red-500 hover:bg-red-50 border border-transparent hover:border-red-200 transition-colors"
-                  >
-                    <XCircle className="w-4 h-4" />
-                  </button>
-                )}
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => setMobileCartOpen(false)}
-              className="lg:hidden p-2 rounded-lg text-slate-500 hover:bg-slate-100"
-              aria-label="Close order ticket"
-            >
-              <X className="w-5 h-5" />
-            </button>
           </div>
         </div>
 
@@ -2804,12 +2980,13 @@ export function PosPage() {
                             disabled={busy || isOrderSyncing || !canEditTicketItems}
                             onClick={() => {
                               setChargeForm({
-                                serviceMode:
-                                  selectedOrder?.service_charge_override === true
-                                    ? 'enabled'
+                                servicePercentOverride:
+                                  selectedOrder?.service_charge_percent_override !== null &&
+                                  selectedOrder?.service_charge_percent_override !== undefined
+                                    ? String(Number(selectedOrder.service_charge_percent_override))
                                     : selectedOrder?.service_charge_override === false
-                                    ? 'waived'
-                                    : 'default',
+                                    ? '0'
+                                    : '',
                                 packagingOverride:
                                   selectedOrder?.packaging_charge_override !== null &&
                                   selectedOrder?.packaging_charge_override !== undefined
@@ -2821,6 +2998,7 @@ export function PosPage() {
                                     ? String(selectedOrder.delivery_charge_override)
                                     : ''
                               });
+                              setChargeErrors({});
                               setChargesModalOpen(true);
                             }}
                             className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:underline disabled:opacity-40"
@@ -3457,7 +3635,7 @@ export function PosPage() {
                   <ShoppingBag className="w-7 h-7 text-slate-300 mx-auto" />
                   <div className="text-sm font-bold text-slate-700">
                     {tdOrders.length === 0
-                      ? 'No Takeaway or Delivery orders yet'
+                      ? 'No active Takeaway or Delivery orders'
                       : 'No orders match this filter'}
                   </div>
                   <p className="text-xs text-slate-500">
@@ -4129,7 +4307,10 @@ export function PosPage() {
       {/* Order Charges Override Modal */}
       <Modal
         isOpen={chargesModalOpen}
-        onClose={() => setChargesModalOpen(false)}
+        onClose={() => {
+          setChargesModalOpen(false);
+          setChargeErrors({});
+        }}
         title="Order Charges"
         subtitle={
           committedOrder
@@ -4154,38 +4335,76 @@ export function PosPage() {
             ? `Default: ${billingSettings.deliveryChargeType === 'percent' ? `${delVal}%` : formatInr(delVal)} (Delivery${delFreeAbove && delFreeAbove > 0 ? ` · Free above ${formatInr(delFreeAbove)}` : ''})`
             : 'Default: Off (₹0)';
 
+          const svcTrim = chargeForm.servicePercentOverride.trim();
+          const svcNum = svcTrim === '' ? null : Number(svcTrim);
+          const svcInvalid = svcNum !== null && (!Number.isFinite(svcNum) || svcNum < 0 || svcNum > 50);
+          const svcStatus =
+            svcTrim === ''
+              ? `Default (${svcPct}%)`
+              : svcInvalid
+              ? 'Invalid %'
+              : svcNum === 0
+              ? 'Free (0%)'
+              : `Custom: ${svcNum}%`;
           const pkgTrim = chargeForm.packagingOverride.trim();
+          const pkgNum = pkgTrim === '' ? null : Number(pkgTrim);
+          const pkgInvalid = pkgNum !== null && (!Number.isFinite(pkgNum) || pkgNum < 0 || pkgNum > 50000);
           const delTrim = chargeForm.deliveryOverride.trim();
+          const delNum = delTrim === '' ? null : Number(delTrim);
+          const delInvalid = delNum !== null && (!Number.isFinite(delNum) || delNum < 0 || delNum > 50000);
           const pkgStatus =
-            pkgTrim === '' ? 'Auto' : Number(pkgTrim) === 0 ? 'Free (₹0)' : `Custom: ${formatInr(Number(pkgTrim) || 0)}`;
+            pkgTrim === ''
+              ? 'Default'
+              : pkgInvalid
+              ? 'Invalid ₹'
+              : pkgNum === 0
+              ? 'Free (₹0)'
+              : `Custom: ${formatInr(pkgNum!)}`;
           const delStatus =
-            delTrim === '' ? 'Auto' : Number(delTrim) === 0 ? 'Free (₹0)' : `Custom: ${formatInr(Number(delTrim) || 0)}`;
+            delTrim === ''
+              ? 'Default'
+              : delInvalid
+              ? 'Invalid ₹'
+              : delNum === 0
+              ? 'Free (₹0)'
+              : `Custom: ${formatInr(delNum!)}`;
 
           return (
             <form
+              noValidate
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (chargesSaving) return;
+
+                const nextErrors: { service?: string; packaging?: string; delivery?: string } = {};
+                if (chargeVis.showService && svcInvalid) {
+                  nextErrors.service = 'Service charge must be between 0% and 50%.';
+                }
+                if (chargeVis.showPackaging && pkgInvalid) {
+                  nextErrors.packaging = 'Packaging charge must be between ₹0 and ₹50,000.';
+                }
+                if (chargeVis.showDelivery && delInvalid) {
+                  nextErrors.delivery = 'Delivery charge must be between ₹0 and ₹50,000.';
+                }
+                if (Object.keys(nextErrors).length > 0) {
+                  setChargeErrors(nextErrors);
+                  return;
+                }
+                setChargeErrors({});
+
+                const serviceChargePercentOverride = svcNum;
                 const serviceChargeOverride =
-                  chargeForm.serviceMode === 'enabled'
-                    ? true
-                    : chargeForm.serviceMode === 'waived'
-                    ? false
-                    : null;
-                const packagingChargeOverride =
-                  chargeForm.packagingOverride.trim() === ''
-                    ? null
-                    : Number(chargeForm.packagingOverride);
-                const deliveryChargeOverride =
-                  chargeForm.deliveryOverride.trim() === ''
-                    ? null
-                    : Number(chargeForm.deliveryOverride);
+                  svcNum === null ? null : svcNum === 0 ? false : true;
+                const packagingChargeOverride = pkgNum;
+                const deliveryChargeOverride = delNum;
 
                 if (!committedOrder) {
                   mutateActiveDraft(
                     (cur) => ({
                       ...cur,
-                      ...(chargeVis.showService ? { serviceChargeOverride } : {}),
+                      ...(chargeVis.showService
+                        ? { serviceChargeOverride, serviceChargePercentOverride }
+                        : {}),
                       ...(chargeVis.showPackaging ? { packagingChargeOverride } : {}),
                       ...(chargeVis.showDelivery ? { deliveryChargeOverride } : {})
                     }),
@@ -4199,7 +4418,9 @@ export function PosPage() {
                 setChargesSaving(true);
                 try {
                   const res = await api.patch<any>(`/orders/${committedOrder.id}/charges`, {
-                    ...(chargeVis.showService ? { serviceChargeOverride } : {}),
+                    ...(chargeVis.showService
+                      ? { serviceChargeOverride, serviceChargePercentOverride }
+                      : {}),
                     ...(chargeVis.showPackaging ? { packagingChargeOverride } : {}),
                     ...(chargeVis.showDelivery ? { deliveryChargeOverride } : {})
                   });
@@ -4223,33 +4444,91 @@ export function PosPage() {
                     <div className="text-xs font-bold text-slate-900">{svcLabel}</div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
                       {svcPct > 0
-                        ? `Default: ${svcPct}% (${billingSettings?.serviceChargeEnabled ? (billingSettings?.serviceChargeDineInOnly ? 'Dine-In only' : 'All orders') : 'Off'})`
-                        : 'Set to 0% in Settings → Billing & Tax'}
+                        ? `Store Default: ${svcPct}% (${billingSettings?.serviceChargeEnabled ? (billingSettings?.serviceChargeDineInOnly ? 'Dine-In only' : 'All orders') : 'Off'})`
+                        : 'Store Default: 0% (Change in Settings → Billing & Tax)'}
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-bold text-slate-700 whitespace-nowrap">
-                    {svcPct}%
+                  <span
+                    className={`px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${
+                      chargeErrors.service || svcInvalid
+                        ? 'bg-red-50 border-red-200 text-red-700'
+                        : svcTrim === ''
+                        ? 'bg-white border-slate-200 text-slate-600'
+                        : svcNum === 0
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        : 'bg-orange-50 border-orange-200 text-orange-700'
+                    }`}
+                  >
+                    {svcStatus}
                   </span>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {([
-                    { id: 'default', label: 'Auto' },
-                    { id: 'enabled', label: 'Apply' },
-                    { id: 'waived', label: 'Free (₹0)' }
-                  ] as const).map((opt) => (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1 min-w-0">
+                      <span
+                        className={`absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold pointer-events-none ${
+                          chargeErrors.service ? 'text-red-500' : 'text-slate-400'
+                        }`}
+                      >
+                        %
+                      </span>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        max="50"
+                        aria-invalid={Boolean(chargeErrors.service)}
+                        placeholder={`Custom % (default ${svcPct}%)`}
+                        value={chargeForm.servicePercentOverride}
+                        onChange={(e) => {
+                          setChargeForm({ ...chargeForm, servicePercentOverride: e.target.value });
+                          if (chargeErrors.service) {
+                            setChargeErrors((prev) => ({ ...prev, service: undefined }));
+                          }
+                        }}
+                        className={`w-full min-h-[38px] rounded-lg border bg-white pl-7 pr-3 py-1.5 text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 ${
+                          chargeErrors.service
+                            ? 'border-red-500 ring-2 ring-red-500/15 focus:border-red-500 focus:ring-red-500/20'
+                            : 'border-slate-300 focus:ring-slate-900/10 focus:border-slate-900'
+                        }`}
+                      />
+                    </div>
                     <button
-                      key={opt.id}
                       type="button"
-                      onClick={() => setChargeForm({ ...chargeForm, serviceMode: opt.id })}
-                      className={`py-2 px-2 rounded-lg border text-xs font-semibold transition ${
-                        chargeForm.serviceMode === opt.id
-                          ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                      onClick={() => {
+                        setChargeForm({ ...chargeForm, servicePercentOverride: '' });
+                        if (chargeErrors.service) {
+                          setChargeErrors((prev) => ({ ...prev, service: undefined }));
+                        }
+                      }}
+                      className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition ${
+                        svcTrim === ''
+                          ? 'bg-slate-900 text-white border-slate-900'
                           : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      {opt.label}
+                      Default
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChargeForm({ ...chargeForm, servicePercentOverride: '0' });
+                        if (chargeErrors.service) {
+                          setChargeErrors((prev) => ({ ...prev, service: undefined }));
+                        }
+                      }}
+                      className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition ${
+                        svcTrim !== '' && svcNum === 0
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      Free (0%)
+                    </button>
+                  </div>
+                  {chargeErrors.service && (
+                    <p className="text-[11px] font-medium text-red-600">{chargeErrors.service}</p>
+                  )}
                 </div>
               </div>
               )}
@@ -4264,9 +4543,11 @@ export function PosPage() {
                   </div>
                   <span
                     className={`px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${
-                      pkgTrim === ''
+                      chargeErrors.packaging || pkgInvalid
+                        ? 'bg-red-50 border-red-200 text-red-700'
+                        : pkgTrim === ''
                         ? 'bg-white border-slate-200 text-slate-600'
-                        : Number(pkgTrim) === 0
+                        : pkgNum === 0
                         ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
                         : 'bg-orange-50 border-orange-200 text-orange-700'
                     }`}
@@ -4274,43 +4555,73 @@ export function PosPage() {
                     {pkgStatus}
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1 min-w-0">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
-                      ₹
-                    </span>
-                    <input
-                      type="number"
-                      step="1"
-                      min="0"
-                      placeholder="Custom amount"
-                      value={chargeForm.packagingOverride}
-                      onChange={(e) => setChargeForm({ ...chargeForm, packagingOverride: e.target.value })}
-                      className="w-full min-h-[38px] rounded-lg border border-slate-300 bg-white pl-7 pr-3 py-1.5 text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                    />
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1 min-w-0">
+                      <span
+                        className={`absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold pointer-events-none ${
+                          chargeErrors.packaging ? 'text-red-500' : 'text-slate-400'
+                        }`}
+                      >
+                        ₹
+                      </span>
+                      <input
+                        type="number"
+                        step="1"
+                        min="0"
+                        max="50000"
+                        aria-invalid={Boolean(chargeErrors.packaging)}
+                        placeholder="Custom amount"
+                        value={chargeForm.packagingOverride}
+                        onChange={(e) => {
+                          setChargeForm({ ...chargeForm, packagingOverride: e.target.value });
+                          if (chargeErrors.packaging) {
+                            setChargeErrors((prev) => ({ ...prev, packaging: undefined }));
+                          }
+                        }}
+                        className={`w-full min-h-[38px] rounded-lg border bg-white pl-7 pr-3 py-1.5 text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 ${
+                          chargeErrors.packaging
+                            ? 'border-red-500 ring-2 ring-red-500/15 focus:border-red-500 focus:ring-red-500/20'
+                            : 'border-slate-300 focus:ring-slate-900/10 focus:border-slate-900'
+                        }`}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChargeForm({ ...chargeForm, packagingOverride: '' });
+                        if (chargeErrors.packaging) {
+                          setChargeErrors((prev) => ({ ...prev, packaging: undefined }));
+                        }
+                      }}
+                      className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition ${
+                        pkgTrim === ''
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      Default
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChargeForm({ ...chargeForm, packagingOverride: '0' });
+                        if (chargeErrors.packaging) {
+                          setChargeErrors((prev) => ({ ...prev, packaging: undefined }));
+                        }
+                      }}
+                      className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition ${
+                        pkgTrim !== '' && pkgNum === 0
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      Free (₹0)
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setChargeForm({ ...chargeForm, packagingOverride: '' })}
-                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition ${
-                      pkgTrim === ''
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    Auto
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setChargeForm({ ...chargeForm, packagingOverride: '0' })}
-                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition ${
-                      pkgTrim !== '' && Number(pkgTrim) === 0
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    Free (₹0)
-                  </button>
+                  {chargeErrors.packaging && (
+                    <p className="text-[11px] font-medium text-red-600">{chargeErrors.packaging}</p>
+                  )}
                 </div>
               </div>
               )}
@@ -4325,9 +4636,11 @@ export function PosPage() {
                   </div>
                   <span
                     className={`px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${
-                      delTrim === ''
+                      chargeErrors.delivery || delInvalid
+                        ? 'bg-red-50 border-red-200 text-red-700'
+                        : delTrim === ''
                         ? 'bg-white border-slate-200 text-slate-600'
-                        : Number(delTrim) === 0
+                        : delNum === 0
                         ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
                         : 'bg-orange-50 border-orange-200 text-orange-700'
                     }`}
@@ -4335,43 +4648,73 @@ export function PosPage() {
                     {delStatus}
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1 min-w-0">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
-                      ₹
-                    </span>
-                    <input
-                      type="number"
-                      step="1"
-                      min="0"
-                      placeholder="Custom amount"
-                      value={chargeForm.deliveryOverride}
-                      onChange={(e) => setChargeForm({ ...chargeForm, deliveryOverride: e.target.value })}
-                      className="w-full min-h-[38px] rounded-lg border border-slate-300 bg-white pl-7 pr-3 py-1.5 text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                    />
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1 min-w-0">
+                      <span
+                        className={`absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold pointer-events-none ${
+                          chargeErrors.delivery ? 'text-red-500' : 'text-slate-400'
+                        }`}
+                      >
+                        ₹
+                      </span>
+                      <input
+                        type="number"
+                        step="1"
+                        min="0"
+                        max="50000"
+                        aria-invalid={Boolean(chargeErrors.delivery)}
+                        placeholder="Custom amount"
+                        value={chargeForm.deliveryOverride}
+                        onChange={(e) => {
+                          setChargeForm({ ...chargeForm, deliveryOverride: e.target.value });
+                          if (chargeErrors.delivery) {
+                            setChargeErrors((prev) => ({ ...prev, delivery: undefined }));
+                          }
+                        }}
+                        className={`w-full min-h-[38px] rounded-lg border bg-white pl-7 pr-3 py-1.5 text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 ${
+                          chargeErrors.delivery
+                            ? 'border-red-500 ring-2 ring-red-500/15 focus:border-red-500 focus:ring-red-500/20'
+                            : 'border-slate-300 focus:ring-slate-900/10 focus:border-slate-900'
+                        }`}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChargeForm({ ...chargeForm, deliveryOverride: '' });
+                        if (chargeErrors.delivery) {
+                          setChargeErrors((prev) => ({ ...prev, delivery: undefined }));
+                        }
+                      }}
+                      className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition ${
+                        delTrim === ''
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      Default
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChargeForm({ ...chargeForm, deliveryOverride: '0' });
+                        if (chargeErrors.delivery) {
+                          setChargeErrors((prev) => ({ ...prev, delivery: undefined }));
+                        }
+                      }}
+                      className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition ${
+                        delTrim !== '' && delNum === 0
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      Free (₹0)
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setChargeForm({ ...chargeForm, deliveryOverride: '' })}
-                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition ${
-                      delTrim === ''
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    Auto
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setChargeForm({ ...chargeForm, deliveryOverride: '0' })}
-                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition ${
-                      delTrim !== '' && Number(delTrim) === 0
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    Free (₹0)
-                  </button>
+                  {chargeErrors.delivery && (
+                    <p className="text-[11px] font-medium text-red-600">{chargeErrors.delivery}</p>
+                  )}
                 </div>
               </div>
               )}

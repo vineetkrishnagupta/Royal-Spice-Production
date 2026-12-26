@@ -121,7 +121,8 @@ export function RecordPaymentModal({
   ]);
 
   const [holdNote, setHoldNote] = useState('');
-  const [releaseTableOnHold, setReleaseTableOnHold] = useState(false);
+  const [releaseTableOnHold, setReleaseTableOnHold] = useState(true);
+  const [releaseTableOnPartial, setReleaseTableOnPartial] = useState(false);
 
   const grandTotal = Number(invoice?.grand_total ?? 0);
   const dueAmount = Number(invoice?.due_amount ?? invoice?.grand_total ?? 0);
@@ -154,7 +155,8 @@ export function RecordPaymentModal({
       { paymentMethod: defaultPaymentMethod === 'cash' ? 'upi' : 'cash', amount: '', referenceNumber: '' }
     ]);
     setHoldNote(invoice.payment_hold_note || '');
-    setReleaseTableOnHold(false);
+    setReleaseTableOnHold(true);
+    setReleaseTableOnPartial(false);
   }, [invoice, defaultPaymentMethod]);
 
   const cashMetrics = useMemo(() => {
@@ -222,8 +224,8 @@ export function RecordPaymentModal({
       return;
     }
 
-    const shouldHoldRem = isPartialAttempt && (releaseTableOnHold || Boolean(holdNote.trim()) || !isDineInTableAttached);
-    const shouldRelease = isPartialAttempt && isDineInTableAttached && releaseTableOnHold;
+    const shouldHoldRem = isPartialAttempt && (releaseTableOnPartial || Boolean(holdNote.trim()) || !isDineInTableAttached);
+    const shouldRelease = isPartialAttempt && isDineInTableAttached && releaseTableOnPartial;
 
     setSubmitting(true);
     try {
@@ -760,25 +762,6 @@ export function RecordPaymentModal({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => setReleaseTableOnHold(false)}
-                      className={`p-3 rounded-xl border-2 text-left transition-all ${
-                        !releaseTableOnHold
-                          ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="text-xs font-extrabold">Keep Table Occupied</div>
-                      <div
-                        className={`text-[11px] mt-0.5 ${
-                          !releaseTableOnHold ? 'text-slate-300' : 'text-slate-500'
-                        }`}
-                      >
-                        Guest is still seated; table stays blocked.
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
                       onClick={() => setReleaseTableOnHold(true)}
                       className={`p-3 rounded-xl border-2 text-left transition-all ${
                         releaseTableOnHold
@@ -798,6 +781,25 @@ export function RecordPaymentModal({
                         Guest left; free table &amp; track due in Hold Bills.
                       </div>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setReleaseTableOnHold(false)}
+                      className={`p-3 rounded-xl border-2 text-left transition-all ${
+                        !releaseTableOnHold
+                          ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="text-xs font-extrabold">Keep Table Occupied</div>
+                      <div
+                        className={`text-[11px] mt-0.5 ${
+                          !releaseTableOnHold ? 'text-slate-300' : 'text-slate-500'
+                        }`}
+                      >
+                        Guest is still seated; table stays blocked.
+                      </div>
+                    </button>
                   </div>
                 </div>
               )}
@@ -813,7 +815,7 @@ export function RecordPaymentModal({
                 </span>
                 {isDineInTableAttached && (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/80 border border-amber-200 text-amber-900 shrink-0">
-                    {releaseTableOnHold ? 'Table Will Free' : 'Table Stays Occupied'}
+                    {releaseTableOnPartial ? 'Table Will Free' : 'Table Stays Occupied'}
                   </span>
                 )}
               </div>
@@ -822,8 +824,8 @@ export function RecordPaymentModal({
                 <label className="flex items-start gap-2 cursor-pointer text-amber-900 select-none">
                   <input
                     type="checkbox"
-                    checked={releaseTableOnHold}
-                    onChange={(e) => setReleaseTableOnHold(e.target.checked)}
+                    checked={releaseTableOnPartial}
+                    onChange={(e) => setReleaseTableOnPartial(e.target.checked)}
                     className="mt-0.5 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
                   />
                   <span>
@@ -832,7 +834,7 @@ export function RecordPaymentModal({
                 </label>
               )}
 
-              {(releaseTableOnHold || !isDineInTableAttached) && (
+              {(releaseTableOnPartial || !isDineInTableAttached) && (
                 <input
                   type="text"
                   maxLength={250}

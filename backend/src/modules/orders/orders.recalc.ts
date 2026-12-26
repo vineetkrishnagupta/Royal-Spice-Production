@@ -16,11 +16,13 @@ export async function recalculateAndSaveOrder(
     tax_mode: TaxMode;
     paid_amount: string;
     service_charge_override: boolean | null;
+    service_charge_percent_override: string | null;
     packaging_charge_override: string | null;
     delivery_charge_override: string | null;
   }>(
     `SELECT id, order_type, discount_type, discount_value, tax_mode, paid_amount,
-            service_charge_override, packaging_charge_override, delivery_charge_override
+            service_charge_override, service_charge_percent_override,
+            packaging_charge_override, delivery_charge_override
      FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
     [orderId, tenantId]
   );
@@ -80,6 +82,7 @@ export async function recalculateAndSaveOrder(
     serviceChargePercent: billing.serviceChargePercent,
     serviceChargeDineInOnly: billing.serviceChargeDineInOnly,
     serviceChargeOverride: order.service_charge_override,
+    serviceChargePercentOverride: order.service_charge_percent_override,
     packagingChargeEnabled: billing.packagingChargeEnabled,
     packagingChargeType: billing.packagingChargeType,
     packagingChargeValue: billing.packagingChargeValue,

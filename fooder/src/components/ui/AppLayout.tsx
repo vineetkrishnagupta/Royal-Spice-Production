@@ -59,8 +59,8 @@ function prefetchFooderRoute(target: string) {
     api.prefetch('/tables');
     api.prefetch('/orders?activeOnly=true&limit=100');
     api.prefetch('/orders?heldOnly=true&limit=100');
-    api.prefetch('/orders?orderType=takeaway&limit=100');
-    api.prefetch('/orders?orderType=delivery&limit=100');
+    api.prefetch('/orders?orderType=takeaway&activeOnly=true&limit=100');
+    api.prefetch('/orders?orderType=delivery&activeOnly=true&limit=100');
     api.prefetch('/customers?status=active&limit=100');
   } else if (path === '/app/kitchen') {
     api.prefetch('/kot?activeOnly=true');
@@ -827,6 +827,8 @@ function AppLayoutShellView({
               ? rightPanel
                 ? 'flex-wrap xl:flex-nowrap px-3 sm:px-4 py-2 sm:py-2.5'
                 : 'flex-wrap lg:flex-nowrap px-3 sm:px-4 xl:px-5 py-2 sm:py-2.5'
+              : rightPanel
+              ? 'px-3 sm:px-6 py-2.5 sm:py-3 lg:h-16 lg:py-0 sm:gap-3'
               : 'px-3 sm:px-6 py-2.5 sm:py-3 sm:gap-3'
           }`}
         >

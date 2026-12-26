@@ -49,6 +49,7 @@ export interface BillCalculationInput {
   serviceChargePercent: number | string;
   serviceChargeDineInOnly?: boolean;
   serviceChargeOverride?: boolean | null;
+  serviceChargePercentOverride?: number | string | null;
   packagingChargeEnabled?: boolean;
   packagingChargeType?: ChargeType;
   packagingChargeValue?: number | string;
@@ -241,14 +242,21 @@ export function calculateBillTotals(input: BillCalculationInput): BillCalculatio
   const hasOrderItems = subtotal.gt(ZERO);
 
   // 1. Service Charge
-  const servicePct = new Decimal(input.serviceChargePercent || 0);
-  const serviceChargeAllowed =
-    input.serviceChargeOverride === true
-      ? true
-      : input.serviceChargeOverride === false
-      ? false
-      : Boolean(input.serviceChargeEnabled) &&
-        (!input.serviceChargeDineInOnly || effectiveOrderType === 'dine_in');
+  const hasSvcPercentOverride =
+    input.serviceChargePercentOverride !== undefined &&
+    input.serviceChargePercentOverride !== null &&
+    input.serviceChargePercentOverride !== '';
+  const servicePct = hasSvcPercentOverride
+    ? Decimal.max(ZERO, new Decimal(input.serviceChargePercentOverride!))
+    : new Decimal(input.serviceChargePercent || 0);
+  const serviceChargeAllowed = hasSvcPercentOverride
+    ? servicePct.gt(ZERO)
+    : input.serviceChargeOverride === true
+    ? true
+    : input.serviceChargeOverride === false
+    ? false
+    : Boolean(input.serviceChargeEnabled) &&
+      (!input.serviceChargeDineInOnly || effectiveOrderType === 'dine_in');
   const serviceChargeAmount =
     hasOrderItems && serviceChargeAllowed && servicePct.gt(ZERO) && postDiscountBase.gt(ZERO)
       ? postDiscountBase.mul(servicePct).div(HUNDRED).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)

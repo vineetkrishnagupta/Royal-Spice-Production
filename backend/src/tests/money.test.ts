@@ -189,6 +189,37 @@ describe('Decimal-Safe Indian GST & Billing Engine', () => {
     expect(overrideRes.serviceChargeAmount).toBe('0.00');
     expect(overrideRes.packagingChargeAmount).toBe('15.00');
     expect(overrideRes.grandTotal).toBe('330.00');
+
+    // Per-order custom service charge percentage override (e.g. 5% store default -> 10% custom or 0% free)
+    const customSvcPct = calculateBillTotals({
+      orderType: 'dine_in',
+      lines: baseLines,
+      billDiscountType: 'none',
+      billDiscountValue: '0',
+      taxMode: 'cgst_sgst',
+      serviceChargeEnabled: true,
+      serviceChargePercent: '5',
+      serviceChargeOverride: true,
+      serviceChargePercentOverride: '10',
+      enableRoundOff: false
+    });
+    expect(customSvcPct.serviceChargeAmount).toBe('30.00');
+    expect(customSvcPct.grandTotal).toBe('345.00');
+
+    const zeroSvcPct = calculateBillTotals({
+      orderType: 'dine_in',
+      lines: baseLines,
+      billDiscountType: 'none',
+      billDiscountValue: '0',
+      taxMode: 'cgst_sgst',
+      serviceChargeEnabled: true,
+      serviceChargePercent: '5',
+      serviceChargeOverride: false,
+      serviceChargePercentOverride: '0',
+      enableRoundOff: false
+    });
+    expect(zeroSvcPct.serviceChargeAmount).toBe('0.00');
+    expect(zeroSvcPct.grandTotal).toBe('315.00');
   });
 
   it('enforces store GST pricing modes: included, excluded, and product_wise', () => {

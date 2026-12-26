@@ -43,6 +43,7 @@ const UpsertDraftSchema = z.object({
   discountValue: z.coerce.number().min(0).optional().default(0),
   discountReason: z.string().trim().max(250).optional().nullable(),
   serviceChargeOverride: z.boolean().nullable().optional(),
+  serviceChargePercentOverride: z.coerce.number().min(0).max(50).nullable().optional(),
   packagingChargeOverride: z.coerce.number().min(0).max(50000).nullable().optional(),
   deliveryChargeOverride: z.coerce.number().min(0).max(50000).nullable().optional(),
   items: z.array(DraftItemSchema).max(200).default([])
@@ -74,6 +75,7 @@ function formatDraftRow(row: any) {
     discount_value: row.discount_value,
     discount_reason: row.discount_reason,
     service_charge_override: row.service_charge_override,
+    service_charge_percent_override: row.service_charge_percent_override ?? null,
     packaging_charge_override: row.packaging_charge_override,
     delivery_charge_override: row.delivery_charge_override,
     items: Array.isArray(preview.items) ? preview.items : [],
@@ -239,6 +241,10 @@ posDraftsRouter.put(
           serviceChargePercent: billing.serviceChargePercent,
           serviceChargeDineInOnly: billing.serviceChargeDineInOnly,
           serviceChargeOverride: b.serviceChargeOverride ?? null,
+          serviceChargePercentOverride:
+            b.serviceChargePercentOverride === null || b.serviceChargePercentOverride === undefined
+              ? null
+              : String(b.serviceChargePercentOverride),
           packagingChargeEnabled: billing.packagingChargeEnabled,
           packagingChargeType: billing.packagingChargeType,
           packagingChargeValue: billing.packagingChargeValue,
@@ -328,6 +334,10 @@ posDraftsRouter.put(
           grand_total: calc.grandTotal
         };
 
+        const svcPctOverride =
+          b.serviceChargePercentOverride === null || b.serviceChargePercentOverride === undefined
+            ? null
+            : Number(b.serviceChargePercentOverride).toFixed(2);
         const pkgOverride =
           b.packagingChargeOverride === null || b.packagingChargeOverride === undefined
             ? null
@@ -345,15 +355,16 @@ posDraftsRouter.put(
               customer_id, customer_name, customer_phone, customer_gstin, delivery_address,
               guest_count, order_notes, tax_mode,
               discount_type, discount_value, discount_reason,
-              service_charge_override, packaging_charge_override, delivery_charge_override,
+              service_charge_override, service_charge_percent_override,
+              packaging_charge_override, delivery_charge_override,
               items_json, preview_json, created_by_user_id, updated_by_user_id
             ) VALUES (
               $1, $2, 'dine_in', $3,
               $4, $5, $6, $7, $8,
               $9, $10, $11,
               $12, $13, $14,
-              $15, $16, $17,
-              $18::jsonb, $19::jsonb, $20, $20
+              $15, $16, $17, $18,
+              $19::jsonb, $20::jsonb, $21, $21
             )
             ON CONFLICT (tenant_id, table_id) WHERE table_id IS NOT NULL AND order_type = 'dine_in'
             DO UPDATE SET
@@ -370,6 +381,7 @@ posDraftsRouter.put(
               discount_value = EXCLUDED.discount_value,
               discount_reason = EXCLUDED.discount_reason,
               service_charge_override = EXCLUDED.service_charge_override,
+              service_charge_percent_override = EXCLUDED.service_charge_percent_override,
               packaging_charge_override = EXCLUDED.packaging_charge_override,
               delivery_charge_override = EXCLUDED.delivery_charge_override,
               items_json = EXCLUDED.items_json,
@@ -392,6 +404,7 @@ posDraftsRouter.put(
               Number(b.discountValue || 0).toFixed(2),
               b.discountReason || null,
               b.serviceChargeOverride ?? null,
+              svcPctOverride,
               pkgOverride,
               delOverride,
               JSON.stringify(itemsJson),
@@ -418,12 +431,13 @@ posDraftsRouter.put(
                  discount_value = $12,
                  discount_reason = $13,
                  service_charge_override = $14,
-                 packaging_charge_override = $15,
-                 delivery_charge_override = $16,
-                 items_json = $17::jsonb,
-                 preview_json = $18::jsonb,
-                 updated_by_user_id = $19
-             WHERE id = $20 AND tenant_id = $21
+                 service_charge_percent_override = $15,
+                 packaging_charge_override = $16,
+                 delivery_charge_override = $17,
+                 items_json = $18::jsonb,
+                 preview_json = $19::jsonb,
+                 updated_by_user_id = $20
+             WHERE id = $21 AND tenant_id = $22
              RETURNING *`,
             [
               branchId,
@@ -440,6 +454,7 @@ posDraftsRouter.put(
               Number(b.discountValue || 0).toFixed(2),
               b.discountReason || null,
               b.serviceChargeOverride ?? null,
+              svcPctOverride,
               pkgOverride,
               delOverride,
               JSON.stringify(itemsJson),
@@ -459,15 +474,16 @@ posDraftsRouter.put(
               customer_id, customer_name, customer_phone, customer_gstin, delivery_address,
               guest_count, order_notes, tax_mode,
               discount_type, discount_value, discount_reason,
-              service_charge_override, packaging_charge_override, delivery_charge_override,
+              service_charge_override, service_charge_percent_override,
+              packaging_charge_override, delivery_charge_override,
               items_json, preview_json, created_by_user_id, updated_by_user_id
             ) VALUES (
               $1, $2, $3, NULL,
               $4, $5, $6, $7, $8,
               $9, $10, $11,
               $12, $13, $14,
-              $15, $16, $17,
-              $18::jsonb, $19::jsonb, $20, $20
+              $15, $16, $17, $18,
+              $19::jsonb, $20::jsonb, $21, $21
             ) RETURNING *`,
             [
               tenantId,
@@ -485,6 +501,7 @@ posDraftsRouter.put(
               Number(b.discountValue || 0).toFixed(2),
               b.discountReason || null,
               b.serviceChargeOverride ?? null,
+              svcPctOverride,
               pkgOverride,
               delOverride,
               JSON.stringify(itemsJson),

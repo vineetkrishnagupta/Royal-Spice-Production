@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreHorizontal } from 'lucide-react';
+import { MoreHorizontal, MoreVertical } from 'lucide-react';
 
 export interface RowActionItem {
   key: string;
@@ -17,9 +17,15 @@ interface RowActionsMenuProps {
   items: RowActionItem[];
   label?: string;
   triggerClassName?: string;
+  orientation?: 'horizontal' | 'vertical';
 }
 
-export function RowActionsMenu({ items, label = 'Row actions', triggerClassName }: RowActionsMenuProps) {
+export function RowActionsMenu({
+  items,
+  label = 'Row actions',
+  triggerClassName,
+  orientation = 'horizontal'
+}: RowActionsMenuProps) {
   const visibleItems = items.filter((item) => !item.hidden);
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top?: number; bottom?: number; right: number }>({ right: 16 });
@@ -103,7 +109,11 @@ export function RowActionsMenu({ items, label = 'Row actions', triggerClassName 
               }`
         }
       >
-        <MoreHorizontal className="w-4 h-4" />
+        {orientation === 'vertical' ? (
+          <MoreVertical className="w-4 h-4" />
+        ) : (
+          <MoreHorizontal className="w-4 h-4" />
+        )}
       </button>
 
       {open &&

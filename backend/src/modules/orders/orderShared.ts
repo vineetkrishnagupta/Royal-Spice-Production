@@ -317,6 +317,7 @@ export async function createOfficialOrderInTx(
     discountValue?: number;
     discountReason?: string | null;
     serviceChargeOverride?: boolean | null;
+    serviceChargePercentOverride?: number | null;
     packagingChargeOverride?: number | null;
     deliveryChargeOverride?: number | null;
     idempotencyKey?: string | null;
@@ -394,7 +395,8 @@ export async function createOfficialOrderInTx(
       customer_id, customer_name, customer_phone, customer_gstin, delivery_address,
       guest_count, order_notes, tax_mode,
       discount_type, discount_value, discount_reason,
-      service_charge_override, packaging_charge_override, delivery_charge_override,
+      service_charge_override, service_charge_percent_override,
+      packaging_charge_override, delivery_charge_override,
       created_by_user_id, updated_by_user_id
     ) VALUES (
       $1, $2, $3::date, $4, $5,
@@ -402,8 +404,8 @@ export async function createOfficialOrderInTx(
       $10, $11, $12, $13, $14,
       $15, $16, $17,
       $18, $19, $20,
-      $21, $22, $23,
-      $24, $24
+      $21, $22, $23, $24,
+      $25, $25
     ) RETURNING id`,
     [
       opts.tenantId,
@@ -427,6 +429,9 @@ export async function createOfficialOrderInTx(
       Number(opts.discountValue ?? 0).toFixed(2),
       opts.discountReason ?? null,
       opts.serviceChargeOverride ?? null,
+      opts.serviceChargePercentOverride === null || opts.serviceChargePercentOverride === undefined
+        ? null
+        : Number(opts.serviceChargePercentOverride).toFixed(2),
       opts.packagingChargeOverride === null || opts.packagingChargeOverride === undefined
         ? null
         : Number(opts.packagingChargeOverride).toFixed(2),

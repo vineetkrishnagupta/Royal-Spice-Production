@@ -120,12 +120,12 @@ export function printQrStickerSheet(
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; margin: 20px; background: #fff; color: #0f172a; }
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
-    .qr-card { border: 2px solid #e2e8f0; border-radius: 16px; padding: 16px; text-align: center; page-break-inside: avoid; break-inside: avoid; }
+    .qr-card { border: 2px solid #e2e8f0; border-radius: 12px; padding: 16px; text-align: center; page-break-inside: avoid; break-inside: avoid; }
     .brand { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #64748b; }
     .table-num { font-size: 22px; font-weight: 800; margin-top: 4px; }
     .meta { font-size: 12px; color: #475569; margin-bottom: 10px; }
-    .qr-box svg { width: 168px; height: 168px; display: block; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 10px; }
-    .enc-id { margin-top: 10px; font-family: ui-monospace, monospace; font-size: 9px; color: #475569; word-break: break-all; background: #f8fafc; padding: 4px 6px; border-radius: 6px; }
+    .qr-box svg { width: 168px; height: 168px; display: block; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; }
+    .enc-id { margin-top: 10px; font-family: ui-monospace, monospace; font-size: 9px; color: #475569; word-break: break-all; background: #f8fafc; padding: 4px 6px; border-radius: 4px; }
     @media print { body { margin: 8px; } }
   </style>
 </head>

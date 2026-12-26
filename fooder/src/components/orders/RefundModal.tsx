@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import { RotateCcw } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Select } from '../ui/Select';
 import { useToast } from '../ui/ToastContext';
 import { api, ApiError, generateIdempotencyKey } from '../../services/api';
+import { formatInr } from '../../utils/format';
 
 export const ORDER_STATUS_STYLE: Record<string, string> = {
   draft: 'bg-slate-100 text-slate-700',
@@ -16,6 +18,14 @@ export const ORDER_STATUS_STYLE: Record<string, string> = {
   cancelled: 'bg-red-100 text-red-700'
 };
 
+const REFUND_PRESETS = [
+  'Wrong order billed',
+  'Item cancelled',
+  'Quality issue',
+  'Overcharged',
+  'Duplicate payment'
+];
+
 interface RefundModalProps {
   invoice: any;
   onClose: () => void;
@@ -28,18 +38,58 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
   const [form, setForm] = useState({
     amount: '',
     refundMethod: 'cash' as 'cash' | 'upi' | 'card' | 'other',
+    referenceNumber: '',
     reason: ''
   });
+  const [errors, setErrors] = useState<{ amount?: string; reason?: string }>({});
+
+  const grandTotal = Number(invoice?.grand_total || 0);
+  const paidAmount = Number(invoice?.paid_amount || 0);
+  const refundedSoFar = Number(invoice?.refunded_total || 0);
+  const refundableBalance = Math.max(0, Number((paidAmount - refundedSoFar).toFixed(2)));
+  const parsedAmount = Number(form.amount);
+  const hasValidAmount =
+    form.amount.trim() !== '' &&
+    Number.isFinite(parsedAmount) &&
+    parsedAmount > 0 &&
+    parsedAmount <= refundableBalance + 0.009;
 
   useEffect(() => {
     if (!invoice) return;
-    const refundable = Math.max(0, Number(invoice.paid_amount) - Number(invoice.refunded_total || 0));
-    setForm({ amount: String(refundable), refundMethod: 'cash', reason: '' });
+    const paid = Number(invoice.paid_amount || 0);
+    const refunded = Number(invoice.refunded_total || 0);
+    const refundable = Math.max(0, Number((paid - refunded).toFixed(2)));
+    setForm({
+      amount: refundable > 0 ? refundable.toFixed(2) : '',
+      refundMethod: 'cash',
+      referenceNumber: '',
+      reason: ''
+    });
+    setErrors({});
   }, [invoice]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!invoice || submitting) return;
+
+    const nextErrors: { amount?: string; reason?: string } = {};
+    if (form.amount.trim() === '' || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      nextErrors.amount = 'Enter a refund amount greater than ₹0.';
+    } else if (parsedAmount > refundableBalance + 0.009) {
+      nextErrors.amount = `Amount cannot exceed ${formatInr(refundableBalance)}.`;
+    }
+
+    const cleanReason = form.reason.trim();
+    if (cleanReason.length < 2) {
+      nextErrors.reason = 'Please enter a reason (at least 2 characters).';
+    }
+
+    if (nextErrors.amount || nextErrors.reason) {
+      setErrors(nextErrors);
+      return;
+    }
+
+    setErrors({});
     setSubmitting(true);
     const idemp = generateIdempotencyKey();
     try {
@@ -48,13 +98,14 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
         {
           invoiceId: invoice.id,
           idempotencyKey: idemp,
-          amount: Number(form.amount),
+          amount: Number(parsedAmount.toFixed(2)),
           refundMethod: form.refundMethod,
-          reason: form.reason
+          reason: cleanReason,
+          referenceNumber: form.referenceNumber.trim() || null
         },
         { 'Idempotency-Key': idemp }
       );
-      showToast('Refund recorded', 'success');
+      showToast(`Refund of ${formatInr(parsedAmount)} recorded`, 'success');
       onClose();
       onSuccess();
     } catch (err) {
@@ -64,59 +115,212 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
     }
   };
 
+  const subtitleParts = [
+    invoice?.order_number ? `Order ${invoice.order_number}` : null,
+    grandTotal > 0 ? `Grand Total ${formatInr(grandTotal)}` : null
+  ].filter(Boolean);
+
   return (
     <Modal
       isOpen={Boolean(invoice)}
       onClose={onClose}
       title={`Issue Refund — ${invoice?.invoice_number || ''}`}
-      size="sm"
+      subtitle={subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined}
+      size="md"
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Refund Amount (₹)</label>
-          <input
-            type="number"
-            required
-            min="0.01"
-            step="0.01"
-            value={form.amount}
-            onChange={(e) => setForm({ ...form, amount: e.target.value })}
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        {/* Refundable Summary */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Refundable Balance
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">
+                {refundableBalance > 0 ? 'Refund' : 'No Balance'}
+              </span>
+            </div>
+            <div className="text-2xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+              {formatInr(refundableBalance)}
+            </div>
+          </div>
+
+          <div className="flex flex-col items-end gap-0.5 text-xs tabular-nums">
+            <span className="text-slate-500">
+              Paid: <strong className="text-emerald-700">{formatInr(paidAmount)}</strong>
+            </span>
+            {refundedSoFar > 0 && (
+              <span className="text-slate-500">
+                Refunded: <strong className="text-rose-700">{formatInr(refundedSoFar)}</strong>
+              </span>
+            )}
+          </div>
         </div>
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Refund Method</label>
-          <Select
-            value={form.refundMethod}
-            onChange={(val) => setForm({ ...form, refundMethod: val as any })}
-            ariaLabel="Refund Method"
-            options={[
-              { value: 'cash', label: 'Cash' },
-              { value: 'upi', label: 'UPI' },
-              { value: 'card', label: 'Card' },
-              { value: 'other', label: 'Other' }
-            ]}
-          />
+
+        {/* Amount, Method & Reference */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Refund Amount (₹) *
+                </label>
+                {refundableBalance > 0 && (
+                  <div className="flex items-center gap-1">
+                    {refundableBalance > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm({ ...form, amount: (refundableBalance / 2).toFixed(2) });
+                          setErrors((prev) => ({ ...prev, amount: undefined }));
+                        }}
+                        className="px-1.5 py-0.5 rounded text-[10px] font-bold border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 transition-colors"
+                      >
+                        50%
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForm({ ...form, amount: refundableBalance.toFixed(2) });
+                        setErrors((prev) => ({ ...prev, amount: undefined }));
+                      }}
+                      className="px-1.5 py-0.5 rounded text-[10px] font-bold border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 transition-colors"
+                    >
+                      Full
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-400">
+                  ₹
+                </span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={form.amount}
+                  onChange={(e) => {
+                    setForm({ ...form, amount: e.target.value });
+                    if (errors.amount) setErrors((prev) => ({ ...prev, amount: undefined }));
+                  }}
+                  placeholder="0.00"
+                  aria-invalid={Boolean(errors.amount)}
+                  className={`w-full min-h-[42px] rounded-xl border bg-white pl-7 pr-3 py-2 text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 ${
+                    errors.amount
+                      ? 'border-red-500 focus:border-red-500 focus:ring-red-500/20'
+                      : 'border-slate-300 focus:border-red-500 focus:ring-red-500/20'
+                  }`}
+                />
+              </div>
+              {errors.amount && (
+                <p className="mt-1 text-[11px] font-medium text-red-600">{errors.amount}</p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Refund Method
+              </label>
+              <Select
+                value={form.refundMethod}
+                onChange={(val) => setForm({ ...form, refundMethod: val as any })}
+                ariaLabel="Refund Method"
+                options={[
+                  { value: 'cash', label: 'Cash' },
+                  { value: 'upi', label: 'UPI / QR' },
+                  { value: 'card', label: 'Card' },
+                  { value: 'other', label: 'Other' }
+                ]}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Reference / UTR <span className="text-slate-400 font-normal">(optional)</span>
+            </label>
+            <input
+              type="text"
+              maxLength={120}
+              value={form.referenceNumber}
+              onChange={(e) => setForm({ ...form, referenceNumber: e.target.value })}
+              placeholder="Transaction ID / UTR / Cash note"
+              className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+            />
+          </div>
         </div>
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Reason *</label>
-          <input
-            type="text"
-            required
-            minLength={2}
-            value={form.reason}
-            onChange={(e) => setForm({ ...form, reason: e.target.value })}
-            placeholder="e.g. Wrong order billed"
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
+
+        {/* Reason */}
+        <div className="space-y-2">
+          <label className="block text-xs font-bold text-slate-700">Reason *</label>
+          <div className="flex flex-wrap gap-1.5">
+            {REFUND_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => {
+                  setForm({ ...form, reason: preset });
+                  if (errors.reason) setErrors((prev) => ({ ...prev, reason: undefined }));
+                }}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                  form.reason === preset
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+          <div>
+            <input
+              type="text"
+              maxLength={300}
+              value={form.reason}
+              onChange={(e) => {
+                setForm({ ...form, reason: e.target.value });
+                if (errors.reason) setErrors((prev) => ({ ...prev, reason: undefined }));
+              }}
+              placeholder="e.g. Wrong order billed"
+              aria-invalid={Boolean(errors.reason)}
+              className={`w-full min-h-[42px] rounded-xl border bg-white px-3.5 py-2 text-sm focus:outline-none focus:ring-2 ${
+                errors.reason
+                  ? 'border-red-500 focus:border-red-500 focus:ring-red-500/20'
+                  : 'border-slate-300 focus:border-red-500 focus:ring-red-500/20'
+              }`}
+            />
+            {errors.reason && (
+              <p className="mt-1 text-[11px] font-medium text-red-600">{errors.reason}</p>
+            )}
+          </div>
         </div>
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full py-2.5 rounded-xl bg-red-600 text-white font-semibold text-sm hover:bg-red-700 disabled:opacity-50"
-        >
-          {submitting ? 'Processing...' : 'Process Refund'}
-        </button>
+
+        {/* Footer Actions */}
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={onClose}
+            className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={submitting || refundableBalance <= 0}
+            className="min-h-[42px] px-5 py-2 rounded-xl bg-red-600 text-white font-bold text-sm hover:bg-red-700 shadow-sm disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+          >
+            <RotateCcw className="w-4 h-4" />
+            <span>
+              {submitting
+                ? 'Processing...'
+                : hasValidAmount
+                ? `Refund ${formatInr(parsedAmount)}`
+                : 'Process Refund'}
+            </span>
+          </button>
+        </div>
       </form>
     </Modal>
   );

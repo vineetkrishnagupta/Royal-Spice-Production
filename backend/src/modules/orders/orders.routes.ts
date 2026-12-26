@@ -275,6 +275,7 @@ const CheckoutOrderSchema = z.object({
   discountValue: z.coerce.number().min(0).optional(),
   discountReason: z.string().trim().max(250).optional().nullable(),
   serviceChargeOverride: z.boolean().nullable().optional(),
+  serviceChargePercentOverride: z.coerce.number().min(0).max(50).nullable().optional(),
   packagingChargeOverride: z.coerce.number().min(0).max(50000).nullable().optional(),
   deliveryChargeOverride: z.coerce.number().min(0).max(50000).nullable().optional(),
   items: z.array(OrderItemInputSchema).optional().default([])
@@ -432,6 +433,13 @@ ordersRouter.post(
               b.serviceChargeOverride !== undefined
                 ? b.serviceChargeOverride
                 : (draftRow?.service_charge_override ?? null),
+            serviceChargePercentOverride:
+              b.serviceChargePercentOverride !== undefined
+                ? b.serviceChargePercentOverride
+                : draftRow?.service_charge_percent_override !== null &&
+                  draftRow?.service_charge_percent_override !== undefined
+                ? Number(draftRow.service_charge_percent_override)
+                : null,
             packagingChargeOverride:
               b.packagingChargeOverride !== undefined
                 ? b.packagingChargeOverride
@@ -1382,6 +1390,7 @@ ordersRouter.patch(
   validateBody(
     z.object({
       serviceChargeOverride: z.boolean().nullable().optional(),
+      serviceChargePercentOverride: z.coerce.number().min(0).max(50).nullable().optional(),
       packagingChargeOverride: z.coerce.number().min(0).max(50000).nullable().optional(),
       deliveryChargeOverride: z.coerce.number().min(0).max(50000).nullable().optional()
     })
@@ -1409,6 +1418,14 @@ ordersRouter.patch(
         if (b.serviceChargeOverride !== undefined) {
           params.push(b.serviceChargeOverride);
           updates.push(`service_charge_override = $${params.length}`);
+        }
+        if (b.serviceChargePercentOverride !== undefined) {
+          params.push(
+            b.serviceChargePercentOverride === null
+              ? null
+              : Number(b.serviceChargePercentOverride).toFixed(2)
+          );
+          updates.push(`service_charge_percent_override = $${params.length}`);
         }
         if (b.packagingChargeOverride !== undefined) {
           params.push(
