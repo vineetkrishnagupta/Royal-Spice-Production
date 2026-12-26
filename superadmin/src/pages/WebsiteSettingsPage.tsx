@@ -73,7 +73,7 @@ export function WebsiteSettingsPage() {
         description: s.description || '',
         logoUrl: s.logo_url || '',
         faviconUrl: s.favicon_url || '',
-        posAppUrl: s.pos_app_url || 'http://localhost:5173',
+        posAppUrl: s.pos_app_url || '',
         companyName: s.company_name || '',
         primaryEmail: s.primary_email || '',
         supportEmail: s.support_email || '',
@@ -263,7 +263,7 @@ export function WebsiteSettingsPage() {
                   required
                   value={form.posAppUrl}
                   onChange={(e) => setForm({ ...form, posAppUrl: e.target.value })}
-                  placeholder="http://localhost:5173"
+                  placeholder="https://your-pos-domain.com"
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono bg-white"
                 />
                 <p className="text-[11px] text-slate-500 mt-1">

@@ -69,7 +69,7 @@ export function WebsiteOverviewPage() {
   const [data, setData] = useState<OverviewResponse | null>(() =>
     api.peek<OverviewResponse>('/super-admin/website/overview')
   );
-  const [siteUrl, setSiteUrl] = useState('http://localhost:3000');
+  const [siteUrl, setSiteUrl] = useState('');
   const [loading, setLoading] = useState(() => !api.peek('/super-admin/website/overview'));
 
   useEffect(() => {
@@ -171,15 +171,26 @@ export function WebsiteOverviewPage() {
             >
               Edit Site Settings
             </Link>
-            <a
-              href={siteUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 transition"
-            >
-              <span>Open Public Website</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
+            {siteUrl ? (
+              <a
+                href={siteUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 transition"
+              >
+                <span>Open Public Website</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            ) : (
+              <Link
+                to="/website/settings"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 text-slate-500 text-xs font-semibold hover:bg-slate-200 transition"
+                title="Set Site URL in Website Settings (SEO tab)"
+              >
+                <span>Set Website URL</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+            )}
           </div>
         </div>
 

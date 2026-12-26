@@ -18,7 +18,7 @@ export function buildPageMetadata({
   const siteUrl = (
     settings.default_seo?.siteUrl ||
     process.env.NEXT_PUBLIC_SITE_URL ||
-    'http://localhost:3000'
+    ''
   ).replace(/\/+$/, '');
 
   const title =
@@ -37,7 +37,8 @@ export function buildPageMetadata({
     settings.description;
 
   const canonical =
-    page?.canonical_url || `${siteUrl}${pathname === '/' ? '' : pathname}`;
+    page?.canonical_url ||
+    (siteUrl ? `${siteUrl}${pathname === '/' ? '' : pathname}` : undefined);
 
   const ogImage = resolveCmsMediaUrl(
     page?.og_image_url || settings.default_seo?.defaultOgImage || settings.logo_url || ''
@@ -55,16 +56,14 @@ export function buildPageMetadata({
     title,
     description,
     keywords: page?.meta_keywords ? page.meta_keywords.split(',').map((k) => k.trim()) : undefined,
-    alternates: {
-      canonical
-    },
+    ...(canonical ? { alternates: { canonical } } : {}),
     robots: {
       index: robotsIndex,
       follow: robotsFollow
     },
     openGraph: {
       type: 'website',
-      url: canonical,
+      ...(canonical ? { url: canonical } : {}),
       siteName: settings.site_name,
       title: page?.og_title || title,
       description: page?.og_description || description,
@@ -90,11 +89,12 @@ export function buildBlogPostMetadata({
   const siteUrl = (
     settings.default_seo?.siteUrl ||
     process.env.NEXT_PUBLIC_SITE_URL ||
-    'http://localhost:3000'
+    ''
   ).replace(/\/+$/, '');
   const title = post.seo_title || post.title;
   const description = post.meta_description || post.excerpt || settings.description;
-  const canonical = post.canonical_url || `${siteUrl}/blog/${post.slug}`;
+  const canonical =
+    post.canonical_url || (siteUrl ? `${siteUrl}/blog/${post.slug}` : undefined);
   const ogImage = resolveCmsMediaUrl(
     post.og_image_url || post.featured_image_url || settings.default_seo?.defaultOgImage || ''
   );
@@ -103,14 +103,14 @@ export function buildBlogPostMetadata({
     title: `${title} | ${settings.site_name}`,
     description,
     keywords: post.meta_keywords ? post.meta_keywords.split(',').map((k) => k.trim()) : undefined,
-    alternates: { canonical },
+    ...(canonical ? { alternates: { canonical } } : {}),
     robots: {
       index: settings.default_seo?.robotsIndex !== false && (post.robots_index ?? true),
       follow: true
     },
     openGraph: {
       type: 'article',
-      url: canonical,
+      ...(canonical ? { url: canonical } : {}),
       siteName: settings.site_name,
       title: post.og_title || title,
       description: post.og_description || description,
@@ -143,14 +143,14 @@ export function buildPageJsonLd({
   const siteUrl = (
     settings.default_seo?.siteUrl ||
     process.env.NEXT_PUBLIC_SITE_URL ||
-    'http://localhost:3000'
+    ''
   ).replace(/\/+$/, '');
   return {
     '@context': 'https://schema.org',
     '@type': pathname === '/' ? 'SoftwareApplication' : 'WebPage',
     name: page?.seo_title || page?.title || settings.site_name,
     description: page?.meta_description || page?.summary || settings.description,
-    url: `${siteUrl}${pathname === '/' ? '' : pathname}`,
+    url: siteUrl ? `${siteUrl}${pathname === '/' ? '' : pathname}` : pathname,
     ...(pathname === '/'
       ? {
           applicationCategory: 'BusinessApplication',

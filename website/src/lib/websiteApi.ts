@@ -16,14 +16,12 @@ import {
   WebsiteSettings
 } from './types';
 
-export const API_PUBLIC_BASE = (
-  process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000'
-).replace(/\/+$/, '');
+export const API_PUBLIC_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || '').replace(/\/+$/, '');
 
 const API_INTERNAL_BASE = (
   process.env.API_INTERNAL_URL ||
   process.env.NEXT_PUBLIC_API_BASE_URL ||
-  'http://localhost:4000'
+  ''
 ).replace(/\/+$/, '');
 
 export function resolveCmsMediaUrl(url: string | null | undefined): string {
@@ -38,20 +36,17 @@ export function isLocalLoopbackMediaUrl(url: string): boolean {
 }
 
 export function resolvePosAppUrl(pathOrUrl: string | null | undefined, posAppBase?: string): string {
-  const base = (
-    posAppBase ||
-    process.env.NEXT_PUBLIC_POS_APP_URL ||
-    'http://localhost:5173'
-  ).replace(/\/+$/, '');
+  const base = (posAppBase || process.env.NEXT_PUBLIC_POS_APP_URL || '').replace(/\/+$/, '');
   const target = (pathOrUrl || '/').trim();
   if (/^https?:\/\//i.test(target)) return target;
-  if (target === '/login' || target === '/register' || target.startsWith('/app')) {
+  if (base && (target === '/login' || target === '/register' || target.startsWith('/app'))) {
     return `${base}${target}`;
   }
   return target;
 }
 
 async function fetchWebsiteApi<T>(path: string, tags: string[] = ['website-cms']): Promise<T | null> {
+  if (!API_INTERNAL_BASE) return null;
   try {
     const res = await fetch(`${API_INTERNAL_BASE}/api/v1/public/website${path}`, {
       next: { revalidate: 60, tags }
@@ -240,7 +235,7 @@ export async function getSitemapData(): Promise<{
     siteUrl: (
       data?.defaultSeo?.siteUrl ||
       process.env.NEXT_PUBLIC_SITE_URL ||
-      'http://localhost:3000'
+      ''
     ).replace(/\/+$/, ''),
     pages: data?.pages || [],
     posts: data?.posts || []

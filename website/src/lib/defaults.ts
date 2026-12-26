@@ -7,7 +7,7 @@ export const FALLBACK_SETTINGS: WebsiteSettings = {
     'Complete hospitality management platform built for Indian restaurants, cafes, bakeries, and cloud kitchens.',
   logo_url: null,
   favicon_url: null,
-  pos_app_url: process.env.NEXT_PUBLIC_POS_APP_URL || 'http://localhost:5173',
+  pos_app_url: process.env.NEXT_PUBLIC_POS_APP_URL || '',
   company_name: 'VyaparBite Hospitality Technologies Pvt. Ltd.',
   primary_email: 'hello@vyaparbite.com',
   support_email: 'support@vyaparbite.com',
@@ -240,7 +240,7 @@ export const FALLBACK_SETTINGS: WebsiteSettings = {
     }
   },
   default_seo: {
-    siteUrl: process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000',
+    siteUrl: process.env.NEXT_PUBLIC_SITE_URL || '',
     defaultTitle: 'VyaparBite Restaurant POS — Fast GST Billing, KOT & Table Management',
     defaultDescription:
       'Complete restaurant POS platform for Indian restaurants, cafes, bakeries, and cloud kitchens.',

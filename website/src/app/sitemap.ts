@@ -30,7 +30,10 @@ const CORE_ROUTES = [
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const data = await getSitemapData();
-  const baseUrl = data.siteUrl || 'http://localhost:3000';
+  const baseUrl = (data.siteUrl || '').replace(/\/+$/, '');
+  if (!baseUrl) {
+    return [];
+  }
   const now = new Date();
   const map = new Map<string, MetadataRoute.Sitemap[number]>();
 

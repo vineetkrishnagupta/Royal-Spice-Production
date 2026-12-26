@@ -36,7 +36,7 @@ export default async function BlogDetailPage({
   const siteUrl = (
     settings.default_seo?.siteUrl ||
     process.env.NEXT_PUBLIC_SITE_URL ||
-    'http://localhost:3000'
+    ''
   ).replace(/\/+$/, '');
 
   const jsonLd =
@@ -50,7 +50,7 @@ export default async function BlogDetailPage({
           datePublished: post.published_at || undefined,
           author: { '@type': 'Person', name: post.author_name },
           publisher: { '@type': 'Organization', name: settings.company_name },
-          url: `${siteUrl}/blog/${post.slug}`
+          url: siteUrl ? `${siteUrl}/blog/${post.slug}` : `/blog/${post.slug}`
         };
 
   return (

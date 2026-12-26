@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Pool, PoolClient } from 'pg';
+import { env } from '../config/env.js';
 import { pool, withAuthBypassContext } from './pool.js';
 
 export const DEFAULT_HEADER_NAV = [
@@ -233,7 +234,7 @@ export const DEFAULT_HOME_SECTIONS = {
 };
 
 export const DEFAULT_SEO = {
-  siteUrl: 'http://localhost:3000',
+  siteUrl: env.WEBSITE_URL.replace(/\/+$/, ''),
   defaultTitle: 'VyaparBite Restaurant POS — Complete Billing, KOT & Table Management Platform',
   defaultDescription:
     'Modern cloud restaurant POS for Indian restaurants, cafes, bakeries & cloud kitchens. Fast GST billing, Kitchen Display, overnight business-day reset, CRM & reports.',

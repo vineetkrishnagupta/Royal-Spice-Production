@@ -10,7 +10,7 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
   ]);
 
   const allowIndex = settings.default_seo?.robotsIndex !== false;
-  const siteUrl = sitemapInfo.siteUrl || 'http://localhost:3000';
+  const siteUrl = (sitemapInfo.siteUrl || '').replace(/\/+$/, '');
 
   return {
     rules: [
@@ -20,7 +20,6 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
         disallow: allowIndex ? ['/api/'] : ['/']
       }
     ],
-    sitemap: `${siteUrl}/sitemap.xml`,
-    host: siteUrl
+    ...(siteUrl ? { sitemap: `${siteUrl}/sitemap.xml`, host: siteUrl } : {})
   };
 }
