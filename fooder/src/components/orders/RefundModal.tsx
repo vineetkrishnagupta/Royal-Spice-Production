@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Select } from '../ui/Select';
 import { useToast } from '../ui/ToastContext';
@@ -53,6 +53,11 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
     Number.isFinite(parsedAmount) &&
     parsedAmount > 0 &&
     parsedAmount <= refundableBalance + 0.009;
+  const willAutoCancelPaidOrder =
+    invoice?.order_status === 'paid' &&
+    refundableBalance > 0 &&
+    hasValidAmount &&
+    parsedAmount >= refundableBalance - 0.009;
 
   useEffect(() => {
     if (!invoice) return;
@@ -93,7 +98,7 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
     setSubmitting(true);
     const idemp = generateIdempotencyKey();
     try {
-      await api.post(
+      const updatedInv = await api.post<any>(
         '/billing/refunds',
         {
           invoiceId: invoice.id,
@@ -105,7 +110,14 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
         },
         { 'Idempotency-Key': idemp }
       );
-      showToast(`Refund of ${formatInr(parsedAmount)} recorded`, 'success');
+      const autoCancelled =
+        invoice?.order_status !== 'cancelled' && updatedInv?.order_status === 'cancelled';
+      showToast(
+        autoCancelled
+          ? `Full refund of ${formatInr(parsedAmount)} recorded & order cancelled`
+          : `Refund of ${formatInr(parsedAmount)} recorded`,
+        'success'
+      );
       onClose();
       onSuccess();
     } catch (err) {
@@ -295,6 +307,17 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
             )}
           </div>
         </div>
+
+        {/* Notice when full refund auto-cancels a paid order */}
+        {willAutoCancelPaidOrder && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              Full refund on a paid order will automatically mark this order as{' '}
+              <strong>Cancelled</strong>.
+            </span>
+          </div>
+        )}
 
         {/* Footer Actions */}
         <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">

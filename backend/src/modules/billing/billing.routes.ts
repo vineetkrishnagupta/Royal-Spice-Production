@@ -431,7 +431,8 @@ billingRouter.post(
         );
 
         const totalRefundedAfter = refundedSoFar.plus(reqAmt);
-        if (totalRefundedAfter.gte(new Decimal(inv.paid_amount))) {
+        const isInvoiceFullyRefunded = totalRefundedAfter.gte(new Decimal(inv.paid_amount));
+        if (isInvoiceFullyRefunded) {
           await client.query(`UPDATE invoices SET status = 'refunded' WHERE id = $1 AND tenant_id = $2`, [
             inv.id,
             req.auth!.tenantId
@@ -450,6 +451,99 @@ billingRouter.post(
           metadata: { orderId: inv.order_id, invoiceNumber: inv.invoice_number, amount: reqAmt.toFixed(2) },
           ipAddress: req.ip
         });
+
+        // If a paid order is now fully refunded, cancel the order automatically too
+        if (isInvoiceFullyRefunded) {
+          const ordRes = await client.query<{
+            id: string;
+            order_number: string;
+            status: string;
+            table_id: string | null;
+            paid_amount: string;
+          }>(
+            `SELECT id, order_number, status, table_id, paid_amount
+             FROM orders
+             WHERE id = $1 AND tenant_id = $2
+             FOR UPDATE`,
+            [inv.order_id, req.auth!.tenantId]
+          );
+          const ord = ordRes.rows[0];
+
+          if (ord && ord.status === 'paid' && new Decimal(ord.paid_amount).gt(0)) {
+            const ordRefundRes = await client.query<{ total: string }>(
+              `SELECT COALESCE(SUM(rf.amount), 0)::text AS total
+               FROM refunds rf
+               JOIN invoices i ON i.id = rf.invoice_id
+               WHERE i.order_id = $1 AND i.tenant_id = $2 AND rf.tenant_id = $2`,
+              [ord.id, req.auth!.tenantId]
+            );
+            const totalOrderRefunded = new Decimal(ordRefundRes.rows[0]?.total || 0);
+
+            if (totalOrderRefunded.gte(new Decimal(ord.paid_amount))) {
+              await client.query(
+                `UPDATE orders
+                 SET status = 'cancelled',
+                     is_payment_held = FALSE,
+                     payment_hold_note = NULL,
+                     due_amount = 0.00,
+                     cancellation_reason = $1,
+                     cancelled_by_user_id = $2,
+                     closed_at = COALESCE(closed_at, NOW())
+                 WHERE id = $3 AND tenant_id = $4`,
+                [req.body.reason, req.auth!.userId, ord.id, req.auth!.tenantId]
+              );
+              await client.query(
+                `UPDATE order_items
+                 SET prep_status = 'cancelled',
+                     cancellation_reason = COALESCE(cancellation_reason, $1)
+                 WHERE order_id = $2 AND tenant_id = $3 AND prep_status <> 'cancelled'`,
+                [req.body.reason, ord.id, req.auth!.tenantId]
+              );
+              await client.query(
+                `UPDATE kot_items
+                 SET status = 'cancelled',
+                     cancellation_reason = COALESCE(cancellation_reason, $1),
+                     updated_by_user_id = $2
+                 WHERE kot_ticket_id IN (
+                   SELECT id FROM kot_tickets WHERE order_id = $3 AND tenant_id = $4
+                 ) AND tenant_id = $4 AND status <> 'cancelled'`,
+                [req.body.reason, req.auth!.userId, ord.id, req.auth!.tenantId]
+              );
+              await client.query(
+                `UPDATE kot_tickets
+                 SET status = 'cancelled'
+                 WHERE order_id = $1 AND tenant_id = $2 AND status <> 'completed'`,
+                [ord.id, req.auth!.tenantId]
+              );
+              if (ord.table_id) {
+                await client.query(
+                  `UPDATE dining_tables
+                   SET status = 'available', active_order_id = NULL
+                   WHERE id = $1 AND tenant_id = $2 AND active_order_id = $3`,
+                  [ord.table_id, req.auth!.tenantId, ord.id]
+                );
+              }
+              await writeAuditLog(client, {
+                tenantId: req.auth!.tenantId!,
+                actorUserId: req.auth!.userId,
+                actorUsername: req.auth!.username,
+                actorScope: 'tenant_user',
+                action: 'ORDER_CANCELLED',
+                entityType: 'order',
+                entityId: ord.id,
+                summary: `Auto-cancelled order ${ord.order_number} after full refund of ₹${totalOrderRefunded.toFixed(2)}: ${req.body.reason}`,
+                metadata: {
+                  orderId: ord.id,
+                  orderNumber: ord.order_number,
+                  invoiceNumber: inv.invoice_number,
+                  refundedTotal: totalOrderRefunded.toFixed(2),
+                  autoCancelledByRefund: true
+                },
+                ipAddress: req.ip
+              });
+            }
+          }
+        }
 
         return fetchHydratedInvoice(client, req.auth!.tenantId!, inv.id);
       });

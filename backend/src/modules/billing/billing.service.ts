@@ -17,6 +17,7 @@ export async function fetchHydratedInvoice(
             COALESCE(NULLIF(i.delivery_charge_amount, 0), o.delivery_charge_amount, 0) AS delivery_charge_amount,
             o.delivery_address, o.order_notes, o.discount_reason,
             o.is_payment_held, o.payment_hold_note, o.payment_held_at, o.table_id,
+            o.status AS order_status,
             (SELECT COALESCE(SUM(r.amount), 0) FROM refunds r WHERE r.invoice_id = i.id) AS refunded_total
      FROM invoices i
      JOIN orders o ON o.id = i.order_id

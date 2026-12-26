@@ -568,7 +568,16 @@ export async function fetchHydratedOrder(client: PoolClient, tenantId: string, o
   );
 
   const invRes = await client.query(
-    `SELECT * FROM invoices WHERE order_id = $1 AND tenant_id = $2 ORDER BY created_at DESC`,
+    `SELECT i.*,
+            o.is_payment_held,
+            o.payment_hold_note,
+            o.payment_held_at,
+            o.table_id,
+            o.status AS order_status
+     FROM invoices i
+     JOIN orders o ON o.id = i.order_id AND o.tenant_id = i.tenant_id
+     WHERE i.order_id = $1 AND i.tenant_id = $2
+     ORDER BY i.created_at DESC`,
     [orderId, tenantId]
   );
 

@@ -151,7 +151,13 @@ export function OrderDetailsPage() {
   const handleOpenPayment = async (invoice?: any) => {
     if (!order || billingBusy) return;
     if (invoice) {
-      setPaymentTarget(invoice);
+      setPaymentTarget({
+        ...invoice,
+        is_payment_held: invoice.is_payment_held ?? order.is_payment_held,
+        payment_hold_note: invoice.payment_hold_note ?? order.payment_hold_note,
+        payment_held_at: invoice.payment_held_at ?? order.payment_held_at,
+        table_id: invoice.table_id ?? order.table_id
+      });
       return;
     }
     setBillingBusy(true);
@@ -982,73 +988,160 @@ export function OrderDetailsPage() {
                     )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 sm:p-5 text-xs">
-                    {kots.map((kt: any) => (
-                      <div key={kt.id} className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-slate-900 text-sm">{kt.kot_number}</span>
-                            {kt.kot_serial_number !== undefined && kt.kot_serial_number !== null && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 p-4 sm:p-5">
+                    {kots.map((kt: any) => {
+                      const statusBorder =
+                        kt.status === 'new'
+                          ? 'border-red-400'
+                          : kt.status === 'preparing'
+                          ? 'border-amber-400'
+                          : kt.status === 'ready'
+                          ? 'border-emerald-400'
+                          : 'border-slate-300';
+                      const statusBadge =
+                        kt.status === 'new'
+                          ? 'bg-red-100 text-red-800'
+                          : kt.status === 'preparing'
+                          ? 'bg-amber-100 text-amber-800'
+                          : kt.status === 'ready'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : kt.status === 'cancelled'
+                          ? 'bg-slate-200 text-slate-700'
+                          : 'bg-blue-100 text-blue-800';
+                      const kotItems = kt.items || [];
+
+                      return (
+                        <div
+                          key={kt.id}
+                          className={`rounded-2xl border-2 bg-white p-3.5 sm:p-4 shadow-sm flex flex-col justify-between min-w-0 ${statusBorder}`}
+                        >
+                          <div>
+                            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="font-extrabold text-base text-slate-900 truncate">
+                                    {kt.kot_number}
+                                  </span>
+                                  {kt.kot_serial_number !== undefined && kt.kot_serial_number !== null && (
+                                    <span
+                                      className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono font-bold text-slate-600 shrink-0"
+                                      title="Lifetime running KOT serial"
+                                    >
+                                      #{kt.kot_serial_number}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-xs font-semibold text-slate-600 uppercase truncate">
+                                  {order.order_number}
+                                  {order.order_serial_number !== undefined && order.order_serial_number !== null
+                                    ? ` (#${order.order_serial_number})`
+                                    : ''}{' '}
+                                  · {String(order.order_type || '').replace('_', ' ')}
+                                  {order.table_number ? ` · Table ${order.table_number}` : ''}
+                                </div>
+                                <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+                                  {kt.station_name} · {formatDateTimeIst(kt.created_at)}
+                                </div>
+                              </div>
                               <span
-                                className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono text-[10px] font-bold text-slate-600"
-                                title="Lifetime running KOT serial"
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-bold uppercase shrink-0 ${statusBadge}`}
                               >
-                                #{kt.kot_serial_number}
+                                {kt.status}
                               </span>
+                            </div>
+
+                            <div className="py-3 space-y-2.5">
+                              {kotItems.map((ki: any) => {
+                                const isCancelled = ki.status === 'cancelled';
+                                return (
+                                  <div
+                                    key={ki.id}
+                                    className="flex items-start justify-between gap-2 text-sm"
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span
+                                          className={`font-bold break-words ${
+                                            isCancelled
+                                              ? 'line-through decoration-2 decoration-red-500 text-red-700/90'
+                                              : 'text-slate-900'
+                                          }`}
+                                        >
+                                          {ki.item_name}
+                                          {ki.variant_name ? ` (${ki.variant_name})` : ''}
+                                        </span>
+                                        {isCancelled && (
+                                          <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[9px] font-bold uppercase tracking-wide shrink-0">
+                                            Cancelled
+                                          </span>
+                                        )}
+                                      </div>
+                                      {ki.modifiers_summary && (
+                                        <div
+                                          className={`text-xs ${
+                                            isCancelled ? 'line-through text-red-400' : 'text-slate-500'
+                                          }`}
+                                        >
+                                          + {ki.modifiers_summary}
+                                        </div>
+                                      )}
+                                      {ki.item_notes && (
+                                        <div
+                                          className={`text-xs font-semibold ${
+                                            isCancelled ? 'line-through text-red-400' : 'text-red-700'
+                                          }`}
+                                        >
+                                          Note: {ki.item_notes}
+                                        </div>
+                                      )}
+                                      {isCancelled && ki.cancellation_reason && (
+                                        <div className="text-[11px] font-semibold text-red-700 mt-0.5 break-words">
+                                          Reason: {ki.cancellation_reason}
+                                        </div>
+                                      )}
+                                    </div>
+                                    <span
+                                      className={`text-base font-extrabold px-2.5 py-0.5 rounded-lg shrink-0 tabular-nums ${
+                                        isCancelled
+                                          ? 'bg-red-100 text-red-600 line-through decoration-2'
+                                          : 'bg-slate-100 text-slate-900'
+                                      }`}
+                                    >
+                                      x{ki.quantity}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            {kt.notes && (
+                              <div className="mb-3 p-2 rounded-lg bg-amber-50 text-xs font-semibold text-amber-900 break-words">
+                                Note: {kt.notes}
+                              </div>
                             )}
-                            <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 text-[10px] font-bold uppercase">
-                              {kt.status}
-                            </span>
-                            <span className="text-slate-500 font-medium">{kt.station_name}</span>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[11px] text-slate-400">{formatDateTimeIst(kt.created_at)}</span>
+
+                          <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-medium text-slate-500">
+                              {kotItems.length} item{kotItems.length === 1 ? '' : 's'}
+                              {Number(kt.reprint_count) > 0 ? ` · Reprinted ${kt.reprint_count}x` : ''}
+                            </span>
                             {canReprintKot && (
                               <button
                                 type="button"
                                 onClick={() => handleReprintKot(kt.id)}
                                 title="Reprint KOT"
                                 aria-label="Reprint KOT"
-                                className="inline-flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
+                                className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 text-white hover:bg-slate-800 text-xs font-bold active:scale-[0.98] transition-all shrink-0"
                               >
                                 <Printer className="w-3.5 h-3.5 shrink-0" />
-                                <span className="hidden sm:inline">Reprint</span>
+                                <span>Reprint KOT</span>
                               </button>
                             )}
                           </div>
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {(kt.items || []).map((ki: any) => {
-                            const isCancelled = ki.status === 'cancelled';
-                            return (
-                              <span
-                                key={ki.id}
-                                className={`inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium ${
-                                  isCancelled
-                                    ? 'bg-red-50 border-red-200 text-red-700'
-                                    : 'bg-white border-slate-200 text-slate-700'
-                                }`}
-                              >
-                                <span className={isCancelled ? 'line-through decoration-red-500' : ''}>
-                                  {ki.item_name}
-                                  {ki.variant_name ? ` (${ki.variant_name})` : ''} × {ki.quantity}
-                                </span>
-                                {isCancelled && (
-                                  <span className="px-1 py-0.5 rounded bg-red-600 text-white text-[9px] font-bold uppercase">
-                                    Cancelled
-                                  </span>
-                                )}
-                                {isCancelled && ki.cancellation_reason && (
-                                  <span className="text-[10px] font-semibold text-red-700">
-                                    ({ki.cancellation_reason})
-                                  </span>
-                                )}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )
               ) : detailTab === 'billing' ? (
@@ -1515,6 +1608,8 @@ export function OrderDetailsPage() {
 
       <RecordPaymentModal
         invoice={paymentTarget}
+        allowHold={!order?.is_payment_held}
+        hasActiveTable={Boolean(order?.table_id)}
         enableSplitPayments={publicConfig?.features.enableSplitPayments !== false}
         onClose={() => setPaymentTarget(null)}
         onPreviewBill={(inv) => setPrintState({ open: true, docType: 'invoice', data: inv })}
