@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { DataTable } from '../../components/ui/DataTable';
+import { PageHeader } from '../../components/ui/PageHeader';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { Tabs } from '../../components/ui/Tabs';
 import { Modal } from '../../components/ui/Modal';
@@ -198,25 +199,28 @@ export function StaffPage() {
 
   return (
     <AppLayout title="Staff">
-      <div className="space-y-6">
-        <Tabs
-          size="sm"
-          value={tab}
-          onChange={setTab}
-          tabs={[
-            { id: 'users', label: 'Staff Accounts', count: users.length, icon: <Users className="w-4 h-4" /> },
-            { id: 'roles', label: 'Roles & Permissions', count: roles.length, icon: <ShieldCheck className="w-4 h-4" /> }
-          ]}
-          rightSlot={
+      <div className="space-y-4 sm:space-y-5">
+        <PageHeader
+          title={tab === 'roles' ? 'Roles & Discount Limits' : 'Staff Accounts'}
+          subtitle={
+            tab === 'roles'
+              ? 'Configure role permissions and maximum allowed POS discounts'
+              : 'Manage staff profiles, biodata photos, roles, and logins'
+          }
+          actions={
             tab === 'users' ? (
-              <div className="flex flex-wrap items-center gap-2">
+              <>
                 {users.length > 0 && (
                   <button
                     type="button"
                     onClick={handleDownloadCsv}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50"
+                    title="Download CSV"
+                    aria-label="Download CSV"
+                    className="inline-flex items-center gap-1.5 p-2 sm:px-3.5 sm:py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 shadow-2xs transition-colors"
                   >
-                    <Download className="w-4 h-4" /> Download CSV
+                    <Download className="w-4 h-4 shrink-0 text-slate-500" />
+                    <span className="hidden sm:inline xl:hidden">Download</span>
+                    <span className="hidden xl:inline">Download CSV</span>
                   </button>
                 )}
                 {canManage && (
@@ -224,28 +228,44 @@ export function StaffPage() {
                     <button
                       type="button"
                       onClick={openCsvModal}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-orange-300 bg-orange-50 text-orange-800 text-xs sm:text-sm font-semibold hover:bg-orange-100"
+                      title="Upload CSV"
+                      aria-label="Upload CSV"
+                      className="inline-flex items-center gap-1.5 p-2 sm:px-3.5 sm:py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 shadow-2xs transition-colors"
                     >
-                      <Upload className="w-4 h-4" /> Upload CSV
+                      <Upload className="w-4 h-4 shrink-0 text-slate-500" />
+                      <span className="hidden sm:inline xl:hidden">Upload</span>
+                      <span className="hidden xl:inline">Upload CSV</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => navigate('/app/staff/new')}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700"
+                      title="Add Staff Member"
+                      aria-label="Add Staff Member"
+                      className="inline-flex items-center gap-1.5 p-2 sm:px-4 sm:py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm transition-colors"
                     >
-                      <Plus className="w-4 h-4" /> Add Staff Member
+                      <Plus className="w-4 h-4 shrink-0" />
+                      <span className="hidden sm:inline xl:hidden">Add Staff</span>
+                      <span className="hidden xl:inline">Add Staff Member</span>
                     </button>
                   </>
                 )}
-              </div>
+              </>
             ) : undefined
           }
         />
 
+        <Tabs
+          size="sm"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { id: 'users', label: 'Staff Accounts', shortLabel: 'Staff', count: users.length, icon: <Users className="w-4 h-4" /> },
+            { id: 'roles', label: 'Roles & Permissions', shortLabel: 'Roles', count: roles.length, icon: <ShieldCheck className="w-4 h-4" /> }
+          ]}
+        />
+
         {tab === 'users' ? (
           <DataTable
-            title="Staff Accounts"
-            subtitle="Manage staff profiles, biodata photos, roles, and logins"
             loading={loading}
             rows={users}
             rowKey={(u) => u.id}
@@ -364,8 +384,6 @@ export function StaffPage() {
           />
         ) : (
           <DataTable
-            title="Roles & Discount Limits"
-            subtitle="Configure role permissions and maximum allowed POS discounts"
             loading={loading}
             rows={roles}
             rowKey={(r) => r.id}

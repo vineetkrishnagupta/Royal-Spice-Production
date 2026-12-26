@@ -301,6 +301,7 @@ function AppLayoutShellView({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [avatarError, setAvatarError] = useState(false);
   const [sidebarCollapsed, toggleSidebarCollapsed] = useMemoryToggle('fooder-sidebar-collapsed', false);
   const platformCaps = usePlatformCapabilities();
   const sidebarResize = useResizablePanel({
@@ -327,6 +328,10 @@ function AppLayoutShellView({
       scrollContainerRef.current.scrollTop = 0;
     }
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [session?.photoUrl]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -575,7 +580,7 @@ function AppLayoutShellView({
           header: 'border-transparent',
           headerTitle: 'text-slate-900',
           closeBtn: 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/60',
-          navCard: 'rounded-2xl border border-slate-200 bg-white shadow-2xs',
+          navCard: '',
           divider: 'border-slate-200/80',
           groupLabel: 'text-slate-400',
           navActive: 'bg-orange-600 text-white shadow-sm',
@@ -592,7 +597,7 @@ function AppLayoutShellView({
           header: 'border-transparent',
           headerTitle: 'text-white',
           closeBtn: 'text-orange-200 hover:text-white hover:bg-white/10',
-          navCard: 'rounded-2xl border border-orange-800/70 bg-orange-900/45',
+          navCard: '',
           divider: 'border-orange-800/60',
           groupLabel: 'text-orange-200/80',
           navActive: 'bg-orange-500 text-white shadow-sm',
@@ -608,7 +613,7 @@ function AppLayoutShellView({
           header: 'border-transparent',
           headerTitle: 'text-white',
           closeBtn: 'text-zinc-400 hover:text-white hover:bg-white/[0.07]',
-          navCard: 'rounded-2xl border border-white/[0.1] bg-[#08080a]',
+          navCard: '',
           divider: 'border-white/[0.08]',
           groupLabel: 'text-zinc-400',
           navActive: 'bg-orange-600 text-white shadow-sm',
@@ -699,15 +704,11 @@ function AppLayoutShellView({
               </div>
             </div>
 
-            {/* Framed Navigation Card matching obsidian inset layout */}
-            <div
-              className={`flex-1 min-h-0 flex flex-col overflow-hidden ${
-                sidebarCollapsed ? 'lg:mx-1.5 mx-2.5' : 'mx-2.5'
-              } mb-2 ${sidebarTheme.navCard}`}
-            >
+            {/* Sidebar Navigation List */}
+            <div className={`flex-1 min-h-0 flex flex-col overflow-hidden ${sidebarTheme.navCard}`}>
               <nav
                 className={`flex-1 min-h-0 ${
-                  sidebarCollapsed ? 'lg:px-1.5 px-2.5 py-2' : 'px-2.5 py-2.5'
+                  sidebarCollapsed ? 'lg:px-2 px-3 py-2' : 'px-3 py-2'
                 } space-y-0.5 overflow-y-auto`}
               >
                 {navItems.map((item, idx) => {
@@ -892,22 +893,23 @@ function AppLayoutShellView({
                 title={[fooderName, outletName, fooderAddress].filter(Boolean).join(' · ')}
               >
                 <span className="text-sm sm:text-base font-bold text-slate-900 truncate max-w-full">
-                  Hello, {fooderName}
+                  <span className="hidden sm:inline">Hello, </span>
+                  {fooderName}
                 </span>
                 {(outletName || showHeaderAddress) && (
                   <div className="mt-0.5 flex items-center gap-1.5 min-w-0 max-w-full text-[11px] sm:text-xs text-slate-500">
                     {outletName && (
-                      <span className="font-semibold text-slate-600 truncate max-w-[115px] sm:max-w-[200px] shrink-0">
+                      <span className="font-semibold text-slate-600 truncate max-w-[140px] sm:max-w-[200px] shrink-0">
                         {outletName}
                       </span>
                     )}
                     {outletName && showHeaderAddress && (
-                      <span className="text-slate-400 shrink-0" aria-hidden="true">
+                      <span className="hidden sm:inline text-slate-400 shrink-0" aria-hidden="true">
                         ·
                       </span>
                     )}
                     {showHeaderAddress && (
-                      <span className="inline-flex items-center gap-1 min-w-0 font-medium text-slate-500">
+                      <span className="hidden sm:inline-flex items-center gap-1 min-w-0 font-medium text-slate-500">
                         <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
                         <span className="truncate">{fooderAddress}</span>
                       </span>
@@ -948,9 +950,9 @@ function AppLayoutShellView({
             className="min-h-[38px] hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100 hover:text-slate-900 text-xs font-medium transition active:scale-[0.98]"
           >
             <Search className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-            <span className={headerCenter ? 'hidden 2xl:inline' : 'hidden md:inline'}>Quick Jump</span>
+            <span className={headerCenter ? 'hidden 2xl:inline' : 'hidden lg:inline'}>Quick Jump</span>
             {platformCaps.showShortcuts && (
-              <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono text-slate-500">
+              <kbd className="hidden md:inline-block px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono text-slate-500">
                 {platformCaps.shortcuts.quickJump}
               </kbd>
             )}
@@ -1040,10 +1042,11 @@ function AppLayoutShellView({
                 title={`${session?.fullName || session?.username} (${roleNames})`}
                 className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 sm:px-2.5 py-1 hover:bg-slate-50 transition-colors"
               >
-                {session?.photoUrl ? (
+                {session?.photoUrl && !avatarError ? (
                   <img
                     src={resolveAssetUrl(session.photoUrl)}
                     alt={session.fullName || session.username}
+                    onError={() => setAvatarError(true)}
                     className="w-7 h-7 rounded-lg object-cover border border-slate-200 shrink-0"
                   />
                 ) : (

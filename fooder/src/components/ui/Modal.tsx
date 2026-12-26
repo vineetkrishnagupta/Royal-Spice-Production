@@ -6,7 +6,7 @@ interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
   title: string;
-  subtitle?: string;
+  subtitle?: React.ReactNode;
   titleBadge?: React.ReactNode;
   headerMedia?: React.ReactNode;
   size?: 'sm' | 'md' | 'lg' | 'xl';
@@ -70,9 +70,14 @@ export function Modal({
                 </h3>
                 {titleBadge}
               </div>
-              {subtitle && (
-                <p className="text-xs text-slate-500 mt-0.5 truncate">{subtitle}</p>
-              )}
+              {subtitle &&
+                (typeof subtitle === 'string' ? (
+                  <p className="text-xs text-slate-500 mt-0.5 truncate">{subtitle}</p>
+                ) : (
+                  <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    {subtitle}
+                  </div>
+                ))}
             </div>
           </div>
           <button

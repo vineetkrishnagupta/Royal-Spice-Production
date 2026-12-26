@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AppLayout } from '../../components/ui/AppLayout';
 import { DataTable } from '../../components/ui/DataTable';
+import { PageHeader } from '../../components/ui/PageHeader';
 import { SubscriptionSkeleton } from '../../components/ui/StateViews';
 import { useToast } from '../../components/ui/ToastContext';
 import { api, ApiError } from '../../services/api';
@@ -24,7 +25,12 @@ export function SubscriptionPage() {
       {loading || !data ? (
         <SubscriptionSkeleton />
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-5">
+          <PageHeader
+            title="Subscription"
+            subtitle="Current plan limits, billing cycle, and payment records"
+          />
+
           {/* Current Plan */}
           {data.current && (
             <div className="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

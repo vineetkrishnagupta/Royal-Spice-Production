@@ -719,11 +719,13 @@ export function ReportsPage() {
               <button
                 type="button"
                 onClick={closeReport}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-bold text-slate-700 hover:bg-slate-100 shrink-0"
+                className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-bold text-slate-700 hover:bg-slate-100 shrink-0"
                 title="Back to All Reports"
+                aria-label="Back to All Reports"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>All Reports</span>
+                <span className="hidden sm:inline lg:hidden">Reports</span>
+                <span className="hidden lg:inline">All Reports</span>
               </button>
               <span
                 className={`w-9 h-9 rounded-xl hidden sm:flex items-center justify-center shrink-0 ${activeReportMeta.accentClass}`}
@@ -758,9 +760,13 @@ export function ReportsPage() {
                 <button
                   type="button"
                   onClick={handleExportCsv}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                  title="Export CSV"
+                  aria-label="Export CSV"
+                  className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 xl:px-3.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
                 >
-                  <Download className="w-3.5 h-3.5" /> Export CSV
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline xl:hidden">Export</span>
+                  <span className="hidden xl:inline">Export CSV</span>
                 </button>
               )}
             </div>
@@ -783,11 +789,11 @@ export function ReportsPage() {
 
               {tab === 'sales' && (
                 <Select
-                  size="xs"
+                  size="sm"
                   value={groupBy}
                   onChange={(val) => setGroupBy(val as any)}
                   ariaLabel="Time Grouping"
-                  className="w-36"
+                  className="w-40"
                   options={[
                     { value: 'hour', label: 'Group: By Hour' },
                     { value: 'day', label: 'Group: By Day' },
@@ -802,14 +808,14 @@ export function ReportsPage() {
               <button
                 type="button"
                 onClick={() => setShowFilters((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs sm:text-sm font-semibold transition ${
                   showFilters || activeFilterCount > 0
                     ? 'border-orange-300 bg-orange-50 text-orange-800'
                     : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
                 }`}
               >
-                <Filter className="w-3.5 h-3.5" />
-                Filters
+                <Filter className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Filters</span>
                 {activeFilterCount > 0 && (
                   <span className="px-1.5 py-0.5 rounded-full bg-orange-600 text-white text-[10px] font-bold leading-none">
                     {activeFilterCount}
@@ -821,9 +827,10 @@ export function ReportsPage() {
                 <button
                   type="button"
                   onClick={resetAllFilters}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-50"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" /> Reset
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Reset</span>
                 </button>
               )}
             </div>
@@ -833,7 +840,7 @@ export function ReportsPage() {
             <div className="pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-2.5">
               {showOrderTypeFilter && (
                 <Select
-                  size="xs"
+                  size="sm"
                   value={orderType}
                   onChange={(val) => setOrderType(val)}
                   ariaLabel="Order Type Filter"
@@ -848,7 +855,7 @@ export function ReportsPage() {
 
               {showOrderStatusFilter && (
                 <Select
-                  size="xs"
+                  size="sm"
                   value={orderStatus}
                   onChange={(val) => setOrderStatus(val)}
                   ariaLabel="Order Status Filter"
@@ -865,7 +872,7 @@ export function ReportsPage() {
 
               {showPaymentMethodFilter && (
                 <Select
-                  size="xs"
+                  size="sm"
                   value={paymentMethod}
                   onChange={(val) => setPaymentMethod(val)}
                   ariaLabel="Payment Mode Filter"
@@ -881,7 +888,7 @@ export function ReportsPage() {
 
               {showCategoryFilter && (
                 <Select
-                  size="xs"
+                  size="sm"
                   value={categoryId}
                   onChange={(val) => setCategoryId(val)}
                   ariaLabel="Menu Category Filter"
@@ -894,7 +901,7 @@ export function ReportsPage() {
 
               {showDietFilter && (
                 <Select
-                  size="xs"
+                  size="sm"
                   value={foodType}
                   onChange={(val) => setFoodType(val)}
                   ariaLabel="Diet Preference Filter"
@@ -909,7 +916,7 @@ export function ReportsPage() {
 
               {showStationFilter && (
                 <Select
-                  size="xs"
+                  size="sm"
                   value={stationName}
                   onChange={(val) => setStationName(val)}
                   ariaLabel="Kitchen Station Filter"
@@ -922,7 +929,7 @@ export function ReportsPage() {
 
               {showKotStatusFilter && (
                 <Select
-                  size="xs"
+                  size="sm"
                   value={kotStatus}
                   onChange={(val) => setKotStatus(val)}
                   ariaLabel="KOT Stage Filter"
@@ -939,7 +946,7 @@ export function ReportsPage() {
 
               {showFloorFilter && (
                 <Select
-                  size="xs"
+                  size="sm"
                   value={floorSection}
                   onChange={(val) => setFloorSection(val)}
                   ariaLabel="Floor Section Filter"
@@ -952,7 +959,7 @@ export function ReportsPage() {
 
               {showTaxModeFilter && (
                 <Select
-                  size="xs"
+                  size="sm"
                   value={taxMode}
                   onChange={(val) => setTaxMode(val)}
                   ariaLabel="GST Mode Filter"
@@ -966,7 +973,7 @@ export function ReportsPage() {
 
               {showDiscountTypeFilter && (
                 <Select
-                  size="xs"
+                  size="sm"
                   value={discountType}
                   onChange={(val) => setDiscountType(val)}
                   ariaLabel="Discount Type Filter"
@@ -981,7 +988,7 @@ export function ReportsPage() {
 
               {showStaffFilter && (
                 <Select
-                  size="xs"
+                  size="sm"
                   value={staffId}
                   onChange={(val) => setStaffId(val)}
                   ariaLabel="Staff Filter"
@@ -997,7 +1004,7 @@ export function ReportsPage() {
 
               {showAuditActionFilter && (
                 <Select
-                  size="xs"
+                  size="sm"
                   value={auditAction}
                   onChange={(val) => setAuditAction(val)}
                   ariaLabel="Audit Action Filter"
@@ -1256,8 +1263,8 @@ export function ReportsPage() {
               value={viewTab}
               onChange={setViewTab}
               tabs={[
-                { id: 'table', label: 'Table Data', icon: <TableIcon className="w-4 h-4" /> },
-                { id: 'charts', label: 'Charts & Graphs', icon: <BarChart3 className="w-4 h-4" /> }
+                { id: 'table', label: 'Table Data', shortLabel: 'Table', icon: <TableIcon className="w-4 h-4" /> },
+                { id: 'charts', label: 'Charts & Graphs', shortLabel: 'Charts', icon: <BarChart3 className="w-4 h-4" /> }
               ]}
             />
 

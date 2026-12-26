@@ -738,9 +738,12 @@ export function CustomerDetailsPage() {
               <button
                 type="button"
                 onClick={() => navigate('/app/customers')}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 hover:bg-slate-100 shrink-0"
+                title="Back to Customers"
+                aria-label="Back to Customers"
+                className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 hover:bg-slate-100 shrink-0"
               >
-                <ArrowLeft className="w-3.5 h-3.5" /> Customers
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Customers</span>
               </button>
 
               <span className="w-11 h-11 rounded-2xl bg-orange-600 text-white font-extrabold text-sm flex items-center justify-center shrink-0">
@@ -812,23 +815,33 @@ export function CustomerDetailsPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
               {canManage && (
                 <button
                   type="button"
                   onClick={openEditCustomer}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50"
+                  title="Edit Profile"
+                  aria-label="Edit Profile"
+                  className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 xl:px-3.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50"
                 >
-                  <Edit2 className="w-4 h-4" /> Edit Profile
+                  <Edit2 className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline xl:hidden">Edit</span>
+                  <span className="hidden xl:inline">Edit Profile</span>
                 </button>
               )}
               {canRecordPayment && allHoldDueTotal > 0 && (
                 <button
                   type="button"
                   onClick={() => openSettleModal({ mode: 'all' })}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-bold hover:bg-orange-700 shadow-sm"
+                  title={`Settle Hold Orders (${formatInr(allHoldDueTotal)})`}
+                  aria-label={`Settle Hold Orders (${formatInr(allHoldDueTotal)})`}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 xl:px-4 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-bold hover:bg-orange-700 shadow-sm"
                 >
-                  <Wallet className="w-4 h-4" /> Settle Hold Orders ({formatInr(allHoldDueTotal)})
+                  <Wallet className="w-4 h-4 shrink-0" />
+                  <span className="xl:hidden">Settle {formatInr(allHoldDueTotal)}</span>
+                  <span className="hidden xl:inline">
+                    Settle Hold Orders ({formatInr(allHoldDueTotal)})
+                  </span>
                 </button>
               )}
               <button
@@ -889,7 +902,7 @@ export function CustomerDetailsPage() {
         </div>
 
         {/* 4 Summary KPI Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
           <SummaryKpiCard
             label="Total Orders"
             value={summary.totalOrders}
@@ -921,36 +934,42 @@ export function CustomerDetailsPage() {
         {/* Navigation Tabs */}
         <Tabs
           size="sm"
+          compactOnMobile
           value={activeTab}
           onChange={setActiveTab}
           tabs={[
             {
               id: 'orders',
               label: 'Orders & Bills',
+              shortLabel: 'Orders',
               count: orders.length,
               icon: <Receipt className="w-4 h-4" />
             },
             {
               id: 'hold',
               label: 'Hold Orders',
+              shortLabel: 'Hold',
               count: holdOrders.length,
               icon: <PauseCircle className="w-4 h-4" />
             },
             {
               id: 'payments',
               label: 'Payments & Refunds',
+              shortLabel: 'Payments',
               count: payments.length + refunds.length,
               icon: <CreditCard className="w-4 h-4" />
             },
             {
               id: 'items',
               label: 'Top Items',
+              shortLabel: 'Items',
               count: filteredTopItems.length,
               icon: <UtensilsCrossed className="w-4 h-4" />
             },
             {
               id: 'activity',
               label: 'Activity Timeline',
+              shortLabel: 'Activity',
               count: filteredActivityLogs.length,
               icon: <History className="w-4 h-4" />
             }
@@ -960,8 +979,6 @@ export function CustomerDetailsPage() {
         {/* TAB 1: ORDERS & BILLS */}
         {activeTab === 'orders' && (
           <DataTable
-            title="Customer Orders & Billing History"
-            subtitle="All dine-in, takeaway, delivery, and hold bills linked to this customer"
             rows={filteredOrders}
             rowKey={(o) => o.id}
             searchable
@@ -986,7 +1003,7 @@ export function CustomerDetailsPage() {
                   value={orderTypeFilter}
                   onChange={(val) => setOrderTypeFilter(val)}
                   ariaLabel="Filter orders by type"
-                  className="w-36 sm:w-40"
+                  className="w-32 sm:w-36"
                   options={[
                     { value: '', label: 'All Types' },
                     { value: 'dine_in', label: 'Dine-In' },
@@ -999,7 +1016,7 @@ export function CustomerDetailsPage() {
                   value={orderStatusFilter}
                   onChange={(val) => setOrderStatusFilter(val)}
                   ariaLabel="Filter orders by status"
-                  className="w-40 sm:w-44"
+                  className="w-36 sm:w-40"
                   options={[
                     { value: '', label: 'All Statuses' },
                     { value: 'open', label: 'Open / Unsettled' },
@@ -1205,21 +1222,31 @@ export function CustomerDetailsPage() {
                               : filteredHoldOrders.map((h) => h.id)
                           )
                         }
-                        className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        className="px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
                       >
-                        {selectedHoldIds.length === filteredHoldOrders.length
-                          ? 'Clear Selection'
-                          : 'Select All'}
+                        <span className="sm:hidden">
+                          {selectedHoldIds.length === filteredHoldOrders.length ? 'Clear' : 'All'}
+                        </span>
+                        <span className="hidden sm:inline">
+                          {selectedHoldIds.length === filteredHoldOrders.length
+                            ? 'Clear Selection'
+                            : 'Select All'}
+                        </span>
                       </button>
 
                       {selectedHoldIds.length > 0 && (
                         <button
                           type="button"
                           onClick={() => openSettleModal({ mode: 'selected' })}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800"
+                          className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800"
                         >
-                          <Wallet className="w-3.5 h-3.5" /> Settle Selected ({selectedHoldIds.length}) ·{' '}
-                          {formatInr(selectedHoldTotal)}
+                          <Wallet className="w-3.5 h-3.5 shrink-0" />
+                          <span className="xl:hidden">
+                            Selected ({selectedHoldIds.length}) · {formatInr(selectedHoldTotal)}
+                          </span>
+                          <span className="hidden xl:inline">
+                            Settle Selected ({selectedHoldIds.length}) · {formatInr(selectedHoldTotal)}
+                          </span>
                         </button>
                       )}
 
@@ -1227,9 +1254,13 @@ export function CustomerDetailsPage() {
                         <button
                           type="button"
                           onClick={() => openSettleModal({ mode: 'filtered' })}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-orange-600 text-white text-xs font-bold hover:bg-orange-700 shadow-sm"
+                          className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl bg-orange-600 text-white text-xs font-bold hover:bg-orange-700 shadow-sm"
                         >
-                          <Wallet className="w-3.5 h-3.5" /> Settle Hold Bills ({formatInr(filteredHoldDueTotal)})
+                          <Wallet className="w-3.5 h-3.5 shrink-0" />
+                          <span className="xl:hidden">Settle ({formatInr(filteredHoldDueTotal)})</span>
+                          <span className="hidden xl:inline">
+                            Settle Hold Bills ({formatInr(filteredHoldDueTotal)})
+                          </span>
                         </button>
                       )}
                     </>
@@ -1537,8 +1568,8 @@ export function CustomerDetailsPage() {
               value={itemsViewTab}
               onChange={setItemsViewTab}
               tabs={[
-                { id: 'table', label: 'Table Data', icon: <TableIcon className="w-4 h-4" /> },
-                { id: 'charts', label: 'Charts & Graphs', icon: <BarChart3 className="w-4 h-4" /> }
+                { id: 'table', label: 'Table Data', shortLabel: 'Table', icon: <TableIcon className="w-4 h-4" /> },
+                { id: 'charts', label: 'Charts & Graphs', shortLabel: 'Charts', icon: <BarChart3 className="w-4 h-4" /> }
               ]}
             />
 

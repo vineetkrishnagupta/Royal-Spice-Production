@@ -179,9 +179,30 @@ export function PosItemModal({
         ) : undefined
       }
       subtitle={
-        item
-          ? `${item.category_name || 'Menu Item'}${item.sku ? ` · SKU ${item.sku}` : ''} · Menu ${formatInr(catalogUnitRate)}`
-          : undefined
+        item ? (
+          <>
+            <span className="truncate">
+              {item.category_name || 'Menu Item'}
+              {item.sku ? ` · SKU ${item.sku}` : ''} · Menu {formatInr(catalogUnitRate)}
+            </span>
+            {Number(item.tax_rate_percent || 0) > 0 && (
+              <>
+                <span className="text-slate-300" aria-hidden="true">
+                  ·
+                </span>
+                <span
+                  className={`inline-flex items-center px-1.5 py-[1px] rounded-full text-[9.5px] leading-tight font-semibold border whitespace-nowrap ${
+                    item.tax_inclusive
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-blue-50 border-blue-200 text-blue-800'
+                  }`}
+                >
+                  {Number(item.tax_rate_percent)}% {item.tax_inclusive ? 'Incl. GST' : 'Excl. GST'}
+                </span>
+              </>
+            )}
+          </>
+        ) : undefined
       }
     >
       {item && (

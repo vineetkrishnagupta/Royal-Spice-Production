@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Save,
   Send,
+  ShoppingBag,
   Ticket,
   User,
   Wallet,
@@ -305,61 +306,76 @@ export function OrderDetailsPage() {
         <div className="space-y-4 sm:space-y-5 text-sm">
           {/* Unified Command Header Card with Quick Summary Strip */}
           <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-            <div className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="flex items-start gap-3 min-w-0">
+            <div className="p-3.5 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-3 sm:gap-4">
+              <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
                 <button
                   type="button"
                   onClick={() => navigate('/app/orders')}
-                  className="mt-0.5 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-bold text-slate-700 hover:bg-slate-100 shrink-0"
+                  className="mt-0.5 inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-bold text-slate-700 hover:bg-slate-100 shrink-0"
                   title="Back to Orders & Bills"
+                  aria-label="Back to Orders & Bills"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                  <span className="hidden sm:inline">Orders & Bills</span>
+                  <span className="hidden sm:inline 2xl:hidden">Orders</span>
+                  <span className="hidden 2xl:inline">Orders &amp; Bills</span>
                 </button>
 
                 <div className="space-y-1.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">{order.order_number}</h2>
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <h2 className="text-base sm:text-xl font-extrabold text-slate-900">{order.order_number}</h2>
                     {order.order_serial_number !== undefined && order.order_serial_number !== null && (
                       <span
-                        className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 font-mono text-xs font-bold text-slate-700"
+                        className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 font-mono text-[11px] sm:text-xs font-bold text-slate-700"
                         title="Lifetime running order serial (day-independent)"
                       >
-                        Serial #{order.order_serial_number}
+                        <span className="hidden sm:inline">Serial </span>#{order.order_serial_number}
                       </span>
                     )}
                     <span
-                      className={`px-2.5 py-0.5 rounded-full text-xs font-bold capitalize ${
+                      className={`px-2 sm:px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-bold capitalize ${
                         ORDER_STATUS_STYLE[order.status] || 'bg-slate-100 text-slate-700'
                       }`}
                     >
                       {order.status?.replace('_', ' ')}
                     </span>
                     {isOrderHeld && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold uppercase">
+                      <span className="px-2 sm:px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] sm:text-xs font-bold uppercase">
                         On Hold
                       </span>
                     )}
                     {totalRefunded > 0 && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-xs font-bold uppercase">
+                      <span className="px-2 sm:px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[11px] sm:text-xs font-bold uppercase">
                         {refundableBalance <= 0.009 ? 'Refunded' : 'Partial Refund'}
                       </span>
                     )}
-                    <span className="px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-xs font-bold uppercase text-slate-700">
+                    <span className="px-2 sm:px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[11px] sm:text-xs font-bold uppercase text-slate-700">
                       {order.order_type?.replace('_', ' ')}
-                      {order.table_number ? ` · Table ${order.table_number}` : ''}
+                      {order.table_number ? ` · ${order.table_number}` : ''}
                     </span>
                     {order.floor_section && (
-                      <span className="text-xs text-slate-500 font-medium">{order.floor_section}</span>
+                      <span className="hidden md:inline text-xs text-slate-500 font-medium">
+                        {order.floor_section}
+                      </span>
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
-                    <span>Created: {formatDateTimeIst(order.created_at)}</span>
-                    {order.billed_at && <span>Billed: {formatDateTimeIst(order.billed_at)}</span>}
-                    {order.closed_at && <span>Closed: {formatDateTimeIst(order.closed_at)}</span>}
-                    {order.branch_name && <span>Branch: {order.branch_name}</span>}
-                    {order.created_by_name && <span>By: {order.created_by_name}</span>}
+                  <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1 text-[11px] sm:text-xs text-slate-500">
+                    <span>
+                      <span className="hidden sm:inline">Created: </span>
+                      {formatDateTimeIst(order.created_at)}
+                    </span>
+                    {order.billed_at && (
+                      <span className="hidden sm:inline">Billed: {formatDateTimeIst(order.billed_at)}</span>
+                    )}
+                    {order.closed_at && (
+                      <span className="hidden md:inline">Closed: {formatDateTimeIst(order.closed_at)}</span>
+                    )}
+                    {order.branch_name && (
+                      <span className="hidden lg:inline">Branch: {order.branch_name}</span>
+                    )}
+                    {order.created_by_name && (
+                      <span className="hidden md:inline">By: {order.created_by_name}</span>
+                    )}
                     {Number(order.guest_count) > 0 && order.order_type === 'dine_in' && (
                       <span>Guests: {order.guest_count}</span>
                     )}
@@ -375,8 +391,8 @@ export function OrderDetailsPage() {
                 </div>
               </div>
 
-              {/* Action Cluster */}
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {/* Action Cluster: Full labels on 2xl+, short on sm..2xl, icon-only on <sm */}
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={loadOrder}
@@ -389,26 +405,41 @@ export function OrderDetailsPage() {
                 <button
                   type="button"
                   onClick={() => setPrintState({ open: true, docType: 'token', data: order })}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  title="Print Order Token"
+                  aria-label="Print Order Token"
+                  className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100"
                 >
-                  <Ticket className="w-4 h-4" /> Token
+                  <Ticket className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">Token</span>
                 </button>
                 {activeInvoice && canReprintBill ? (
                   <button
                     type="button"
                     onClick={() => handleReprintBill(activeInvoice.id)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 text-xs font-semibold text-white hover:bg-orange-700 shadow-sm"
+                    title="Print / Reprint Bill"
+                    aria-label="Print / Reprint Bill"
+                    className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 2xl:px-3.5 rounded-xl bg-orange-600 text-xs font-semibold text-white hover:bg-orange-700 shadow-sm"
                   >
-                    <Printer className="w-4 h-4" /> Print / Reprint Bill
+                    <Printer className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline 2xl:hidden">Print</span>
+                    <span className="hidden 2xl:inline">Print / Reprint Bill</span>
                   </button>
                 ) : !activeInvoice && order.status !== 'cancelled' && activeItemCount > 0 && canGenerateBill ? (
                   <button
                     type="button"
                     disabled={billingBusy}
                     onClick={handleGenerateAndPrintBill}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 text-xs font-semibold text-white hover:bg-orange-700 disabled:opacity-50 shadow-sm"
+                    title={billingBusy ? 'Generating Bill...' : 'Generate & Print Bill'}
+                    aria-label={billingBusy ? 'Generating Bill...' : 'Generate & Print Bill'}
+                    className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 2xl:px-3.5 rounded-xl bg-orange-600 text-xs font-semibold text-white hover:bg-orange-700 disabled:opacity-50 shadow-sm"
                   >
-                    <Printer className="w-4 h-4" /> {billingBusy ? 'Generating Bill...' : 'Generate & Print Bill'}
+                    <Printer className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline 2xl:hidden">
+                      {billingBusy ? 'Billing...' : 'Print Bill'}
+                    </span>
+                    <span className="hidden 2xl:inline">
+                      {billingBusy ? 'Generating Bill...' : 'Generate & Print Bill'}
+                    </span>
                   </button>
                 ) : null}
                 {canCollectPayment && (
@@ -416,36 +447,52 @@ export function OrderDetailsPage() {
                     type="button"
                     disabled={billingBusy}
                     onClick={() => handleOpenPayment(activeInvoice || undefined)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 shadow-sm"
+                    title="Record Payment"
+                    aria-label="Record Payment"
+                    className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 2xl:px-3.5 rounded-xl bg-emerald-600 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 shadow-sm"
                   >
-                    <Wallet className="w-4 h-4" /> Record Payment
+                    <Wallet className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline 2xl:hidden">Pay</span>
+                    <span className="hidden 2xl:inline">Record Payment</span>
                   </button>
                 )}
                 {activeInvoice && canRefund && refundableBalance > 0.009 && (
                   <button
                     type="button"
                     onClick={() => handleOpenRefund(activeInvoice.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                    title="Issue Refund"
+                    aria-label="Issue Refund"
+                    className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-100"
                   >
-                    <RotateCcw className="w-4 h-4" /> Refund
+                    <RotateCcw className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline">Refund</span>
                   </button>
                 )}
                 {canCancelOrder && (
                   <button
                     type="button"
                     onClick={() => setCancelOrderOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-200 bg-white text-xs font-semibold text-red-700 hover:bg-red-50"
+                    title={refundableBalance > 0.009 ? 'Cancel & Refund' : 'Cancel Order'}
+                    aria-label={refundableBalance > 0.009 ? 'Cancel & Refund' : 'Cancel Order'}
+                    className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl border border-red-200 bg-white text-xs font-semibold text-red-700 hover:bg-red-50"
                   >
-                    <XCircle className="w-4 h-4" />{' '}
-                    {refundableBalance > 0.009 ? 'Cancel & Refund' : 'Cancel Order'}
+                    <XCircle className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline 2xl:hidden">Cancel</span>
+                    <span className="hidden 2xl:inline">
+                      {refundableBalance > 0.009 ? 'Cancel & Refund' : 'Cancel Order'}
+                    </span>
                   </button>
                 )}
                 {!['paid', 'cancelled'].includes(order.status) && hasPermission('pos:view') && (
                   <Link
                     to="/app/pos"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800"
+                    title="Open POS Terminal"
+                    aria-label="Open POS Terminal"
+                    className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 2xl:px-3.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800"
                   >
-                    Open POS Terminal
+                    <ShoppingBag className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline 2xl:hidden">POS</span>
+                    <span className="hidden 2xl:inline">Open POS Terminal</span>
                   </Link>
                 )}
               </div>
@@ -513,6 +560,7 @@ export function OrderDetailsPage() {
           {/* TOP-LEVEL TAB BAR — governs the workspace directly below the header */}
           <Tabs
             size="sm"
+            compactOnMobile
             value={detailTab}
             onChange={(nextTab) => {
               setDetailTab(nextTab);
@@ -524,29 +572,34 @@ export function OrderDetailsPage() {
               {
                 id: 'overview',
                 label: 'Items & Bill',
+                shortLabel: 'Items',
                 count: items.length,
                 icon: <Receipt className="w-4 h-4" />
               },
               {
                 id: 'kot',
                 label: 'Kitchen Tickets (KOT)',
+                shortLabel: 'KOTs',
                 count: kots.length,
                 icon: <ChefHat className="w-4 h-4" />
               },
               {
                 id: 'billing',
                 label: 'Invoices, Payments & Refunds',
+                shortLabel: 'Billing',
                 count: invoices.length + payments.length + refunds.length,
                 icon: <CreditCard className="w-4 h-4" />
               },
               {
                 id: 'customer',
                 label: 'Customer & Notes',
+                shortLabel: 'Customer',
                 icon: <User className="w-4 h-4" />
               },
               {
                 id: 'activity',
                 label: 'Activity Log',
+                shortLabel: 'Activity',
                 count: activityLogs.length,
                 icon: <History className="w-4 h-4" />
               }
@@ -558,23 +611,37 @@ export function OrderDetailsPage() {
                     type="button"
                     disabled={kotBusy}
                     onClick={handleSendKot}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm"
+                    title={`Send KOT (${pendingKotUnits} pending)`}
+                    aria-label={`Send KOT (${pendingKotUnits} pending)`}
+                    className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 xl:px-3.5 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm"
                   >
-                    <Send className="w-3.5 h-3.5" />
-                    {kotBusy ? 'Sending...' : `Send KOT (${pendingKotUnits} pending)`}
+                    <Send className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline xl:hidden">
+                      {kotBusy ? 'Sending...' : `Send KOT (${pendingKotUnits})`}
+                    </span>
+                    <span className="hidden xl:inline">
+                      {kotBusy ? 'Sending...' : `Send KOT (${pendingKotUnits} pending)`}
+                    </span>
                   </button>
                 ) : null
               ) : detailTab === 'billing' ? (
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   {!activeInvoice && !isOrderClosed && activeItemCount > 0 && canGenerateBill && (
                     <button
                       type="button"
                       disabled={billingBusy}
                       onClick={handleGenerateAndPrintBill}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-orange-300 bg-orange-50 text-orange-800 text-xs font-semibold hover:bg-orange-100 disabled:opacity-50"
+                      title="Generate & Print Bill"
+                      aria-label="Generate & Print Bill"
+                      className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 xl:px-3.5 rounded-xl border border-orange-300 bg-orange-50 text-orange-800 text-xs font-semibold hover:bg-orange-100 disabled:opacity-50"
                     >
-                      <Printer className="w-3.5 h-3.5" />
-                      {billingBusy ? 'Generating...' : 'Generate & Print Bill'}
+                      <Printer className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline xl:hidden">
+                        {billingBusy ? 'Billing...' : 'Print Bill'}
+                      </span>
+                      <span className="hidden xl:inline">
+                        {billingBusy ? 'Generating...' : 'Generate & Print Bill'}
+                      </span>
                     </button>
                   )}
                   {canCollectPayment && (
@@ -582,9 +649,13 @@ export function OrderDetailsPage() {
                       type="button"
                       disabled={billingBusy}
                       onClick={() => handleOpenPayment(activeInvoice || undefined)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 shadow-sm"
+                      title="Record Payment"
+                      aria-label="Record Payment"
+                      className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 xl:px-3.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 shadow-sm"
                     >
-                      <Wallet className="w-3.5 h-3.5" /> Record Payment
+                      <Wallet className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline xl:hidden">Pay</span>
+                      <span className="hidden xl:inline">Record Payment</span>
                     </button>
                   )}
                 </div>
@@ -595,9 +666,17 @@ export function OrderDetailsPage() {
                     syncCustomerForm(order);
                     setEditingCustomer((prev) => !prev);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-sm"
+                  title={editingCustomer ? 'Cancel Edit' : 'Edit Customer & Notes'}
+                  aria-label={editingCustomer ? 'Cancel Edit' : 'Edit Customer & Notes'}
+                  className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 xl:px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-sm"
                 >
-                  <Edit2 className="w-3.5 h-3.5" /> {editingCustomer ? 'Cancel Edit' : 'Edit Customer & Notes'}
+                  <Edit2 className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline xl:hidden">
+                    {editingCustomer ? 'Cancel' : 'Edit'}
+                  </span>
+                  <span className="hidden xl:inline">
+                    {editingCustomer ? 'Cancel Edit' : 'Edit Customer & Notes'}
+                  </span>
                 </button>
               ) : null
             }
@@ -928,9 +1007,12 @@ export function OrderDetailsPage() {
                               <button
                                 type="button"
                                 onClick={() => handleReprintKot(kt.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
+                                title="Reprint KOT"
+                                aria-label="Reprint KOT"
+                                className="inline-flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
                               >
-                                <Printer className="w-3.5 h-3.5" /> Reprint
+                                <Printer className="w-3.5 h-3.5 shrink-0" />
+                                <span className="hidden sm:inline">Reprint</span>
                               </button>
                             )}
                           </div>
@@ -1055,27 +1137,36 @@ export function OrderDetailsPage() {
                                   <button
                                     type="button"
                                     onClick={() => handleOpenPayment(inv)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-[11px] font-semibold"
+                                    title="Record Payment"
+                                    aria-label="Record Payment"
+                                    className="inline-flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-[11px] font-semibold"
                                   >
-                                    <Wallet className="w-3.5 h-3.5" /> Pay
+                                    <Wallet className="w-3.5 h-3.5 shrink-0" />
+                                    <span className="hidden sm:inline">Pay</span>
                                   </button>
                                 )}
                                 {canReprintBill && inv.status !== 'void' && (
                                   <button
                                     type="button"
                                     onClick={() => handleReprintBill(inv.id)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-50 text-orange-700 hover:bg-orange-100 text-[11px] font-semibold"
+                                    title="Print / Reprint Bill"
+                                    aria-label="Print / Reprint Bill"
+                                    className="inline-flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-orange-50 text-orange-700 hover:bg-orange-100 text-[11px] font-semibold"
                                   >
-                                    <Printer className="w-3.5 h-3.5" /> Bill
+                                    <Printer className="w-3.5 h-3.5 shrink-0" />
+                                    <span className="hidden sm:inline">Bill</span>
                                   </button>
                                 )}
                                 {canRefund && inv.status !== 'void' && invRefundable > 0 && (
                                   <button
                                     type="button"
                                     onClick={() => handleOpenRefund(inv.id)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-semibold"
+                                    title="Issue Refund"
+                                    aria-label="Issue Refund"
+                                    className="inline-flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-semibold"
                                   >
-                                    <RotateCcw className="w-3.5 h-3.5" /> Refund
+                                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                                    <span className="hidden sm:inline">Refund</span>
                                   </button>
                                 )}
                               </div>

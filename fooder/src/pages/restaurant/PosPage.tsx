@@ -2967,11 +2967,11 @@ export function PosPage() {
                       onClick={handleManualRefresh}
                       disabled={refreshing}
                       title="Refresh POS tables and orders"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 shrink-0 shadow-2xs"
+                      className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 shrink-0 shadow-2xs"
                       aria-label="Refresh POS"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                      <span>Refresh</span>
+                      <span className="hidden sm:inline">Refresh</span>
                     </button>
                   </div>
                 </div>
@@ -3527,9 +3527,12 @@ export function PosPage() {
                     setMobileCartOpen(false);
                     setPosView('tables');
                   }}
-                  className="min-h-[42px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-bold hover:bg-slate-800 shrink-0 transition-colors active:scale-[0.98]"
+                  title="Back to Tables"
+                  aria-label="Back to Tables"
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-bold hover:bg-slate-800 shrink-0 transition-colors active:scale-[0.98]"
                 >
-                  <ArrowLeft className="w-4 h-4" /> Tables
+                  <ArrowLeft className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">Tables</span>
                 </button>
 
                 <div className="relative flex-1 min-w-[160px]">

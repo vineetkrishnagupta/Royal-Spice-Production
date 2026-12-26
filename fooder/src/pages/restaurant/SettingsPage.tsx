@@ -36,6 +36,7 @@ import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
+import { PageHeader } from '../../components/ui/PageHeader';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { SearchableSelect } from '../../components/ui/SearchableSelect';
 import { Select } from '../../components/ui/Select';
@@ -377,20 +378,26 @@ export function SettingsPage() {
                 type="button"
                 disabled={busy}
                 onClick={onResetClick}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 transition-colors"
+                title={resetLabel}
+                aria-label={resetLabel}
+                className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 xl:px-3.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 transition-colors"
               >
-                <RotateCcw className="w-4 h-4" />
-                <span>{resetLabel}</span>
+                <RotateCcw className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline xl:hidden">Reset</span>
+                <span className="hidden xl:inline">{resetLabel}</span>
               </button>
             )}
             <button
               type={onSaveClick ? 'button' : 'submit'}
               disabled={busy}
               onClick={onSaveClick}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm transition-colors"
+              title={saveLabel}
+              aria-label={saveLabel}
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm transition-colors"
             >
-              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              <span>{busy ? 'Saving...' : saveLabel}</span>
+              {busy ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <Save className="w-4 h-4 shrink-0" />}
+              <span className="xl:hidden">{busy ? 'Saving...' : 'Save'}</span>
+              <span className="hidden xl:inline">{busy ? 'Saving...' : saveLabel}</span>
             </button>
           </>
         ) : (
@@ -455,10 +462,13 @@ export function SettingsPage() {
                 tabIndex={showFloatingActions ? 0 : -1}
                 disabled={busy}
                 onClick={onResetClick}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 transition-colors"
+                title={resetLabel}
+                aria-label={resetLabel}
+                className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 xl:px-3.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 transition-colors"
               >
-                <RotateCcw className="w-4 h-4" />
-                <span>{resetLabel}</span>
+                <RotateCcw className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline xl:hidden">Reset</span>
+                <span className="hidden xl:inline">{resetLabel}</span>
               </button>
             )}
             <button
@@ -467,10 +477,13 @@ export function SettingsPage() {
               tabIndex={showFloatingActions ? 0 : -1}
               disabled={busy}
               onClick={onSaveClick}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm transition-colors"
+              title={saveLabel}
+              aria-label={saveLabel}
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm transition-colors"
             >
-              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              <span>{busy ? 'Saving...' : saveLabel}</span>
+              {busy ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <Save className="w-4 h-4 shrink-0" />}
+              <span className="xl:hidden">{busy ? 'Saving...' : 'Save'}</span>
+              <span className="hidden xl:inline">{busy ? 'Saving...' : saveLabel}</span>
             </button>
           </div>
         </div>
@@ -1005,18 +1018,19 @@ export function SettingsPage() {
       <div className="space-y-6">
         <Tabs
           size="sm"
+          compactOnMobile
           value={tab}
           onChange={handleTabChange}
           tabs={[
             ...(canViewSettings
               ? [
-                  { id: 'restaurant' as SettingsTab, label: 'Restaurant', icon: <Store className="w-4 h-4" /> },
-                  { id: 'billing' as SettingsTab, label: 'Billing & Tax', icon: <Receipt className="w-4 h-4" /> },
-                  { id: 'pos' as SettingsTab, label: 'POS & Printers', icon: <SlidersHorizontal className="w-4 h-4" /> },
-                  { id: 'theme' as SettingsTab, label: 'Appearance', icon: <Palette className="w-4 h-4" /> }
+                  { id: 'restaurant' as SettingsTab, label: 'Restaurant', shortLabel: 'Store', icon: <Store className="w-4 h-4" /> },
+                  { id: 'billing' as SettingsTab, label: 'Billing & Tax', shortLabel: 'Billing', icon: <Receipt className="w-4 h-4" /> },
+                  { id: 'pos' as SettingsTab, label: 'POS & Printers', shortLabel: 'POS', icon: <SlidersHorizontal className="w-4 h-4" /> },
+                  { id: 'theme' as SettingsTab, label: 'Appearance', shortLabel: 'Theme', icon: <Palette className="w-4 h-4" /> }
                 ]
               : []),
-            { id: 'account' as SettingsTab, label: 'My Account', icon: <UserIcon className="w-4 h-4" /> }
+            { id: 'account' as SettingsTab, label: 'My Account', shortLabel: 'Account', icon: <UserIcon className="w-4 h-4" /> }
           ]}
         />
 
@@ -1028,8 +1042,8 @@ export function SettingsPage() {
               value={restaurantSubTab}
               onChange={handleRestaurantSubTabChange}
               tabs={[
-                { id: 'profile' as RestaurantSubTab, label: 'Profile & Logo', icon: <Store className="w-4 h-4" /> },
-                { id: 'branches' as RestaurantSubTab, label: 'Outlet Branches', count: branches.length, icon: <Building2 className="w-4 h-4" /> }
+                { id: 'profile' as RestaurantSubTab, label: 'Profile & Logo', shortLabel: 'Profile', icon: <Store className="w-4 h-4" /> },
+                { id: 'branches' as RestaurantSubTab, label: 'Outlet Branches', shortLabel: 'Branches', count: branches.length, icon: <Building2 className="w-4 h-4" /> }
               ]}
             />
 
@@ -1271,30 +1285,35 @@ export function SettingsPage() {
             })}
               </>
             ) : (
-              <DataTable
-                title="Outlet Branches"
-                subtitle="Manage outlet branches, branch codes, and contact locations"
-                rows={branches}
-                rowKey={(b) => b.id}
-                searchable
-                searchPlaceholder="Search branch name, code, or city..."
-                searchAccessor={(b) => `${b.name} ${b.code} ${b.city || ''} ${b.state || ''}`}
-                toolbarRight={
-                  canEdit ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNewBranch({ name: '', code: '', state: '', city: '', pinCode: '', phone: '', email: '' });
-                        setBranchErrors({});
-                        setBranchModalOpen(true);
-                      }}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm shrink-0"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Add Branch</span>
-                    </button>
-                  ) : undefined
-                }
+              <div className="space-y-4">
+                <PageHeader
+                  title="Outlet Branches"
+                  subtitle="Manage outlet branches, branch codes, and contact locations"
+                  actions={
+                    canEdit ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewBranch({ name: '', code: '', state: '', city: '', pinCode: '', phone: '', email: '' });
+                          setBranchErrors({});
+                          setBranchModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 p-2 sm:px-4 sm:py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm shrink-0"
+                        title="Add Branch"
+                        aria-label="Add Branch"
+                      >
+                        <Plus className="w-4 h-4 shrink-0" />
+                        <span className="hidden sm:inline">Add Branch</span>
+                      </button>
+                    ) : undefined
+                  }
+                />
+                <DataTable
+                  rows={branches}
+                  rowKey={(b) => b.id}
+                  searchable
+                  searchPlaceholder="Search branch name, code, or city..."
+                  searchAccessor={(b) => `${b.name} ${b.code} ${b.city || ''} ${b.state || ''}`}
                 columns={[
                   { key: 'name', header: 'Branch Name', sortValue: (b) => b.name, render: (b) => <span className="font-bold text-slate-900">{b.name}</span> },
                   { key: 'code', header: 'Code', sortValue: (b) => b.code, render: (b) => <span className="text-xs font-mono bg-slate-100 px-2 py-0.5 rounded">{b.code}</span> },
@@ -1308,6 +1327,7 @@ export function SettingsPage() {
                   }
                 ]}
               />
+              </div>
             )}
           </div>
         )}
@@ -1320,8 +1340,8 @@ export function SettingsPage() {
                 value={billingSubTab}
                 onChange={handleBillingSubTabChange}
                 tabs={[
-                  { id: 'rules' as BillingSubTab, label: 'GST & Billing Rules', icon: <Receipt className="w-4 h-4" /> },
-                  { id: 'slabs' as BillingSubTab, label: 'GST Slabs', count: taxRates.length, icon: <Percent className="w-4 h-4" /> }
+                  { id: 'rules' as BillingSubTab, label: 'GST & Billing Rules', shortLabel: 'Rules', icon: <Receipt className="w-4 h-4" /> },
+                  { id: 'slabs' as BillingSubTab, label: 'GST Slabs', shortLabel: 'Slabs', count: taxRates.length, icon: <Percent className="w-4 h-4" /> }
                 ]}
               />
 
@@ -1935,26 +1955,31 @@ export function SettingsPage() {
               })}
                 </>
               ) : (
-                <DataTable
-                  title="Configured GST Slabs"
-                  subtitle="Configurable intra-state (CGST+SGST) and inter-state (IGST) tax slabs"
-                  rows={taxRates}
-                  rowKey={(tr) => tr.id}
-                  searchable
-                  searchPlaceholder="Search tax slab name or %..."
-                  searchAccessor={(tr) => `${tr.name} ${tr.rate_percent}`}
-                  toolbarRight={
-                    canEdit ? (
-                      <button
-                        type="button"
-                        onClick={openAddTaxModal}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm shrink-0"
-                      >
-                        <Plus className="w-4 h-4" />
-                        <span>Add GST Slab</span>
-                      </button>
-                    ) : undefined
-                  }
+                <div className="space-y-4">
+                  <PageHeader
+                    title="Configured GST Slabs"
+                    subtitle="Configurable intra-state (CGST+SGST) and inter-state (IGST) tax slabs"
+                    actions={
+                      canEdit ? (
+                        <button
+                          type="button"
+                          onClick={openAddTaxModal}
+                          className="inline-flex items-center gap-1.5 p-2 sm:px-4 sm:py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm shrink-0"
+                          title="Add GST Slab"
+                          aria-label="Add GST Slab"
+                        >
+                          <Plus className="w-4 h-4 shrink-0" />
+                          <span className="hidden sm:inline">Add GST Slab</span>
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                  <DataTable
+                    rows={taxRates}
+                    rowKey={(tr) => tr.id}
+                    searchable
+                    searchPlaceholder="Search tax slab name or %..."
+                    searchAccessor={(tr) => `${tr.name} ${tr.rate_percent}`}
                   columns={[
                     { key: 'name', header: 'Slab Name', sortValue: (tr) => tr.name, render: (tr) => <span className="font-bold text-slate-900">{tr.name}</span> },
                     { key: 'rate', header: 'Total GST %', align: 'right', sortValue: (tr) => Number(tr.rate_percent), render: (tr) => <strong>{tr.rate_percent}%</strong> },
@@ -2023,6 +2048,7 @@ export function SettingsPage() {
                     }
                   ]}
                 />
+                </div>
               )}
             </div>
         )}
@@ -2035,8 +2061,8 @@ export function SettingsPage() {
               value={posSubTab}
               onChange={handlePosSubTabChange}
               tabs={[
-                { id: 'settings' as PosSubTab, label: 'POS & KDS Settings', icon: <SlidersHorizontal className="w-4 h-4" /> },
-                { id: 'printers' as PosSubTab, label: 'Printers & Setup Guide', count: printers.length, icon: <Printer className="w-4 h-4" /> }
+                { id: 'settings' as PosSubTab, label: 'POS & KDS Settings', shortLabel: 'Settings', icon: <SlidersHorizontal className="w-4 h-4" /> },
+                { id: 'printers' as PosSubTab, label: 'Printers & Setup Guide', shortLabel: 'Printers', count: printers.length, icon: <Printer className="w-4 h-4" /> }
               ]}
             />
 
@@ -2625,16 +2651,11 @@ export function SettingsPage() {
             })}
               </>
             ) : (
-              <div className="space-y-5">
-                <DataTable
+              <div className="space-y-4">
+                <PageHeader
                   title="Configured Printers & Kitchen Stations"
                   subtitle="Manage customer receipt, KOT station, and order token printers"
-                  rows={printers}
-                  rowKey={(p) => p.id}
-                  searchable
-                  searchPlaceholder="Search printer name, type, or station..."
-                  searchAccessor={(p) => `${p.name} ${p.printer_type} ${p.station_name || ''} ${p.paper_width}`}
-                  toolbarRight={
+                  actions={
                     canEdit ? (
                       <button
                         type="button"
@@ -2648,13 +2669,22 @@ export function SettingsPage() {
                           });
                           setPrinterModalOpen(true);
                         }}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm shrink-0"
+                        className="inline-flex items-center gap-1.5 p-2 sm:px-4 sm:py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm shrink-0"
+                        title="Add Printer"
+                        aria-label="Add Printer"
                       >
-                        <Plus className="w-4 h-4" />
-                        <span>Add Printer</span>
+                        <Plus className="w-4 h-4 shrink-0" />
+                        <span className="hidden sm:inline">Add Printer</span>
                       </button>
                     ) : undefined
                   }
+                />
+                <DataTable
+                  rows={printers}
+                  rowKey={(p) => p.id}
+                  searchable
+                  searchPlaceholder="Search printer name, type, or station..."
+                  searchAccessor={(p) => `${p.name} ${p.printer_type} ${p.station_name || ''} ${p.paper_width}`}
                   columns={[
                     {
                       key: 'name',

@@ -153,9 +153,19 @@ export function DataTable<T>({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto md:flex-1 md:justify-end">
+          <div
+            className={`flex flex-wrap items-center gap-2 w-full ${
+              title || subtitle
+                ? 'md:w-auto md:flex-1 md:justify-end'
+                : 'justify-between'
+            }`}
+          >
             {searchable && (
-              <div className="relative w-full sm:w-64 min-w-0">
+              <div
+                className={`relative min-w-0 ${
+                  title || subtitle ? 'w-full sm:w-64' : 'w-full sm:min-w-[220px] sm:flex-1 xl:max-w-xs'
+                }`}
+              >
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
@@ -193,7 +203,15 @@ export function DataTable<T>({
                 )}
               </div>
             )}
-            {toolbarRight}
+            {toolbarRight && (
+              <div
+                className={`flex flex-wrap items-center gap-2 ${
+                  title || subtitle ? '' : 'w-full sm:w-auto sm:ml-auto justify-start sm:justify-end'
+                }`}
+              >
+                {toolbarRight}
+              </div>
+            )}
           </div>
         </div>
       )}

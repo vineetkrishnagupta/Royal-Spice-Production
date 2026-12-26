@@ -22,6 +22,7 @@ import {
 import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
+import { PageHeader } from '../../components/ui/PageHeader';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { Modal } from '../../components/ui/Modal';
 import { Skeleton, TableSkeleton } from '../../components/ui/StateViews';
@@ -330,7 +331,55 @@ export function CustomersPage() {
 
   return (
     <AppLayout title="Customers">
-      <div className="space-y-6">
+      <div className="space-y-4 sm:space-y-5">
+        <PageHeader
+          title="Customer Directory"
+          subtitle="Customers saved manually, imported via CSV, or auto-captured from POS & delivery orders"
+          actions={
+            <>
+              {customers.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleDownloadCsv}
+                  title="Download CSV"
+                  aria-label="Download CSV"
+                  className="inline-flex items-center gap-1.5 p-2 sm:px-3.5 sm:py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 shadow-2xs transition-colors"
+                >
+                  <Download className="w-4 h-4 shrink-0 text-slate-500" />
+                  <span className="hidden sm:inline xl:hidden">Download</span>
+                  <span className="hidden xl:inline">Download CSV</span>
+                </button>
+              )}
+              {canManage && (
+                <>
+                  <button
+                    type="button"
+                    onClick={openCsvModal}
+                    title="Upload CSV"
+                    aria-label="Upload CSV"
+                    className="inline-flex items-center gap-1.5 p-2 sm:px-3.5 sm:py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 shadow-2xs transition-colors"
+                  >
+                    <Upload className="w-4 h-4 shrink-0 text-slate-500" />
+                    <span className="hidden sm:inline xl:hidden">Upload</span>
+                    <span className="hidden xl:inline">Upload CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openNewModal}
+                    title="Add Customer"
+                    aria-label="Add Customer"
+                    className="inline-flex items-center gap-1.5 p-2 sm:px-4 sm:py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm transition-colors"
+                  >
+                    <Plus className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline xl:hidden">Add</span>
+                    <span className="hidden xl:inline">Add Customer</span>
+                  </button>
+                </>
+              )}
+            </>
+          }
+        />
+
         {/* Top Summary KPI Strip */}
         {loading ? (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -346,59 +395,59 @@ export function CustomersPage() {
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-400">
-                <span>Total Customers</span>
-                <Users className="w-4 h-4 text-orange-600" />
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-4 shadow-sm min-w-0">
+              <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider text-slate-400">
+                <span className="truncate">Total Customers</span>
+                <Users className="w-4 h-4 text-orange-600 shrink-0" />
               </div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-1.5 tabular-nums">
+              <div className="text-lg sm:text-2xl font-extrabold text-slate-900 mt-1 sm:mt-1.5 tabular-nums">
                 {summary.totalCustomers}
               </div>
-              <div className="text-xs text-slate-500 mt-0.5">Saved tenant contacts</div>
+              <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">Saved tenant contacts</div>
             </div>
 
-            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-400">
-                <span>Active Profiles</span>
-                <UserCheck className="w-4 h-4 text-emerald-600" />
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-4 shadow-sm min-w-0">
+              <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider text-slate-400">
+                <span className="truncate">Active Profiles</span>
+                <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
               </div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-1.5 tabular-nums">
+              <div className="text-lg sm:text-2xl font-extrabold text-slate-900 mt-1 sm:mt-1.5 tabular-nums">
                 {summary.activeCustomers}
               </div>
-              <div className="text-xs text-slate-500 mt-0.5">Available in POS selector</div>
+              <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">Available in POS selector</div>
             </div>
 
-            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-400">
-                <span>Repeat Guests</span>
-                <Repeat className="w-4 h-4 text-blue-600" />
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-4 shadow-sm min-w-0">
+              <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider text-slate-400">
+                <span className="truncate">Repeat Guests</span>
+                <Repeat className="w-4 h-4 text-blue-600 shrink-0" />
               </div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-1.5 tabular-nums">
+              <div className="text-lg sm:text-2xl font-extrabold text-slate-900 mt-1 sm:mt-1.5 tabular-nums">
                 {summary.repeatCustomers}
               </div>
-              <div className="text-xs text-slate-500 mt-0.5">2+ non-cancelled orders</div>
+              <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">2+ non-cancelled orders</div>
             </div>
 
-            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-400">
-                <span>Customer Spend</span>
-                <Receipt className="w-4 h-4 text-orange-600" />
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-4 shadow-sm min-w-0">
+              <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider text-slate-400">
+                <span className="truncate">Customer Spend</span>
+                <Receipt className="w-4 h-4 text-orange-600 shrink-0" />
               </div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-1.5 tabular-nums">
+              <div className="text-lg sm:text-2xl font-extrabold text-slate-900 mt-1 sm:mt-1.5 tabular-nums truncate">
                 {formatInr(summary.totalRevenue)}
               </div>
-              <div className="text-xs text-slate-500 mt-0.5">
+              <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">
                 {Number(summary.totalDue || 0) > 0
-                  ? `Hold Balance Due: ${formatInr(summary.totalDue)}`
+                  ? `Hold Due: ${formatInr(summary.totalDue)}`
                   : 'Tracked across orders'}
               </div>
             </div>
           </div>
         )}
 
-        {/* Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Status Filter Pills */}
+        <div className="flex items-center">
           <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
             {(['all', 'active', 'inactive'] as const).map((s) => (
               <button
@@ -415,36 +464,6 @@ export function CustomersPage() {
               </button>
             ))}
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {customers.length > 0 && (
-              <button
-                type="button"
-                onClick={handleDownloadCsv}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50"
-              >
-                <Download className="w-4 h-4" /> Download CSV
-              </button>
-            )}
-            {canManage && (
-              <>
-                <button
-                  type="button"
-                  onClick={openCsvModal}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-orange-300 bg-orange-50 text-orange-800 text-xs sm:text-sm font-semibold hover:bg-orange-100"
-                >
-                  <Upload className="w-4 h-4" /> Upload CSV
-                </button>
-                <button
-                  type="button"
-                  onClick={openNewModal}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700"
-                >
-                  <Plus className="w-4 h-4" /> Add Customer
-                </button>
-              </>
-            )}
-          </div>
         </div>
 
         {/* Customers DataTable */}
@@ -454,8 +473,6 @@ export function CustomersPage() {
           </div>
         ) : (
           <DataTable
-            title="Customer Directory"
-            subtitle="Customers saved manually, imported via CSV, or auto-captured from POS & delivery orders"
             rows={customers}
             rowKey={(c) => c.id}
             searchable

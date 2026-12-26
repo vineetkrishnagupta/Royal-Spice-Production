@@ -380,29 +380,34 @@ export function StaffDetailsPage() {
         {/* Navigation Tabs */}
         <Tabs
           size="sm"
+          compactOnMobile
           value={activeTab}
           onChange={setActiveTab}
           tabs={[
             {
               id: 'biodata',
               label: 'Biodata & Details',
+              shortLabel: 'Biodata',
               icon: <User className="w-4 h-4" />
             },
             {
               id: 'orders',
               label: 'Orders Handled',
+              shortLabel: 'Orders',
               count: summary.allOrdersCount ?? summary.ordersCreatedCount,
               icon: <Receipt className="w-4 h-4" />
             },
             {
               id: 'payments',
               label: 'Payments Collected',
+              shortLabel: 'Payments',
               count: summary.paymentsCollectedCount,
               icon: <CreditCard className="w-4 h-4" />
             },
             {
               id: 'activity',
               label: 'Activity Log',
+              shortLabel: 'Activity',
               count: summary.activityLogsCount ?? activityTotal,
               icon: <History className="w-4 h-4" />
             }
@@ -503,8 +508,6 @@ export function StaffDetailsPage() {
         {/* TAB 2: ORDERS HANDLED (SERVER PAGINATED) */}
         {activeTab === 'orders' && (
           <DataTable
-            title="Orders Handled"
-            subtitle="Server-paginated orders created by this staff member"
             loading={ordersLoading}
             rows={ordersRows}
             rowKey={(o) => o.id}
@@ -659,8 +662,6 @@ export function StaffDetailsPage() {
         {/* TAB 3: PAYMENTS COLLECTED (SERVER PAGINATED) */}
         {activeTab === 'payments' && (
           <DataTable
-            title="Payments Collected"
-            subtitle="Server-paginated payments recorded by this staff member"
             loading={paymentsLoading}
             rows={paymentsRows}
             rowKey={(p) => p.id}
@@ -786,8 +787,6 @@ export function StaffDetailsPage() {
         {/* TAB 4: ACTIVITY LOG (DATATABLE + FILTERS + SERVER PAGINATION) */}
         {activeTab === 'activity' && (
           <DataTable
-            title={`Staff Activity Timeline (${activityTotal})`}
-            subtitle={`Paginated audit trail of POS actions and account updates for ${staff.full_name}`}
             loading={activityLoading}
             rows={activityRows}
             rowKey={(log) => log.id}

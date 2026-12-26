@@ -610,10 +610,10 @@ export function MenuItemFormPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 ml-auto">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 ml-auto">
               <Link
                 to="/app/menu"
-                className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50"
+                className="hidden sm:inline-flex px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50"
               >
                 Cancel
               </Link>
@@ -622,19 +622,33 @@ export function MenuItemFormPage() {
                   type="button"
                   disabled={Boolean(submittingMode)}
                   onClick={() => submitForm('save_another')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-orange-300 bg-orange-50 text-orange-800 text-xs sm:text-sm font-semibold hover:bg-orange-100 disabled:opacity-50"
+                  title="Save & Add Another"
+                  aria-label="Save & Add Another"
+                  className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 xl:px-3.5 rounded-xl border border-orange-300 bg-orange-50 text-orange-800 text-xs sm:text-sm font-semibold hover:bg-orange-100 disabled:opacity-50"
                 >
-                  <Plus className="w-4 h-4" />
-                  {submittingMode === 'save_another' ? 'Saving...' : 'Save & Add Another'}
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline xl:hidden">
+                    {submittingMode === 'save_another' ? 'Saving...' : 'Add Another'}
+                  </span>
+                  <span className="hidden xl:inline">
+                    {submittingMode === 'save_another' ? 'Saving...' : 'Save & Add Another'}
+                  </span>
                 </button>
               )}
               <button
                 type="submit"
                 disabled={Boolean(submittingMode)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm"
+                title={isEdit ? 'Update Item' : 'Save Menu Item'}
+                aria-label={isEdit ? 'Update Item' : 'Save Menu Item'}
+                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm"
               >
-                <Save className="w-4 h-4" />
-                {submittingMode === 'save' ? 'Saving...' : isEdit ? 'Update Item' : 'Save Menu Item'}
+                <Save className="w-4 h-4 shrink-0" />
+                <span className="xl:hidden">
+                  {submittingMode === 'save' ? 'Saving...' : isEdit ? 'Update' : 'Save'}
+                </span>
+                <span className="hidden xl:inline">
+                  {submittingMode === 'save' ? 'Saving...' : isEdit ? 'Update Item' : 'Save Menu Item'}
+                </span>
               </button>
             </div>
           </div>
@@ -1264,11 +1278,11 @@ export function MenuItemFormPage() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 ml-auto">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 ml-auto">
                 <Link
                   to="/app/menu"
                   tabIndex={showFloatingActions ? 0 : -1}
-                  className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 transition-colors"
+                  className="hidden sm:inline-flex px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 transition-colors"
                 >
                   Cancel
                 </Link>
@@ -1278,20 +1292,34 @@ export function MenuItemFormPage() {
                     tabIndex={showFloatingActions ? 0 : -1}
                     disabled={Boolean(submittingMode)}
                     onClick={() => submitForm('save_another')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-orange-300 bg-orange-50 text-orange-800 text-xs sm:text-sm font-semibold hover:bg-orange-100 disabled:opacity-50 transition-colors"
+                    title="Save & Add Another"
+                    aria-label="Save & Add Another"
+                    className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 xl:px-3.5 rounded-xl border border-orange-300 bg-orange-50 text-orange-800 text-xs sm:text-sm font-semibold hover:bg-orange-100 disabled:opacity-50 transition-colors"
                   >
-                    <Plus className="w-4 h-4" />
-                    {submittingMode === 'save_another' ? 'Saving...' : 'Save & Add Another'}
+                    <Plus className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline xl:hidden">
+                      {submittingMode === 'save_another' ? 'Saving...' : 'Add Another'}
+                    </span>
+                    <span className="hidden xl:inline">
+                      {submittingMode === 'save_another' ? 'Saving...' : 'Save & Add Another'}
+                    </span>
                   </button>
                 )}
                 <button
                   type="submit"
                   tabIndex={showFloatingActions ? 0 : -1}
                   disabled={Boolean(submittingMode)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm transition-colors"
+                  title={isEdit ? 'Update Item' : 'Save Menu Item'}
+                  aria-label={isEdit ? 'Update Item' : 'Save Menu Item'}
+                  className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 disabled:opacity-50 shadow-sm transition-colors"
                 >
-                  <Save className="w-4 h-4" />
-                  {submittingMode === 'save' ? 'Saving...' : isEdit ? 'Update Item' : 'Save Menu Item'}
+                  <Save className="w-4 h-4 shrink-0" />
+                  <span className="xl:hidden">
+                    {submittingMode === 'save' ? 'Saving...' : isEdit ? 'Update' : 'Save'}
+                  </span>
+                  <span className="hidden xl:inline">
+                    {submittingMode === 'save' ? 'Saving...' : isEdit ? 'Update Item' : 'Save Menu Item'}
+                  </span>
                 </button>
               </div>
             </div>

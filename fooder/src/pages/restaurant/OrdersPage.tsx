@@ -19,6 +19,7 @@ import {
 import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
+import { PageHeader } from '../../components/ui/PageHeader';
 import { DateRangePicker, type DateRangeValue } from '../../components/ui/DateRangePicker';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { Select } from '../../components/ui/Select';
@@ -369,7 +370,37 @@ export function OrdersPage() {
 
   return (
     <AppLayout title="Orders & Bills">
-      <div className="space-y-4">
+      <div className="space-y-4 sm:space-y-5">
+        <PageHeader
+          title={
+            activeTab === 'kots'
+              ? 'Kitchen Ticket (KOT) History'
+              : 'Orders & Billing History'
+          }
+          subtitle={
+            activeTab === 'kots'
+              ? 'Complete historical log of all KOTs fired across orders (active, completed, and cancelled)'
+              : 'Inspect full order details & activity timeline, filter by date range, reprint bills, and issue refunds'
+          }
+          actions={
+            <button
+              type="button"
+              disabled={activeTab === 'kots' ? kotsRefreshing : refreshing}
+              onClick={() => (activeTab === 'kots' ? loadKotsHistory(true) : loadOrders(true))}
+              className="inline-flex items-center gap-1.5 p-2 sm:px-3.5 sm:py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 shadow-2xs transition-colors"
+              title={activeTab === 'kots' ? 'Refresh KOT history' : 'Refresh orders'}
+              aria-label={activeTab === 'kots' ? 'Refresh KOT history' : 'Refresh orders'}
+            >
+              <RefreshCw
+                className={`w-4 h-4 shrink-0 text-slate-500 ${
+                  (activeTab === 'kots' ? kotsRefreshing : refreshing) ? 'animate-spin' : ''
+                }`}
+              />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
+          }
+        />
+
         <Tabs
           size="sm"
           value={activeTab}
@@ -378,12 +409,14 @@ export function OrdersPage() {
             {
               id: 'orders',
               label: 'Orders & Bills',
+              shortLabel: 'Orders',
               count: ordersSummary.totalOrders || orders.length,
               icon: <Receipt className="w-4 h-4" />
             },
             {
               id: 'kots',
               label: 'KOTs History',
+              shortLabel: 'KOTs',
               count: kots.length,
               icon: <ChefHat className="w-4 h-4" />
             }
@@ -395,7 +428,7 @@ export function OrdersPage() {
             {loading && orders.length === 0 ? (
               <SummaryKpiSkeletonGrid />
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
                 <SummaryKpiCard
                   label="Total Orders"
                   value={ordersSummary.totalOrders}
@@ -424,8 +457,6 @@ export function OrdersPage() {
             )}
 
             <DataTable
-            title="Orders & Billing History"
-            subtitle="Inspect full order details & activity timeline, filter by date range, reprint bills, and issue refunds"
             loading={loading}
             rows={orders}
             rowKey={(o) => o.id}
@@ -451,7 +482,7 @@ export function OrdersPage() {
                   value={typeFilter}
                   onChange={(val) => setTypeFilter(val)}
                   ariaLabel="Filter by order type"
-                  className="w-36 sm:w-40"
+                  className="w-32 sm:w-36"
                   options={[
                     { value: '', label: 'All Types' },
                     { value: 'dine_in', label: 'Dine-In' },
@@ -464,7 +495,7 @@ export function OrdersPage() {
                   value={statusFilter}
                   onChange={(val) => setStatusFilter(val)}
                   ariaLabel="Filter by order status"
-                  className="w-40 sm:w-44"
+                  className="w-36 sm:w-40"
                   options={[
                     { value: '', label: 'All Statuses' },
                     { value: 'open', label: 'Open / Unsettled' },
@@ -480,16 +511,6 @@ export function OrdersPage() {
                     { value: 'refunded', label: 'Refunded' }
                   ]}
                 />
-                <button
-                  type="button"
-                  disabled={refreshing}
-                  onClick={() => loadOrders(true)}
-                  className="w-9 h-9 inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                  title="Refresh orders"
-                  aria-label="Refresh orders"
-                >
-                  <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-                </button>
               </div>
             }
             columns={[
@@ -709,7 +730,7 @@ export function OrdersPage() {
             {kotsLoading && kots.length === 0 ? (
               <SummaryKpiSkeletonGrid />
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
                 <SummaryKpiCard
                   label="Total KOT Tickets"
                   value={kotSummary.totalKots}
@@ -738,8 +759,6 @@ export function OrdersPage() {
             )}
 
             <DataTable
-            title="Kitchen Ticket (KOT) History"
-            subtitle="Complete historical log of all KOTs fired across orders (active, completed, and cancelled)"
             loading={kotsLoading}
             rows={kots}
             rowKey={(kt) => kt.id}
@@ -768,7 +787,7 @@ export function OrdersPage() {
                     value={kotStationFilter}
                     onChange={(val) => setKotStationFilter(val)}
                     ariaLabel="Filter KOT by station"
-                    className="w-40"
+                    className="w-36"
                     options={[
                       { value: '', label: 'All Stations' },
                       ...kotStations.map((st) => ({ value: st, label: st }))
@@ -780,7 +799,7 @@ export function OrdersPage() {
                   value={kotTypeFilter}
                   onChange={(val) => setKotTypeFilter(val)}
                   ariaLabel="Filter KOT by order type"
-                  className="w-36"
+                  className="w-32"
                   options={[
                     { value: '', label: 'All Types' },
                     { value: 'dine_in', label: 'Dine-In' },
@@ -793,7 +812,7 @@ export function OrdersPage() {
                   value={kotStatusFilter}
                   onChange={(val) => setKotStatusFilter(val)}
                   ariaLabel="Filter KOT by stage"
-                  className="w-36"
+                  className="w-32 sm:w-36"
                   options={[
                     { value: '', label: 'All KOT Stages' },
                     { value: 'new', label: 'New' },
@@ -803,16 +822,6 @@ export function OrdersPage() {
                     { value: 'cancelled', label: 'Cancelled' }
                   ]}
                 />
-                <button
-                  type="button"
-                  disabled={kotsRefreshing}
-                  onClick={() => loadKotsHistory(true)}
-                  className="w-9 h-9 inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                  title="Refresh KOT history"
-                  aria-label="Refresh KOT history"
-                >
-                  <RefreshCw className={`w-4 h-4 ${kotsRefreshing ? 'animate-spin' : ''}`} />
-                </button>
               </div>
             }
             columns={[

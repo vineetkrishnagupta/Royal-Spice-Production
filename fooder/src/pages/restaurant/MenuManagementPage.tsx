@@ -21,6 +21,7 @@ import {
 import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
+import { PageHeader } from '../../components/ui/PageHeader';
 import { RowActionsMenu } from '../../components/ui/RowActionsMenu';
 import { SummaryKpiCard, SummaryKpiSkeletonGrid } from '../../components/ui/SummaryKpiCard';
 import { Tabs } from '../../components/ui/Tabs';
@@ -561,30 +562,48 @@ export function MenuManagementPage() {
     };
   }, [filteredItems]);
 
+  const activeHeaderMeta =
+    tab === 'categories'
+      ? {
+          title: 'Menu Categories',
+          subtitle: 'Organize your menu into sections like Starters, Main Course, Beverages'
+        }
+      : tab === 'stations'
+      ? {
+          title: 'Kitchen Stations',
+          subtitle: 'Route KOT tickets to dedicated kitchen counters; Main Kitchen is configured by default'
+        }
+      : tab === 'modifiers'
+      ? {
+          title: 'Modifiers & Add-ons',
+          subtitle: 'Reusable customization groups and extra toppings for menu items'
+        }
+      : {
+          title: 'Menu Items',
+          subtitle: "Product Wise GST (uses each item's Included / Excluded setting)"
+        };
+
   return (
     <AppLayout title="Menu">
-      <div className="space-y-6">
-        <Tabs
-          size="sm"
-          value={tab}
-          onChange={setTab}
-          tabs={[
-            { id: 'items', label: 'Items', count: items.length, icon: <UtensilsCrossed className="w-4 h-4" /> },
-            { id: 'categories', label: 'Categories', count: categories.length, icon: <FolderOpen className="w-4 h-4" /> },
-            { id: 'stations', label: 'Kitchen Stations', count: kitchenStations.length, icon: <ChefHat className="w-4 h-4" /> },
-            { id: 'modifiers', label: 'Modifiers', count: modifiers.length, icon: <SlidersHorizontal className="w-4 h-4" /> }
-          ]}
-          rightSlot={
+      <div className="space-y-4 sm:space-y-5">
+        <PageHeader
+          title={activeHeaderMeta.title}
+          subtitle={activeHeaderMeta.subtitle}
+          actions={
             <>
               {tab === 'items' && (
-                <div className="flex flex-wrap items-center gap-2">
+                <>
                   {items.length > 0 && (
                     <button
                       type="button"
                       onClick={handleExportCsv}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50"
+                      title="Download CSV"
+                      aria-label="Download CSV"
+                      className="inline-flex items-center gap-1.5 p-2 sm:px-3.5 sm:py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 shadow-2xs transition-colors"
                     >
-                      <Download className="w-4 h-4" /> Export CSV
+                      <Download className="w-4 h-4 shrink-0 text-slate-500" />
+                      <span className="hidden sm:inline xl:hidden">Download</span>
+                      <span className="hidden xl:inline">Download CSV</span>
                     </button>
                   )}
                   {canManage && (
@@ -592,62 +611,95 @@ export function MenuManagementPage() {
                       <button
                         type="button"
                         onClick={openCsvModal}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-orange-300 bg-orange-50 text-orange-800 text-xs sm:text-sm font-semibold hover:bg-orange-100"
+                        title="Upload CSV"
+                        aria-label="Upload CSV"
+                        className="inline-flex items-center gap-1.5 p-2 sm:px-3.5 sm:py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 shadow-2xs transition-colors"
                       >
-                        <Upload className="w-4 h-4" /> Upload CSV
+                        <Upload className="w-4 h-4 shrink-0 text-slate-500" />
+                        <span className="hidden sm:inline xl:hidden">Upload</span>
+                        <span className="hidden xl:inline">Upload CSV</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => navigate('/app/menu/new')}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700"
+                        title="Add Menu Item"
+                        aria-label="Add Menu Item"
+                        className="inline-flex items-center gap-1.5 p-2 sm:px-4 sm:py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm transition-colors"
                       >
-                        <Plus className="w-4 h-4" /> Add Menu Item
+                        <Plus className="w-4 h-4 shrink-0" />
+                        <span className="hidden sm:inline xl:hidden">Add Item</span>
+                        <span className="hidden xl:inline">Add Menu Item</span>
                       </button>
                     </>
                   )}
-                </div>
+                </>
               )}
               {canManage && tab === 'categories' && (
                 <button
                   type="button"
                   onClick={openNewCategoryModal}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700"
+                  title="Add Category"
+                  aria-label="Add Category"
+                  className="inline-flex items-center gap-1.5 p-2 sm:px-4 sm:py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm transition-colors"
                 >
-                  <Plus className="w-4 h-4" /> Add Category
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline xl:hidden">Add Cat</span>
+                  <span className="hidden xl:inline">Add Category</span>
                 </button>
               )}
               {canManage && tab === 'stations' && (
                 <button
                   type="button"
                   onClick={openNewStationModal}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700"
+                  title="Add Kitchen Station"
+                  aria-label="Add Kitchen Station"
+                  className="inline-flex items-center gap-1.5 p-2 sm:px-4 sm:py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm transition-colors"
                 >
-                  <Plus className="w-4 h-4" /> Add Kitchen Station
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline xl:hidden">Add Station</span>
+                  <span className="hidden xl:inline">Add Kitchen Station</span>
                 </button>
               )}
               {canManage && tab === 'modifiers' && (
                 <button
                   type="button"
                   onClick={() => setModModalOpen(true)}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700"
+                  title="Add Modifier Group"
+                  aria-label="Add Modifier Group"
+                  className="inline-flex items-center gap-1.5 p-2 sm:px-4 sm:py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm transition-colors"
                 >
-                  <Plus className="w-4 h-4" /> Add Modifier Group
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline xl:hidden">Add Mod</span>
+                  <span className="hidden xl:inline">Add Modifier Group</span>
                 </button>
               )}
             </>
           }
         />
 
+        <Tabs
+          size="sm"
+          compactOnMobile
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { id: 'items', label: 'Items', shortLabel: 'Items', count: items.length, icon: <UtensilsCrossed className="w-4 h-4" /> },
+            { id: 'categories', label: 'Categories', shortLabel: 'Cats', count: categories.length, icon: <FolderOpen className="w-4 h-4" /> },
+            { id: 'stations', label: 'Kitchen Stations', shortLabel: 'Stations', count: kitchenStations.length, icon: <ChefHat className="w-4 h-4" /> },
+            { id: 'modifiers', label: 'Modifiers', shortLabel: 'Mods', count: modifiers.length, icon: <SlidersHorizontal className="w-4 h-4" /> }
+          ]}
+        />
+
         {loading ? (
           <div className="space-y-4">
             {tab === 'items' && <SummaryKpiSkeletonGrid />}
             <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
-              <TableSkeleton columns={6} rows={6} />
+              <TableSkeleton columns={5} rows={6} />
             </div>
           </div>
         ) : tab === 'items' ? (
           <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
               <SummaryKpiCard
                 label="Total Menu Items"
                 value={menuItemStats.total}
@@ -675,8 +727,6 @@ export function MenuManagementPage() {
             </div>
 
             <DataTable
-            title="Menu Items"
-            subtitle="Product Wise GST (uses each item's Included / Excluded setting)"
             rows={filteredItems}
             rowKey={(it) => it.id}
             searchable
@@ -689,7 +739,7 @@ export function MenuManagementPage() {
                   value={catFilter}
                   onChange={(val) => setCatFilter(val)}
                   ariaLabel="Filter by category"
-                  className="w-40"
+                  className="w-36"
                   options={[
                     { value: '', label: 'All Categories' },
                     ...categories.map((c) => ({ value: c.id, label: c.name }))
@@ -700,7 +750,7 @@ export function MenuManagementPage() {
                   value={stationFilter}
                   onChange={(val) => setStationFilter(val)}
                   ariaLabel="Filter by kitchen station"
-                  className="w-40"
+                  className="w-36"
                   options={[
                     { value: '', label: 'All Stations' },
                     ...stationFilterOptions.map((stName) => ({ value: stName, label: stName }))
@@ -711,7 +761,7 @@ export function MenuManagementPage() {
                   value={foodFilter}
                   onChange={(val) => setFoodFilter(val)}
                   ariaLabel="Filter by food type"
-                  className="w-32"
+                  className="w-28"
                   options={[
                     { value: '', label: 'All Types' },
                     { value: 'veg', label: 'Veg' },
@@ -724,7 +774,7 @@ export function MenuManagementPage() {
                   value={gstFilter}
                   onChange={(val) => setGstFilter(val)}
                   ariaLabel="Filter by GST rule"
-                  className="w-36"
+                  className="w-32"
                   options={[
                     { value: '', label: 'GST: All' },
                     { value: 'inclusive', label: 'GST Included' },
@@ -741,23 +791,62 @@ export function MenuManagementPage() {
                 header: 'Menu Item',
                 sortValue: (it) => it.name,
                 render: (it) => (
-                  <div className="flex items-center gap-3 min-w-[210px]">
-                    <div className="w-11 h-11 rounded-xl bg-slate-100 border border-slate-200 shrink-0 overflow-hidden flex items-center justify-center">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-[180px] max-w-[230px] xl:max-w-[300px]">
+                    <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-slate-100 border border-slate-200 shrink-0 overflow-hidden flex items-center justify-center">
                       {it.image_url ? (
                         <img src={resolveAssetUrl(it.image_url)} alt={it.name} className="w-full h-full object-cover" />
                       ) : (
                         <span className="text-[10px] text-slate-400">No img</span>
                       )}
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <span className={`w-3.5 h-3.5 border-2 rounded-sm flex items-center justify-center shrink-0 ${FOOD_TYPE_STYLE[it.food_type] || ''}`}>
                           <span className="w-1.5 h-1.5 rounded-full bg-current" />
                         </span>
-                        <span className="font-bold text-slate-900 truncate">{it.name}</span>
+                        <span
+                          className="font-bold text-slate-900 truncate"
+                          title={it.name}
+                        >
+                          {it.name}
+                        </span>
                       </div>
-                      <div className="text-xs text-slate-400 font-mono">
-                        {it.sku ? `SKU: ${it.sku}` : 'No SKU'}
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
+                        <span className="text-[11px] text-slate-400 font-mono leading-tight">
+                          {it.sku ? `SKU: ${it.sku}` : 'No SKU'}
+                        </span>
+                        <span className="text-slate-300 text-[10px] leading-none" aria-hidden="true">
+                          ·
+                        </span>
+                        <button
+                          type="button"
+                          disabled={!canManage}
+                          onClick={() => toggleTaxInclusive(it)}
+                          title={
+                            canManage
+                              ? `${Number(it.tax_rate_percent || 0)}% GST ${
+                                  it.tax_inclusive ? 'Included' : 'Excluded'
+                                } — Click to toggle`
+                              : `${Number(it.tax_rate_percent || 0)}% GST ${
+                                  it.tax_inclusive ? 'Included' : 'Excluded'
+                                }`
+                          }
+                          className={`inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded-full text-[9.5px] leading-tight font-semibold border whitespace-nowrap transition ${
+                            it.tax_inclusive
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                              : 'bg-blue-50 border-blue-200 text-blue-800 hover:bg-blue-100'
+                          } disabled:cursor-default`}
+                        >
+                          <span className="tabular-nums">
+                            {Number(it.tax_rate_percent || 0)}%
+                          </span>
+                          <span className="xl:hidden">
+                            {it.tax_inclusive ? 'Incl.' : 'Excl.'}
+                          </span>
+                          <span className="hidden xl:inline">
+                            {it.tax_inclusive ? 'Incl. GST' : 'Excl. GST'}
+                          </span>
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -787,29 +876,6 @@ export function MenuManagementPage() {
                         {it.variants.map((v: any) => `${v.name}: ₹${v.price}`).join(' · ')}
                       </div>
                     )}
-                  </div>
-                )
-              },
-              {
-                key: 'gst',
-                header: 'GST',
-                sortValue: (it) => Number(it.tax_rate_percent),
-                render: (it) => (
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <span className="font-semibold text-slate-800">{it.tax_rate_percent}%</span>
-                    <button
-                      type="button"
-                      disabled={!canManage}
-                      onClick={() => toggleTaxInclusive(it)}
-                      title={canManage ? 'Click to toggle GST Included / Excluded for this item' : undefined}
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border transition ${
-                        it.tax_inclusive
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
-                          : 'bg-blue-50 border-blue-200 text-blue-800 hover:bg-blue-100'
-                      } disabled:cursor-default`}
-                    >
-                      {it.tax_inclusive ? 'Incl. GST' : 'Excl. GST'}
-                    </button>
                   </div>
                 )
               },
@@ -878,8 +944,6 @@ export function MenuManagementPage() {
           </div>
         ) : tab === 'categories' ? (
           <DataTable
-            title="Menu Categories"
-            subtitle="Organize your menu into sections like Starters, Main Course, Beverages"
             rows={categories}
             rowKey={(c) => c.id}
             searchable
@@ -981,8 +1045,6 @@ export function MenuManagementPage() {
           />
         ) : tab === 'stations' ? (
           <DataTable
-            title="Kitchen Stations"
-            subtitle="Route KOT tickets to dedicated kitchen counters; Main Kitchen is configured by default"
             rows={kitchenStations}
             rowKey={(st) => st.id}
             searchable
@@ -1074,7 +1136,6 @@ export function MenuManagementPage() {
           />
         ) : (
           <DataTable
-            title="Modifiers & Add-ons"
             rows={modifiers}
             rowKey={(m) => m.id}
             searchable

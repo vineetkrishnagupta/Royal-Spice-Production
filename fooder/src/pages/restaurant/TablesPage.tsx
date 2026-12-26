@@ -19,6 +19,7 @@ import {
 import { AppLayout } from '../../components/ui/AppLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
+import { PageHeader } from '../../components/ui/PageHeader';
 import { Select } from '../../components/ui/Select';
 import {
   downloadQrPng,
@@ -264,62 +265,77 @@ export function TablesPage() {
 
   return (
     <AppLayout title="Tables">
-      <div className="space-y-5">
-        <Tabs
-          size="sm"
-          value={viewMode}
-          onChange={setViewMode}
-          tabs={[
-            { id: 'table', label: 'DataTable', icon: <TableIcon className="w-4 h-4" /> },
-            { id: 'grid', label: 'Floor Grid', icon: <LayoutGrid className="w-4 h-4" /> }
-          ]}
-          rightSlot={
-            <div className="flex flex-wrap items-center gap-2">
+      <div className="space-y-4 sm:space-y-5">
+        <PageHeader
+          title="Dining Tables"
+          subtitle="Manage floor sections, table capacity, and live occupancy"
+          actions={
+            <>
               {tables.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setAllQrOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 shadow-2xs"
+                  title="All QRs"
+                  aria-label="All QRs"
+                  className="inline-flex items-center gap-1.5 p-2 sm:px-3.5 sm:py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 shadow-2xs transition-colors"
                 >
-                  <QrCode className="w-4 h-4 text-orange-600" />
-                  <span>All QRs</span>
+                  <QrCode className="w-4 h-4 shrink-0 text-slate-500" />
+                  <span className="hidden sm:inline xl:hidden">QRs</span>
+                  <span className="hidden xl:inline">All QRs</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={handleDownloadCsv}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 shadow-2xs"
+                title="Download CSV"
+                aria-label="Download CSV"
+                className="inline-flex items-center gap-1.5 p-2 sm:px-3.5 sm:py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 shadow-2xs transition-colors"
               >
-                <Download className="w-4 h-4" />
-                <span>Download CSV</span>
+                <Download className="w-4 h-4 shrink-0 text-slate-500" />
+                <span className="hidden sm:inline xl:hidden">Download</span>
+                <span className="hidden xl:inline">Download CSV</span>
               </button>
               {canManage && (
                 <>
                   <button
                     type="button"
                     onClick={openCsvModal}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 shadow-2xs"
+                    title="Upload CSV"
+                    aria-label="Upload CSV"
+                    className="inline-flex items-center gap-1.5 p-2 sm:px-3.5 sm:py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 shadow-2xs transition-colors"
                   >
-                    <Upload className="w-4 h-4 text-orange-600" />
-                    <span>Upload CSV</span>
+                    <Upload className="w-4 h-4 shrink-0 text-slate-500" />
+                    <span className="hidden sm:inline xl:hidden">Upload</span>
+                    <span className="hidden xl:inline">Upload CSV</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setModalOpen(true)}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm"
+                    title="Add Table"
+                    aria-label="Add Table"
+                    className="inline-flex items-center gap-1.5 p-2 sm:px-4 sm:py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-semibold hover:bg-orange-700 shadow-sm transition-colors"
                   >
-                    <Plus className="w-4 h-4" /> Add Table
+                    <Plus className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline">Add Table</span>
                   </button>
                 </>
               )}
-            </div>
+            </>
           }
+        />
+
+        <Tabs
+          size="sm"
+          value={viewMode}
+          onChange={setViewMode}
+          tabs={[
+            { id: 'table', label: 'DataTable', shortLabel: 'List', icon: <TableIcon className="w-4 h-4" /> },
+            { id: 'grid', label: 'Floor Grid', shortLabel: 'Grid', icon: <LayoutGrid className="w-4 h-4" /> }
+          ]}
         />
 
         {viewMode === 'table' ? (
           <DataTable
-            title="Dining Tables"
-            subtitle="Manage floor sections, table capacity, and live occupancy"
             loading={loading}
             rows={tables}
             rowKey={(t) => t.id}

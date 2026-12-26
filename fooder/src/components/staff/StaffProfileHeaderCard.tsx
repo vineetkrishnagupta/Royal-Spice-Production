@@ -83,9 +83,12 @@ export const StaffProfileHeaderCard = React.forwardRef<HTMLDivElement, StaffProf
             <button
               type="button"
               onClick={onBackToStaff}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 hover:bg-slate-100 shrink-0"
+              title="Back to Staff"
+              aria-label="Back to Staff"
+              className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 hover:bg-slate-100 shrink-0"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> Staff
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Staff</span>
             </button>
 
             {resolvedPhoto ? (
@@ -172,24 +175,32 @@ export const StaffProfileHeaderCard = React.forwardRef<HTMLDivElement, StaffProf
           </div>
 
           {/* Right Action Bar */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
             {mode === 'view' ? (
               <>
                 {canManage && (
                   <button
                     type="button"
                     onClick={onSwitchMode}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50"
+                    title="Edit Profile"
+                    aria-label="Edit Profile"
+                    className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 xl:px-3.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50"
                   >
-                    <Edit2 className="w-4 h-4" /> Edit Profile
+                    <Edit2 className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline xl:hidden">Edit</span>
+                    <span className="hidden xl:inline">Edit Profile</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={onOpenBiodataPreview}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50"
+                  title="Biodata Preview"
+                  aria-label="Biodata Preview"
+                  className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 xl:px-3.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50"
                 >
-                  <FileText className="w-4 h-4" /> Biodata Preview
+                  <FileText className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline xl:hidden">Biodata</span>
+                  <span className="hidden xl:inline">Biodata Preview</span>
                 </button>
               </>
             ) : (
@@ -197,25 +208,40 @@ export const StaffProfileHeaderCard = React.forwardRef<HTMLDivElement, StaffProf
                 <button
                   type="button"
                   onClick={onSwitchMode}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50"
+                  title="View Profile"
+                  aria-label="View Profile"
+                  className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 xl:px-3.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50"
                 >
-                  <Eye className="w-4 h-4" /> View Profile
+                  <Eye className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline xl:hidden">View</span>
+                  <span className="hidden xl:inline">View Profile</span>
                 </button>
                 <button
                   type="button"
                   onClick={onOpenBiodataPreview}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50"
+                  title="Biodata Preview"
+                  aria-label="Biodata Preview"
+                  className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 xl:px-3.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50"
                 >
-                  <FileText className="w-4 h-4" /> Biodata Preview
+                  <FileText className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline xl:hidden">Biodata</span>
+                  <span className="hidden xl:inline">Biodata Preview</span>
                 </button>
                 {canManage && (
                   <button
                     type="submit"
                     disabled={submittingEdit}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-bold hover:bg-orange-700 disabled:opacity-50 shadow-sm"
+                    title={submittingEdit ? 'Saving...' : 'Update Staff Profile'}
+                    aria-label={submittingEdit ? 'Saving...' : 'Update Staff Profile'}
+                    className="inline-flex items-center gap-1.5 p-2 sm:px-3.5 sm:py-2 xl:px-4 rounded-xl bg-orange-600 text-white text-xs sm:text-sm font-bold hover:bg-orange-700 disabled:opacity-50 shadow-sm"
                   >
-                    <Save className="w-4 h-4" />
-                    {submittingEdit ? 'Saving...' : 'Update Staff Profile'}
+                    <Save className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline xl:hidden">
+                      {submittingEdit ? 'Saving...' : 'Update'}
+                    </span>
+                    <span className="hidden xl:inline">
+                      {submittingEdit ? 'Saving...' : 'Update Staff Profile'}
+                    </span>
                   </button>
                 )}
               </>

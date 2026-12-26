@@ -284,26 +284,30 @@ export function KitchenDisplayPage() {
           <button
             type="button"
             onClick={() => handleSetViewMode('grid')}
-            className={`min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+            title="Grid View"
+            aria-label="Grid View"
+            className={`min-h-[30px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
               viewMode === 'grid'
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <LayoutGrid className="w-3.5 h-3.5" />
-            <span>Grid</span>
+            <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Grid</span>
           </button>
           <button
             type="button"
             onClick={() => handleSetViewMode('board')}
-            className={`min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+            title="Board View"
+            aria-label="Board View"
+            className={`min-h-[30px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
               viewMode === 'board'
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Columns3 className="w-3.5 h-3.5" />
-            <span>Board</span>
+            <Columns3 className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Board</span>
           </button>
         </div>
 
@@ -398,7 +402,7 @@ export function KitchenDisplayPage() {
           </div>
 
           {/* Ticket Stage / Status Filter Pills + Reset */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-nowrap overflow-x-auto sm:flex-wrap sm:overflow-visible max-w-full items-center gap-1.5">
             {[
               { id: 'active' as const, label: 'Active Queue', count: statusCounts.active, dot: '' },
               { id: 'new' as const, label: 'New Orders', count: statusCounts.new, dot: 'bg-red-500' },
