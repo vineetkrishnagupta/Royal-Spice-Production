@@ -50,13 +50,10 @@ import { RecordPaymentModal } from '../../components/orders/RecordPaymentModal';
 import { DiscountModal } from '../../components/orders/DiscountModal';
 import { ORDER_STATUS_STYLE } from '../../components/orders/RefundModal';
 import { CancelOrderModal } from '../../components/orders/CancelOrderModal';
-import {
-  PosCustomerModal,
-  getCustomerTagClass,
-  parseCustomerTags
-} from '../../components/pos/PosCustomerModal';
+import { PosCustomerModal, getCustomerTagClass, parseCustomerTags } from '../../components/pos/PosCustomerModal';
 import { PosTransferMergeModal } from '../../components/pos/PosTransferMergeModal';
 import { PosItemModal, type PosAddItemPayload } from '../../components/pos/PosItemModal';
+import type { BillingSettingsConfig } from '../../types/api';
 
 type PosPendingOp =
   | {
@@ -211,6 +208,44 @@ function getInitialPosWorkspace() {
     },
     customers: custs?.items || [],
     totalCustomers: Number(custs?.total ?? custs?.items?.length ?? 0)
+  };
+}
+
+function getApplicableOrderCharges(
+  order: any,
+  billingSettings: BillingSettingsConfig | undefined | null
+) {
+  const orderType = order?.order_type || 'dine_in';
+  const showService =
+    (Boolean(billingSettings?.serviceChargeEnabled) &&
+      (!billingSettings?.serviceChargeDineInOnly || orderType === 'dine_in')) ||
+    order?.service_charge_override === true ||
+    order?.service_charge_override === false;
+  const showPackaging =
+    (Boolean(billingSettings?.packagingChargeEnabled) &&
+      (billingSettings?.packagingChargeApplyTo === 'all' ||
+        orderType === 'takeaway' ||
+        orderType === 'delivery')) ||
+    (order?.packaging_charge_override !== null &&
+      order?.packaging_charge_override !== undefined);
+  const showDelivery =
+    orderType === 'delivery' &&
+    (Boolean(billingSettings?.deliveryChargeEnabled) ||
+      (order?.delivery_charge_override !== null &&
+        order?.delivery_charge_override !== undefined));
+
+  const tags: string[] = [];
+  if (showPackaging) tags.push('Pkg');
+  if (showDelivery) tags.push('Del');
+  if (showService) tags.push('Svc');
+
+  return {
+    orderType,
+    showService,
+    showPackaging,
+    showDelivery,
+    tags,
+    hasAny: tags.length > 0
   };
 }
 
@@ -2759,36 +2794,41 @@ export function PosPage() {
                           : 'Discount'}
                       </button>
                     )}
-                    {hasPermission('pos:update_order', 'pos:create_order') && (
-                      <button
-                        type="button"
-                        disabled={busy || isOrderSyncing || !canEditTicketItems}
-                        onClick={() => {
-                          setChargeForm({
-                            serviceMode:
-                              selectedOrder?.service_charge_override === true
-                                ? 'enabled'
-                                : selectedOrder?.service_charge_override === false
-                                ? 'waived'
-                                : 'default',
-                            packagingOverride:
-                              selectedOrder?.packaging_charge_override !== null &&
-                              selectedOrder?.packaging_charge_override !== undefined
-                                ? String(selectedOrder.packaging_charge_override)
-                                : '',
-                            deliveryOverride:
-                              selectedOrder?.delivery_charge_override !== null &&
-                              selectedOrder?.delivery_charge_override !== undefined
-                                ? String(selectedOrder.delivery_charge_override)
-                                : ''
-                          });
-                          setChargesModalOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:underline disabled:opacity-40"
-                      >
-                        Charges (Pkg/Del/Svc)
-                      </button>
-                    )}
+                    {hasPermission('pos:update_order', 'pos:create_order') &&
+                      (() => {
+                        const chargeVis = getApplicableOrderCharges(selectedOrder, billingSettings);
+                        if (!chargeVis.hasAny) return null;
+                        return (
+                          <button
+                            type="button"
+                            disabled={busy || isOrderSyncing || !canEditTicketItems}
+                            onClick={() => {
+                              setChargeForm({
+                                serviceMode:
+                                  selectedOrder?.service_charge_override === true
+                                    ? 'enabled'
+                                    : selectedOrder?.service_charge_override === false
+                                    ? 'waived'
+                                    : 'default',
+                                packagingOverride:
+                                  selectedOrder?.packaging_charge_override !== null &&
+                                  selectedOrder?.packaging_charge_override !== undefined
+                                    ? String(selectedOrder.packaging_charge_override)
+                                    : '',
+                                deliveryOverride:
+                                  selectedOrder?.delivery_charge_override !== null &&
+                                  selectedOrder?.delivery_charge_override !== undefined
+                                    ? String(selectedOrder.delivery_charge_override)
+                                    : ''
+                              });
+                              setChargesModalOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:underline disabled:opacity-40"
+                          >
+                            Charges ({chargeVis.tags.join('/')})
+                          </button>
+                        );
+                      })()}
                   </div>
                   <button
                     type="button"
@@ -4099,6 +4139,7 @@ export function PosPage() {
         size="md"
       >
         {(() => {
+          const chargeVis = getApplicableOrderCharges(selectedOrder, billingSettings);
           const svcPct = Number(billingSettings?.serviceChargePercent ?? 0);
           const svcLabel = billingSettings?.serviceChargeLabel || 'Service Charge';
           const pkgLabel = billingSettings?.packagingChargeLabel || 'Packaging Charge';
@@ -4144,9 +4185,9 @@ export function PosPage() {
                   mutateActiveDraft(
                     (cur) => ({
                       ...cur,
-                      serviceChargeOverride,
-                      packagingChargeOverride,
-                      deliveryChargeOverride
+                      ...(chargeVis.showService ? { serviceChargeOverride } : {}),
+                      ...(chargeVis.showPackaging ? { packagingChargeOverride } : {}),
+                      ...(chargeVis.showDelivery ? { deliveryChargeOverride } : {})
                     }),
                     true
                   );
@@ -4158,9 +4199,9 @@ export function PosPage() {
                 setChargesSaving(true);
                 try {
                   const res = await api.patch<any>(`/orders/${committedOrder.id}/charges`, {
-                    serviceChargeOverride,
-                    packagingChargeOverride,
-                    deliveryChargeOverride
+                    ...(chargeVis.showService ? { serviceChargeOverride } : {}),
+                    ...(chargeVis.showPackaging ? { packagingChargeOverride } : {}),
+                    ...(chargeVis.showDelivery ? { deliveryChargeOverride } : {})
                   });
                   setSelectedOrder(res);
                   setChargesModalOpen(false);
@@ -4175,6 +4216,7 @@ export function PosPage() {
               className="space-y-3"
             >
               {/* 1. Service Charge */}
+              {chargeVis.showService && (
               <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -4210,8 +4252,10 @@ export function PosPage() {
                   ))}
                 </div>
               </div>
+              )}
 
               {/* 2. Packaging Charge */}
+              {chargeVis.showPackaging && (
               <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -4269,8 +4313,10 @@ export function PosPage() {
                   </button>
                 </div>
               </div>
+              )}
 
-              {/* 3. Delivery Charge */}
+              {/* 3. Delivery Charge (Delivery orders only) */}
+              {chargeVis.showDelivery && (
               <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -4328,6 +4374,15 @@ export function PosPage() {
                   </button>
                 </div>
               </div>
+              )}
+
+              {!chargeVis.hasAny && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
+                  No extra charges are enabled for{' '}
+                  <strong className="capitalize">{chargeVis.orderType.replace('_', ' ')}</strong>{' '}
+                  orders in Settings → Billing &amp; Tax.
+                </div>
+              )}
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
