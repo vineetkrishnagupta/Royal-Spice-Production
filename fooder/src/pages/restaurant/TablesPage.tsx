@@ -34,6 +34,8 @@ import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError } from '../../services/api';
 import { formatInr } from '../../utils/format';
+import { CsvImportModal } from '../../components/ui/CsvImportModal';
+import { TABLE_CSV_COLUMNS } from '../../utils/csvImportSchemas';
 import { parseCsvPreview } from '../../utils/csvPreview';
 
 const STATUS_BADGE: Record<string, string> = {
@@ -183,8 +185,7 @@ export function TablesPage() {
     setCsvModalOpen(true);
   };
 
-  const handleCsvFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] || null;
+  const handleCsvFileChange = async (file: File | null) => {
     setCsvFile(file);
     setCsvResult(null);
     if (!file) {
@@ -761,132 +762,27 @@ export function TablesPage() {
         </div>
       </Modal>
 
-      {/* CSV Upload Modal */}
-      <Modal
+      {/* CSV Upload & Mapper Modal */}
+      <CsvImportModal
         isOpen={csvModalOpen}
         onClose={() => setCsvModalOpen(false)}
         title="Bulk Import Dining Tables via CSV"
-        size="lg"
-      >
-        <form onSubmit={handleImportCsv} className="space-y-4">
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs text-slate-600 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="font-bold text-slate-800 flex items-center gap-1.5">
-                <FileSpreadsheet className="w-4 h-4 text-orange-600" />
-                CSV Columns Supported
-              </div>
-              <button
-                type="button"
-                onClick={handleDownloadSampleCsv}
-                className="text-orange-600 font-bold hover:underline"
-              >
-                Download Sample CSV
-              </button>
-            </div>
-            <p className="font-mono text-[11px] bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700">
-              table_number, floor_section, capacity, status, is_active
-            </p>
-            <p>
-              New tables automatically receive a unique encrypted ID and scannable QR code.
-            </p>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">Choose CSV File *</label>
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              onChange={handleCsvFileChange}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-orange-50 file:px-3 file:py-1 file:text-xs file:font-bold file:text-orange-700"
-            />
-          </div>
-
-          {csvPreviewHeaders.length > 0 && (
-            <div className="rounded-xl border border-slate-200 overflow-hidden">
-              <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-700 flex items-center justify-between">
-                <span>Preview ({csvTotalDetected} row(s) detected)</span>
-              </div>
-              <div className="overflow-x-auto max-h-40">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-500">
-                    <tr>
-                      {csvPreviewHeaders.map((h, i) => (
-                        <th key={i} className="px-3 py-1.5 font-semibold whitespace-nowrap">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {csvPreviewRows.slice(0, 5).map((row, rIdx) => (
-                      <tr key={rIdx}>
-                        {row.map((cell, cIdx) => (
-                          <td key={cIdx} className="px-3 py-1.5 whitespace-nowrap text-slate-700">
-                            {cell}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={csvUpdateExisting}
-              onChange={(e) => setCsvUpdateExisting(e.target.checked)}
-              className="rounded border-slate-300 text-orange-600"
-            />
-            <span>Update existing tables with matching Table Number</span>
-          </label>
-
-          {csvResult && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs space-y-2">
-              <div className="flex flex-wrap items-center gap-3 font-bold text-slate-800">
-                <span className="inline-flex items-center gap-1 text-emerald-700">
-                  <CheckCircle2 className="w-4 h-4" /> Added: {csvResult.created}
-                </span>
-                <span>Updated: {csvResult.updated}</span>
-                <span>Skipped: {csvResult.skipped}</span>
-                {csvResult.errors.length > 0 && (
-                  <span className="inline-flex items-center gap-1 text-red-700">
-                    <AlertCircle className="w-4 h-4" /> Errors: {csvResult.errors.length}
-                  </span>
-                )}
-              </div>
-              {csvResult.errors.length > 0 && (
-                <div className="max-h-28 overflow-y-auto space-y-1 text-red-700">
-                  {csvResult.errors.map((er, idx) => (
-                    <div key={idx}>
-                      Row {er.row} ({er.name}): {er.error}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="flex justify-end gap-3 pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setCsvModalOpen(false)}
-              className="px-4 py-2 rounded-xl border border-slate-300 text-sm"
-            >
-              Close
-            </button>
-            <button
-              type="submit"
-              disabled={!csvFile || csvImporting}
-              className="px-5 py-2 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 disabled:opacity-50"
-            >
-              {csvImporting ? 'Importing...' : 'Import Tables CSV'}
-            </button>
-          </div>
-        </form>
-      </Modal>
+        columns={TABLE_CSV_COLUMNS}
+        downloadFilename="tables-ready.csv"
+        uploadHint="Max 200 tables per upload · QR codes are auto-generated"
+        updateExistingLabel="Update existing tables with matching Table Number"
+        onDownloadSample={handleDownloadSampleCsv}
+        csvFile={csvFile}
+        onCsvFileSelected={handleCsvFileChange}
+        csvPreviewHeaders={csvPreviewHeaders}
+        csvPreviewRows={csvPreviewRows}
+        csvTotalDetected={csvTotalDetected}
+        csvUpdateExisting={csvUpdateExisting}
+        onCsvUpdateExistingChange={setCsvUpdateExisting}
+        csvImporting={csvImporting}
+        csvResult={csvResult}
+        onImportSubmit={handleImportCsv}
+      />
 
       {/* Delete / Archive Table Confirmation Dialog */}
       <ConfirmDialog

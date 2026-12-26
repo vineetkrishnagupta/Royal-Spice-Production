@@ -33,6 +33,8 @@ import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
 import { formatInr } from '../../utils/format';
+import { CsvImportModal } from '../../components/ui/CsvImportModal';
+import { MENU_CSV_COLUMNS } from '../../utils/csvImportSchemas';
 import { parseCsvPreview } from '../../utils/csvPreview';
 
 const FOOD_TYPE_STYLE: Record<string, string> = {
@@ -404,8 +406,7 @@ export function MenuManagementPage() {
     setCsvModalOpen(true);
   };
 
-  const handleCsvFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] || null;
+  const handleCsvFileChange = async (file: File | null) => {
     setCsvFile(file);
     setCsvResult(null);
     if (!file) {
@@ -1299,142 +1300,27 @@ export function MenuManagementPage() {
         </form>
       </Modal>
 
-      {/* CSV Upload Modal */}
-      <Modal
+      {/* CSV Upload & Mapper Modal */}
+      <CsvImportModal
         isOpen={csvModalOpen}
         onClose={() => setCsvModalOpen(false)}
         title="Bulk Upload Menu Items (CSV)"
-        size="lg"
-      >
-        <form onSubmit={handleImportCsv} className="space-y-4">
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs text-slate-600 space-y-1">
-              <div className="font-bold text-slate-900">CSV Format Instructions</div>
-              <div>
-                Required columns: <code className="font-mono text-orange-700">name, category, price</code>
-              </div>
-              <div>
-                Optional: <code className="font-mono">food_type (veg/non_veg/egg), gst_percent, tax_inclusive, sku, kitchen_station, description, available</code>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleDownloadTemplate}
-              className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100"
-            >
-              <Download className="w-3.5 h-3.5" /> Sample Template
-            </button>
-          </div>
-
-          <label className="block rounded-2xl border-2 border-dashed border-slate-300 hover:border-orange-400 bg-white p-5 text-center cursor-pointer transition-colors">
-            <FileSpreadsheet className="w-8 h-8 text-orange-600 mx-auto mb-2" />
-            <div className="text-sm font-bold text-slate-900">
-              {csvFile ? csvFile.name : 'Click to choose a .csv file'}
-            </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              {csvFile
-                ? `${csvTotalDetected} item row(s) detected · ${(csvFile.size / 1024).toFixed(1)} KB`
-                : 'Max 500 items per upload · Missing categories are auto-created'}
-            </div>
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              onChange={handleCsvFileChange}
-              className="hidden"
-            />
-          </label>
-
-          <label className="flex items-center gap-2 text-xs sm:text-sm text-slate-700">
-            <input
-              type="checkbox"
-              checked={csvUpdateExisting}
-              onChange={(e) => setCsvUpdateExisting(e.target.checked)}
-            />
-            <span>Update existing items if SKU or Name + Category already matches</span>
-          </label>
-
-          {csvPreviewHeaders.length > 0 && csvPreviewRows.length > 0 && (
-            <div className="space-y-1.5">
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Preview (First {csvPreviewRows.length} of {csvTotalDetected} rows)
-              </div>
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="min-w-full divide-y divide-slate-200 text-xs">
-                  <thead className="bg-slate-50">
-                    <tr>
-                      {csvPreviewHeaders.map((h, i) => (
-                        <th key={i} className="px-3 py-2 text-left font-bold text-slate-600 whitespace-nowrap">
-                          {h || `Col ${i + 1}`}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 bg-white">
-                    {csvPreviewRows.map((row, rIdx) => (
-                      <tr key={rIdx}>
-                        {csvPreviewHeaders.map((_, cIdx) => (
-                          <td key={cIdx} className="px-3 py-1.5 text-slate-700 whitespace-nowrap">
-                            {row[cIdx] || '—'}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {csvResult && (
-            <div
-              className={`rounded-xl border p-3.5 space-y-2 text-xs ${
-                csvResult.errors.length === 0
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                  : 'bg-amber-50 border-amber-200 text-amber-950'
-              }`}
-            >
-              <div className="flex items-center gap-2 font-bold">
-                {csvResult.errors.length === 0 ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                )}
-                <span>
-                  Processed {csvResult.totalRows} rows: {csvResult.created} created · {csvResult.updated} updated · {csvResult.skipped} skipped · {csvResult.categoriesCreated} new categories
-                </span>
-              </div>
-
-              {csvResult.errors.length > 0 && (
-                <div className="max-h-36 overflow-y-auto rounded-lg bg-white/80 border border-amber-200 divide-y divide-amber-100">
-                  {csvResult.errors.map((err, i) => (
-                    <div key={i} className="px-3 py-1.5 text-red-700">
-                      <strong>Row {err.row}</strong> ({err.name}): {err.error}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="flex flex-wrap justify-end gap-3 pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setCsvModalOpen(false)}
-              className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-700"
-            >
-              Close
-            </button>
-            <button
-              type="submit"
-              disabled={!csvFile || csvImporting}
-              className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 disabled:opacity-50"
-            >
-              <Upload className="w-4 h-4" />
-              {csvImporting ? 'Importing...' : 'Import CSV'}
-            </button>
-          </div>
-        </form>
-      </Modal>
+        columns={MENU_CSV_COLUMNS}
+        downloadFilename="menu-items-ready.csv"
+        uploadHint="Max 500 items per upload · Missing categories are auto-created"
+        updateExistingLabel="Update existing items if SKU or Name + Category already matches"
+        onDownloadSample={handleDownloadTemplate}
+        csvFile={csvFile}
+        onCsvFileSelected={handleCsvFileChange}
+        csvPreviewHeaders={csvPreviewHeaders}
+        csvPreviewRows={csvPreviewRows}
+        csvTotalDetected={csvTotalDetected}
+        csvUpdateExisting={csvUpdateExisting}
+        onCsvUpdateExistingChange={setCsvUpdateExisting}
+        csvImporting={csvImporting}
+        csvResult={csvResult}
+        onImportSubmit={handleImportCsv}
+      />
 
       {/* Add / Edit Category Modal */}
       <Modal
