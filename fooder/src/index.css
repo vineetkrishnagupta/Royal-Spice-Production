@@ -588,11 +588,12 @@ html[data-theme-mode="dark"] .ui-shimmer {
     line-height: 1.35 !important;
   }
   .thermal-A4 {
-    width: 210mm !important;
-    max-width: 210mm !important;
-    min-height: 277mm;
-    padding: 10mm !important;
+    width: 100% !important;
+    max-width: 196mm !important;
+    min-height: 280mm !important;
+    padding: 0 !important;
     font-size: 12px !important;
+    line-height: 1.35 !important;
     box-sizing: border-box !important;
   }
 }

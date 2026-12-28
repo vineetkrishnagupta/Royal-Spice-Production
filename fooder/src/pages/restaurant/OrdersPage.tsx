@@ -499,7 +499,6 @@ export function OrdersPage() {
                   options={[
                     { value: '', label: 'All Statuses' },
                     { value: 'open', label: 'Open / Unsettled' },
-                    { value: 'draft', label: 'Draft' },
                     { value: 'placed', label: 'Placed' },
                     { value: 'preparing', label: 'Preparing' },
                     { value: 'ready', label: 'Ready' },

@@ -61,10 +61,15 @@ export function PrintPreviewModal({
   const placeOfSupply = formatPlaceOfSupply(snap.state, snap.gstin);
 
   const itemTotals = items.reduce(
-    (acc: { gross: number; discount: number; net: number; cgst: number; sgst: number; igst: number; total: number }, item: any) => {
+    (
+      acc: { qty: number; gross: number; discount: number; net: number; cgst: number; sgst: number; igst: number; total: number },
+      item: any
+    ) => {
+      const qty = Number(item.quantity || 0);
       const disc = Number(item.discount_amount || 0);
       const net = Number(item.taxable_amount || 0);
       const gross = Number((net + disc).toFixed(2));
+      acc.qty += qty;
       acc.gross += gross;
       acc.discount += disc;
       acc.net += net;
@@ -74,8 +79,24 @@ export function PrintPreviewModal({
       acc.total += Number(item.line_total || 0);
       return acc;
     },
-    { gross: 0, discount: 0, net: 0, cgst: 0, sgst: 0, igst: 0, total: 0 }
+    { qty: 0, gross: 0, discount: 0, net: 0, cgst: 0, sgst: 0, igst: 0, total: 0 }
   );
+  const showItemDiscountCol = itemTotals.discount > 0.004;
+
+  const gstSlabMap = new Map<number, { rate: number; taxable: number; cgst: number; sgst: number; igst: number }>();
+  for (const item of items) {
+    const rate = Number(item.tax_rate_percent || 0);
+    const prev = gstSlabMap.get(rate) || { rate, taxable: 0, cgst: 0, sgst: 0, igst: 0 };
+    prev.taxable += Number(item.taxable_amount || 0);
+    prev.cgst += Number(item.cgst_amount || 0);
+    prev.sgst += Number(item.sgst_amount || 0);
+    prev.igst += Number(item.igst_amount || 0);
+    gstSlabMap.set(rate, prev);
+  }
+  const gstSlabs = Array.from(gstSlabMap.values()).sort((a, b) => a.rate - b.rate);
+  const totalTaxAmount = isIgst
+    ? Number(data.igst_amount || itemTotals.igst || 0)
+    : Number(data.cgst_amount || itemTotals.cgst || 0) + Number(data.sgst_amount || itemTotals.sgst || 0);
 
   const paymentSummaryText =
     payments.length > 0
@@ -92,474 +113,406 @@ export function PrintPreviewModal({
   const isA4Invoice = docType === 'invoice' && paperWidth === 'A4';
 
   const a4InvoiceBody = (
-    <div className="mx-auto bg-white text-slate-900 font-sans border border-slate-300 print:border-0 p-6 sm:p-8 w-full max-w-[210mm] thermal-A4 space-y-5 text-[12px] leading-relaxed">
-      {/* Header Brand & Tax Invoice Classification */}
-      <div className="flex items-start justify-between gap-4 border-b border-slate-300 pb-4">
-        <div className="flex items-center gap-3.5 min-w-0">
+    <div className="mx-auto bg-white text-slate-900 font-sans border border-slate-300 shadow-sm print:border-0 print:shadow-none p-5 sm:p-7 w-full max-w-[210mm] min-h-[297mm] flex flex-col justify-between gap-3 thermal-A4 text-[12px] leading-snug">
+      <div className="space-y-3">
+      {/* Compact Header: Brand + Supplier Info (Left) | Tax Invoice + Invoice # (Right) */}
+      <div className="flex items-start justify-between gap-3 border-b border-slate-300 pb-3">
+        <div className="flex items-start gap-3 min-w-0">
           {snap.logoUrl && (
             <img
               src={resolveAssetUrl(snap.logoUrl)}
               alt={`${restaurantDisplayName} Logo`}
-              className="w-14 h-14 object-contain rounded-lg border border-slate-200 p-1 bg-white shrink-0"
+              className="w-12 h-12 object-contain rounded border border-slate-200 p-0.5 bg-white shrink-0"
             />
           )}
-          <div className="min-w-0">
-            <div className="text-xl font-extrabold tracking-tight text-slate-900 leading-tight">
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-lg font-extrabold tracking-tight text-slate-900 leading-tight">
               {restaurantDisplayName}
+              {legalEntityName !== restaurantDisplayName && (
+                <span className="ml-1.5 text-[11px] font-medium text-slate-500">
+                  ({legalEntityName})
+                </span>
+              )}
             </div>
-            {legalEntityName !== restaurantDisplayName && (
-              <div className="text-xs font-medium text-slate-600">{legalEntityName}</div>
+            {(fullAddress || snap.phone) && (
+              <div className="text-[11px] text-slate-600 leading-tight">
+                {fullAddress}
+                {fullAddress && snap.phone ? ' · ' : ''}
+                {snap.phone ? `Ph: ${snap.phone}` : ''}
+              </div>
             )}
-            {snap.receiptHeader && (
-              <div className="text-[11px] text-slate-500 mt-0.5 italic">{snap.receiptHeader}</div>
-            )}
+            <div className="text-[11px] text-slate-600 leading-tight flex flex-wrap gap-x-2.5 gap-y-0.5">
+              <span>
+                GSTIN: <strong className="text-slate-900 font-mono">{snap.gstin || 'Unregistered'}</strong>
+              </span>
+              {snap.fssaiNumber && (
+                <span>
+                  FSSAI: <span className="text-slate-900 font-mono">{snap.fssaiNumber}</span>
+                </span>
+              )}
+              {snap.receiptHeader && <span className="italic text-slate-500">{snap.receiptHeader}</span>}
+            </div>
           </div>
         </div>
 
-        <div className="text-right shrink-0">
-          <div className="text-base font-extrabold text-slate-900 tracking-tight">Tax Invoice</div>
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+        <div className="text-right shrink-0 space-y-0.5">
+          <div className="text-base font-extrabold text-slate-900 tracking-tight leading-tight">
+            Tax Invoice
+          </div>
+          <div className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 leading-tight">
             {isReprint && snap.showReprintWatermark !== false
               ? `Duplicate Copy (Reprint #${data.reprint_count || 1})`
               : 'ORIGINAL For Recipient'}
           </div>
+          <div className="text-[11px] text-slate-700 leading-tight pt-0.5">
+            <strong className="font-mono text-slate-900">{data.invoice_number}</strong> ·{' '}
+            {formatDateTimeIst(data.issued_at)}
+          </div>
           {data.status === 'void' && (
-            <div className="mt-1 inline-block px-2 py-0.5 border border-red-600 text-red-700 font-bold text-[10px] uppercase">
+            <div className="inline-block px-1.5 py-0.5 border border-red-600 text-red-700 font-bold text-[10px] uppercase">
               VOID INVOICE
             </div>
           )}
         </div>
       </div>
 
-      {/* Formal Two-Column Supplier, Invoice & Recipient Block */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[11.5px]">
-        <div className="space-y-1 border border-slate-200 rounded-lg p-3 bg-slate-50/40">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-            Supplier &amp; Invoice Details
+      {/* Compact Single Metadata Strip: Recipient (Left) | Order & Supply (Right) */}
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-[11px] border border-slate-200 rounded-md px-3 py-2 bg-slate-50/50">
+        <div className="sm:col-span-6 space-y-0.5 min-w-0">
+          <div className="truncate">
+            <span className="text-slate-500 font-semibold uppercase text-[10px] mr-1">Bill To:</span>
+            <strong className="text-slate-900">{data.customer_name || 'Walk-in Customer'}</strong>
+            {data.customer_phone && (
+              <span className="text-slate-600 font-mono ml-1.5">· {data.customer_phone}</span>
+            )}
           </div>
-          <div>
-            <span className="text-slate-600">Legal Entity Name : </span>
-            <strong className="text-slate-900">{legalEntityName}</strong>
-          </div>
-          <div>
-            <span className="text-slate-600">Restaurant Name : </span>
-            <strong className="text-slate-900">{restaurantDisplayName}</strong>
-          </div>
-          {fullAddress && (
-            <div>
-              <span className="text-slate-600">Restaurant Address : </span>
-              <span className="text-slate-900">{fullAddress}</span>
+          {(data.customer_gstin || data.delivery_address) && (
+            <div className="text-slate-600 truncate">
+              {data.customer_gstin && (
+                <span>
+                  GSTIN: <strong className="text-slate-900 font-mono">{data.customer_gstin}</strong>
+                </span>
+              )}
+              {data.customer_gstin && data.delivery_address ? ' · ' : ''}
+              {data.delivery_address && <span>{data.delivery_address}</span>}
             </div>
           )}
-          {snap.phone && (
-            <div>
-              <span className="text-slate-600">Contact Phone : </span>
-              <span className="text-slate-900">{snap.phone}</span>
-            </div>
-          )}
-          <div>
-            <span className="text-slate-600">Restaurant GSTIN : </span>
-            <strong className="text-slate-900 font-mono">{snap.gstin || 'Unregistered'}</strong>
-          </div>
-          <div>
-            <span className="text-slate-600">Restaurant FSSAI : </span>
-            <span className="text-slate-900 font-mono">{snap.fssaiNumber || '—'}</span>
-          </div>
-          <div className="pt-1 border-t border-slate-200 mt-1.5">
-            <span className="text-slate-600">Invoice No. : </span>
-            <strong className="text-slate-900 font-mono">{data.invoice_number}</strong>
-          </div>
-          <div>
-            <span className="text-slate-600">Invoice Date : </span>
-            <span className="text-slate-900">{formatDateTimeIst(data.issued_at)}</span>
-          </div>
         </div>
 
-        <div className="space-y-1 border border-slate-200 rounded-lg p-3 bg-slate-50/40">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-            Recipient &amp; Supply Details
-          </div>
-          <div>
-            <span className="text-slate-600">Customer Name : </span>
-            <strong className="text-slate-900">{data.customer_name || 'Walk-in Customer'}</strong>
-          </div>
-          {data.customer_phone && (
-            <div>
-              <span className="text-slate-600">Customer Mobile : </span>
-              <span className="text-slate-900 font-mono">{data.customer_phone}</span>
-            </div>
-          )}
-          {data.customer_gstin && (
-            <div>
-              <span className="text-slate-600">Customer GSTIN : </span>
-              <strong className="text-slate-900 font-mono">{data.customer_gstin}</strong>
-            </div>
-          )}
-          {data.delivery_address && (
-            <div>
-              <span className="text-slate-600">Delivery Address : </span>
-              <span className="text-slate-900">{data.delivery_address}</span>
-            </div>
-          )}
-          <div>
-            <span className="text-slate-600">Order Reference : </span>
-            <span className="text-slate-900 font-medium">
-              {data.order_number || '—'} ({String(data.order_type || '').replace('_', ' ').toUpperCase()})
-              {data.table_number_snapshot ? ` · Table ${data.table_number_snapshot}` : ''}
+        <div className="sm:col-span-6 sm:text-right space-y-0.5 min-w-0">
+          <div className="truncate">
+            <span className="text-slate-500">Order: </span>
+            <strong className="text-slate-900 font-mono">{data.order_number || '—'}</strong>
+            <span className="text-slate-600">
+              {' '}({String(data.order_type || '').replace('_', ' ').toUpperCase()}
+              {data.table_number_snapshot ? ` · Table ${data.table_number_snapshot}` : ''})
             </span>
           </div>
-          <div>
-            <span className="text-slate-600">State Name &amp; Place of Supply : </span>
-            <strong className="text-slate-900">{placeOfSupply}</strong>
-          </div>
-          <div className="pt-1 border-t border-slate-200 mt-1.5">
-            <span className="text-slate-600">HSN / SAC Code : </span>
+          <div className="text-slate-600 truncate">
+            POS: <strong className="text-slate-900">{placeOfSupply}</strong> · SAC:{' '}
             <strong className="text-slate-900 font-mono">996331</strong>
-          </div>
-          <div>
-            <span className="text-slate-600">Service Description : </span>
-            <span className="text-slate-900">Restaurant &amp; Food Service</span>
           </div>
         </div>
       </div>
 
-      {/* Itemized GST Particulars Table */}
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse border border-slate-700 text-[11px] tabular-nums">
+      {/* Ultra-Compact Itemized GST Table (Max Items Per A4 Page) */}
+      <div className="rounded-md border border-slate-200 overflow-x-auto">
+        <table className="w-full border-collapse text-[11.5px] tabular-nums">
           <thead>
-            <tr className="bg-slate-100 text-slate-900 font-bold">
-              <th className="border border-slate-700 px-2.5 py-2 text-left">Particulars</th>
-              <th className="border border-slate-700 px-2 py-2 text-right whitespace-nowrap">Gross value</th>
-              <th className="border border-slate-700 px-2 py-2 text-right whitespace-nowrap">Discount</th>
-              <th className="border border-slate-700 px-2 py-2 text-right whitespace-nowrap">Net value</th>
+            <tr className="bg-slate-100 text-slate-600 text-[10.5px] font-bold uppercase tracking-wider border-b border-slate-200">
+              <th className="px-2.5 py-2 text-left">Item</th>
+              <th className="px-1.5 py-2 text-center w-10">Qty</th>
+              {showItemDiscountCol && (
+                <th className="px-1.5 py-2 text-right whitespace-nowrap w-[64px]">Disc.</th>
+              )}
+              <th className="px-1.5 py-2 text-right whitespace-nowrap w-[74px]">Taxable</th>
               {isIgst ? (
-                <>
-                  <th className="border border-slate-700 px-2 py-2 text-right whitespace-nowrap">IGST (Rate)</th>
-                  <th className="border border-slate-700 px-2 py-2 text-right whitespace-nowrap">IGST (INR)</th>
-                </>
+                <th className="px-1.5 py-2 text-right whitespace-nowrap w-[96px]">IGST</th>
               ) : (
                 <>
-                  <th className="border border-slate-700 px-2 py-2 text-right whitespace-nowrap">CGST (Rate)</th>
-                  <th className="border border-slate-700 px-2 py-2 text-right whitespace-nowrap">CGST (INR)</th>
-                  <th className="border border-slate-700 px-2 py-2 text-right whitespace-nowrap">SGST (Rate)</th>
-                  <th className="border border-slate-700 px-2 py-2 text-right whitespace-nowrap">SGST (INR)</th>
+                  <th className="px-1.5 py-2 text-right whitespace-nowrap w-[86px]">CGST</th>
+                  <th className="px-1.5 py-2 text-right whitespace-nowrap w-[86px]">SGST</th>
                 </>
               )}
-              <th className="border border-slate-700 px-2.5 py-2 text-right whitespace-nowrap">Total</th>
+              <th className="px-2.5 py-2 text-right whitespace-nowrap w-[80px]">Total</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="divide-y divide-slate-100">
             {items.map((item: any) => {
+              const qty = Number(item.quantity || 0);
               const disc = Number(item.discount_amount || 0);
               const net = Number(item.taxable_amount || 0);
-              const gross = Number((net + disc).toFixed(2));
+              const lineTotal = Number(item.line_total || 0);
+              const unitRate =
+                item.unit_price !== undefined && item.unit_price !== null && Number(item.unit_price) > 0
+                  ? Number(item.unit_price)
+                  : qty > 0
+                  ? lineTotal / qty
+                  : 0;
               const rate = Number(item.tax_rate_percent || 0);
               const halfRate = Number((rate / 2).toFixed(2));
+              const isInclusive = Boolean(item.tax_inclusive);
 
               return (
-                <tr key={item.id} className="align-top">
-                  <td className="border border-slate-700 px-2.5 py-1.5 text-left">
-                    <div className="font-medium text-slate-900">
-                      {item.quantity} × {item.item_name_snapshot}
-                      {item.variant_name_snapshot ? ` (${item.variant_name_snapshot})` : ''}
+                <tr key={item.id} className="align-middle even:bg-slate-50/40">
+                  <td className="px-2.5 py-1.5 text-left">
+                    <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 leading-tight">
+                      <span className="font-semibold text-slate-900">
+                        {item.item_name_snapshot}
+                        {item.variant_name_snapshot ? ` (${item.variant_name_snapshot})` : ''}
+                      </span>
+                      <span className="inline-flex items-center px-1.5 py-[0.5px] rounded bg-slate-100 border border-slate-200 text-[9.5px] font-semibold text-slate-600 tabular-nums leading-tight">
+                        @{formatInr(unitRate)}
+                      </span>
+                      {rate > 0 && (
+                        <span
+                          className={`inline-flex items-center px-1.5 py-[0.5px] rounded border text-[9.5px] font-semibold leading-tight ${
+                            isInclusive
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                              : 'bg-amber-50 border-amber-200 text-amber-700'
+                          }`}
+                        >
+                          {rate}% {isInclusive ? 'Incl.' : 'Excl.'}
+                        </span>
+                      )}
                     </div>
                     {item.modifiers_summary && (
-                      <div className="text-[10px] text-slate-600">+ {item.modifiers_summary}</div>
+                      <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
+                        + {item.modifiers_summary}
+                      </div>
                     )}
                   </td>
-                  <td className="border border-slate-700 px-2 py-1.5 text-right">{gross.toFixed(2)}</td>
-                  <td className="border border-slate-700 px-2 py-1.5 text-right">{disc.toFixed(2)}</td>
-                  <td className="border border-slate-700 px-2 py-1.5 text-right">{net.toFixed(2)}</td>
+                  <td className="px-1.5 py-1.5 text-center font-medium text-slate-700">{qty}</td>
+                  {showItemDiscountCol && (
+                    <td className="px-1.5 py-1.5 text-right text-emerald-700">
+                      {disc > 0 ? `-${disc.toFixed(2)}` : '—'}
+                    </td>
+                  )}
+                  <td className="px-1.5 py-1.5 text-right text-slate-800">{net.toFixed(2)}</td>
                   {isIgst ? (
-                    <>
-                      <td className="border border-slate-700 px-2 py-1.5 text-right">{rate}%</td>
-                      <td className="border border-slate-700 px-2 py-1.5 text-right">
-                        {Number(item.igst_amount || 0).toFixed(2)}
-                      </td>
-                    </>
+                    <td className="px-1.5 py-1.5 text-right whitespace-nowrap">
+                      <span className="text-slate-800">{Number(item.igst_amount || 0).toFixed(2)}</span>
+                      <span className="text-[9.5px] text-slate-400 ml-1">({rate}%)</span>
+                    </td>
                   ) : (
                     <>
-                      <td className="border border-slate-700 px-2 py-1.5 text-right">{halfRate}%</td>
-                      <td className="border border-slate-700 px-2 py-1.5 text-right">
-                        {Number(item.cgst_amount || 0).toFixed(2)}
+                      <td className="px-1.5 py-1.5 text-right whitespace-nowrap">
+                        <span className="text-slate-800">{Number(item.cgst_amount || 0).toFixed(2)}</span>
+                        <span className="text-[9.5px] text-slate-400 ml-1">({halfRate}%)</span>
                       </td>
-                      <td className="border border-slate-700 px-2 py-1.5 text-right">{halfRate}%</td>
-                      <td className="border border-slate-700 px-2 py-1.5 text-right">
-                        {Number(item.sgst_amount || 0).toFixed(2)}
+                      <td className="px-1.5 py-1.5 text-right whitespace-nowrap">
+                        <span className="text-slate-800">{Number(item.sgst_amount || 0).toFixed(2)}</span>
+                        <span className="text-[9.5px] text-slate-400 ml-1">({halfRate}%)</span>
                       </td>
                     </>
                   )}
-                  <td className="border border-slate-700 px-2.5 py-1.5 text-right font-semibold">
-                    {Number(item.line_total || 0).toFixed(2)}
+                  <td className="px-2.5 py-1.5 text-right font-bold text-slate-900">
+                    {lineTotal.toFixed(2)}
                   </td>
                 </tr>
               );
             })}
-
-            {/* Item(s) Total Subtotal Row */}
-            <tr className="bg-slate-50 font-semibold text-slate-900">
-              <td className="border border-slate-700 px-2.5 py-1.5">Item(s) Total</td>
-              <td className="border border-slate-700 px-2 py-1.5 text-right">{itemTotals.gross.toFixed(2)}</td>
-              <td className="border border-slate-700 px-2 py-1.5 text-right">{itemTotals.discount.toFixed(2)}</td>
-              <td className="border border-slate-700 px-2 py-1.5 text-right">{itemTotals.net.toFixed(2)}</td>
-              {isIgst ? (
-                <>
-                  <td className="border border-slate-700 px-2 py-1.5 text-right" />
-                  <td className="border border-slate-700 px-2 py-1.5 text-right">{itemTotals.igst.toFixed(2)}</td>
-                </>
-              ) : (
-                <>
-                  <td className="border border-slate-700 px-2 py-1.5 text-right" />
-                  <td className="border border-slate-700 px-2 py-1.5 text-right">{itemTotals.cgst.toFixed(2)}</td>
-                  <td className="border border-slate-700 px-2 py-1.5 text-right" />
-                  <td className="border border-slate-700 px-2 py-1.5 text-right">{itemTotals.sgst.toFixed(2)}</td>
-                </>
-              )}
-              <td className="border border-slate-700 px-2.5 py-1.5 text-right">{itemTotals.total.toFixed(2)}</td>
-            </tr>
-
-            {Number(data.bill_discount_total || 0) > 0 && (
-              <tr>
-                <td className="border border-slate-700 px-2.5 py-1.5 text-emerald-800">
-                  Bill-Level Discount{data.discount_reason ? ` (${data.discount_reason})` : ''}
-                </td>
-                <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
-                <td className="border border-slate-700 px-2 py-1.5 text-right text-emerald-800 font-medium">
-                  {Number(data.bill_discount_total).toFixed(2)}
-                </td>
-                <td className="border border-slate-700 px-2 py-1.5 text-right text-emerald-800">
-                  -{Number(data.bill_discount_total).toFixed(2)}
-                </td>
-                {isIgst ? (
-                  <>
-                    <td className="border border-slate-700 px-2 py-1.5" />
-                    <td className="border border-slate-700 px-2 py-1.5" />
-                  </>
-                ) : (
-                  <>
-                    <td className="border border-slate-700 px-2 py-1.5" />
-                    <td className="border border-slate-700 px-2 py-1.5" />
-                    <td className="border border-slate-700 px-2 py-1.5" />
-                    <td className="border border-slate-700 px-2 py-1.5" />
-                  </>
-                )}
-                <td className="border border-slate-700 px-2.5 py-1.5 text-right text-emerald-800">
-                  -{Number(data.bill_discount_total).toFixed(2)}
-                </td>
-              </tr>
-            )}
-
-            {Number(data.service_charge_amount || 0) > 0 && (
-              <tr>
-                <td className="border border-slate-700 px-2.5 py-1.5">
-                  {snap.serviceChargeLabel || 'Restaurant Service Charge'}
-                </td>
-                <td className="border border-slate-700 px-2 py-1.5 text-right">
-                  {Number(data.service_charge_amount).toFixed(2)}
-                </td>
-                <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
-                <td className="border border-slate-700 px-2 py-1.5 text-right">
-                  {Number(data.service_charge_amount).toFixed(2)}
-                </td>
-                {isIgst ? (
-                  <>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">—</td>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
-                  </>
-                ) : (
-                  <>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">—</td>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">—</td>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
-                  </>
-                )}
-                <td className="border border-slate-700 px-2.5 py-1.5 text-right">
-                  {Number(data.service_charge_amount).toFixed(2)}
-                </td>
-              </tr>
-            )}
-
-            {Number(data.packaging_charge_amount || 0) > 0 && (
-              <tr>
-                <td className="border border-slate-700 px-2.5 py-1.5">
-                  {snap.packagingChargeLabel || 'Restaurant Packaging Charge'}
-                </td>
-                <td className="border border-slate-700 px-2 py-1.5 text-right">
-                  {Number(data.packaging_charge_amount).toFixed(2)}
-                </td>
-                <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
-                <td className="border border-slate-700 px-2 py-1.5 text-right">
-                  {Number(data.packaging_charge_amount).toFixed(2)}
-                </td>
-                {isIgst ? (
-                  <>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">—</td>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
-                  </>
-                ) : (
-                  <>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">—</td>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">—</td>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
-                  </>
-                )}
-                <td className="border border-slate-700 px-2.5 py-1.5 text-right">
-                  {Number(data.packaging_charge_amount).toFixed(2)}
-                </td>
-              </tr>
-            )}
-
-            {Number(data.delivery_charge_amount || 0) > 0 && (
-              <tr>
-                <td className="border border-slate-700 px-2.5 py-1.5">
-                  {snap.deliveryChargeLabel || 'Delivery Charge'}
-                </td>
-                <td className="border border-slate-700 px-2 py-1.5 text-right">
-                  {Number(data.delivery_charge_amount).toFixed(2)}
-                </td>
-                <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
-                <td className="border border-slate-700 px-2 py-1.5 text-right">
-                  {Number(data.delivery_charge_amount).toFixed(2)}
-                </td>
-                {isIgst ? (
-                  <>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">—</td>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
-                  </>
-                ) : (
-                  <>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">—</td>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">—</td>
-                    <td className="border border-slate-700 px-2 py-1.5 text-right">0.00</td>
-                  </>
-                )}
-                <td className="border border-slate-700 px-2.5 py-1.5 text-right">
-                  {Number(data.delivery_charge_amount).toFixed(2)}
-                </td>
-              </tr>
-            )}
-
-            {Number(data.round_off || 0) !== 0 && (
-              <tr>
-                <td className="border border-slate-700 px-2.5 py-1.5">Round Off</td>
-                <td className="border border-slate-700 px-2 py-1.5" />
-                <td className="border border-slate-700 px-2 py-1.5" />
-                <td className="border border-slate-700 px-2 py-1.5" />
-                {isIgst ? (
-                  <>
-                    <td className="border border-slate-700 px-2 py-1.5" />
-                    <td className="border border-slate-700 px-2 py-1.5" />
-                  </>
-                ) : (
-                  <>
-                    <td className="border border-slate-700 px-2 py-1.5" />
-                    <td className="border border-slate-700 px-2 py-1.5" />
-                    <td className="border border-slate-700 px-2 py-1.5" />
-                    <td className="border border-slate-700 px-2 py-1.5" />
-                  </>
-                )}
-                <td className="border border-slate-700 px-2.5 py-1.5 text-right">
-                  {Number(data.round_off) > 0 ? `+${Number(data.round_off).toFixed(2)}` : Number(data.round_off).toFixed(2)}
-                </td>
-              </tr>
-            )}
-
-            {/* Grand Total Row */}
-            <tr className="bg-slate-100 font-extrabold text-slate-900 text-xs">
-              <td className="border border-slate-700 px-2.5 py-2">Total Value</td>
-              <td className="border border-slate-700 px-2 py-2 text-right" />
-              <td className="border border-slate-700 px-2 py-2 text-right" />
-              <td className="border border-slate-700 px-2 py-2 text-right">
-                {Number(data.taxable_amount || 0).toFixed(2)}
-              </td>
-              {isIgst ? (
-                <>
-                  <td className="border border-slate-700 px-2 py-2 text-right" />
-                  <td className="border border-slate-700 px-2 py-2 text-right">
-                    {Number(data.igst_amount || 0).toFixed(2)}
-                  </td>
-                </>
-              ) : (
-                <>
-                  <td className="border border-slate-700 px-2 py-2 text-right" />
-                  <td className="border border-slate-700 px-2 py-2 text-right">
-                    {Number(data.cgst_amount || 0).toFixed(2)}
-                  </td>
-                  <td className="border border-slate-700 px-2 py-2 text-right" />
-                  <td className="border border-slate-700 px-2 py-2 text-right">
-                    {Number(data.sgst_amount || 0).toFixed(2)}
-                  </td>
-                </>
-              )}
-              <td className="border border-slate-700 px-2.5 py-2 text-right">
-                {formatInr(data.grand_total)}
-              </td>
-            </tr>
           </tbody>
+          <tfoot>
+            <tr className="bg-slate-100/90 border-t border-slate-300 font-bold text-slate-900 text-[11.5px]">
+              <td className="px-2.5 py-2 text-left">Items Total ({items.length})</td>
+              <td className="px-1.5 py-2 text-center">{itemTotals.qty}</td>
+              {showItemDiscountCol && (
+                <td className="px-1.5 py-2 text-right text-emerald-700">
+                  -{itemTotals.discount.toFixed(2)}
+                </td>
+              )}
+              <td className="px-1.5 py-2 text-right">{itemTotals.net.toFixed(2)}</td>
+              {isIgst ? (
+                <td className="px-1.5 py-2 text-right">{itemTotals.igst.toFixed(2)}</td>
+              ) : (
+                <>
+                  <td className="px-1.5 py-2 text-right">{itemTotals.cgst.toFixed(2)}</td>
+                  <td className="px-1.5 py-2 text-right">{itemTotals.sgst.toFixed(2)}</td>
+                </>
+              )}
+              <td className="px-2.5 py-2 text-right">{itemTotals.total.toFixed(2)}</td>
+            </tr>
+          </tfoot>
         </table>
       </div>
+      </div>
 
-      {/* Amount in Words, Payment Declaration & Reverse Charge */}
-      <div className="space-y-2 text-[11.5px] text-slate-800 border-b border-slate-200 pb-4">
-        <div>
-          <span className="font-bold text-slate-900">Amount (in words): </span>
-          <span className="font-medium">{formatInrInWords(data.grand_total)}</span>
+      {/* Bottom Anchored Section: GST Summary + Totals + Legal Footer */}
+      <div className="mt-auto space-y-3 pt-2">
+      {/* Compact Bottom Summary: Tax Breakdown & Words (Left) + Totals Calculation (Right) */}
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start border-b border-slate-200 pb-3">
+        <div className="sm:col-span-7 space-y-2 text-[11px] text-slate-700">
+          {gstSlabs.length > 0 && (
+            <div className="rounded-md border border-slate-200 overflow-hidden">
+              <table className="w-full text-[10.5px] tabular-nums">
+                <thead>
+                  <tr className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                    <th className="px-2.5 py-1.5 text-left font-bold uppercase tracking-wider">GST Slab</th>
+                    <th className="px-2 py-1.5 text-right font-bold">Taxable</th>
+                    {isIgst ? (
+                      <th className="px-2.5 py-1.5 text-right font-bold">IGST</th>
+                    ) : (
+                      <>
+                        <th className="px-2 py-1.5 text-right font-bold">CGST</th>
+                        <th className="px-2.5 py-1.5 text-right font-bold">SGST</th>
+                      </>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {gstSlabs.map((slab) => (
+                    <tr key={slab.rate}>
+                      <td className="px-2.5 py-1 font-semibold text-slate-800">{slab.rate}% GST</td>
+                      <td className="px-2 py-1 text-right text-slate-700">{slab.taxable.toFixed(2)}</td>
+                      {isIgst ? (
+                        <td className="px-2.5 py-1 text-right text-slate-700">{slab.igst.toFixed(2)}</td>
+                      ) : (
+                        <>
+                          <td className="px-2 py-1 text-right text-slate-700">{slab.cgst.toFixed(2)}</td>
+                          <td className="px-2.5 py-1 text-right text-slate-700">{slab.sgst.toFixed(2)}</td>
+                        </>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="space-y-1 leading-snug">
+            <div>
+              <span className="font-bold text-slate-900">In words: </span>
+              <span className="font-medium text-slate-800">{formatInrInWords(data.grand_total)}</span>
+            </div>
+
+            {Number(data.paid_amount || 0) > 0 && (
+              <div>
+                Paid <strong>{formatInr(data.paid_amount)}</strong> via{' '}
+                <strong>{paymentSummaryText || 'recorded payment'}</strong>
+              </div>
+            )}
+
+            {Number(data.due_amount || 0) > 0 && (
+              <div className="text-rose-700 font-semibold">
+                Due: {formatInr(data.due_amount)}
+                {data.is_payment_held
+                  ? ` · On Hold${data.payment_hold_note ? ` (${data.payment_hold_note})` : ''}`
+                  : ' · Pending'}
+              </div>
+            )}
+
+            <div>
+              <span>Reverse charge: </span>
+              <strong className="text-slate-900">No</strong>
+            </div>
+          </div>
         </div>
 
-        {Number(data.paid_amount || 0) > 0 && (
-          <div>
-            Amount <strong>{formatInr(data.paid_amount)}</strong> settled via{' '}
-            <strong>{paymentSummaryText || 'recorded payment'}</strong> against Order ID:{' '}
-            <span className="font-mono font-semibold">{data.order_number || data.invoice_number}</span>
+        {/* Compact Right Totals Calculation Box */}
+        <div className="sm:col-span-5 rounded-md border border-slate-200 bg-slate-50/60 overflow-hidden text-[11px] tabular-nums">
+          <div className="divide-y divide-slate-200/70">
+            <div className="px-3 py-1.5 flex items-center justify-between text-slate-700">
+              <span>Taxable Subtotal</span>
+              <span className="font-medium text-slate-900">{formatInr(itemTotals.net)}</span>
+            </div>
+            {Number(data.bill_discount_total || 0) > 0 && (
+              <div className="px-3 py-1.5 flex items-center justify-between text-emerald-700">
+                <span className="truncate pr-2">
+                  Bill Discount{data.discount_reason ? ` (${data.discount_reason})` : ''}
+                </span>
+                <span className="font-semibold shrink-0">-{formatInr(data.bill_discount_total)}</span>
+              </div>
+            )}
+            {isIgst ? (
+              <div className="px-3 py-1.5 flex items-center justify-between text-slate-700">
+                <span>IGST</span>
+                <span className="font-medium text-slate-900">
+                  {formatInr(data.igst_amount ?? itemTotals.igst)}
+                </span>
+              </div>
+            ) : (
+              <>
+                <div className="px-3 py-1.5 flex items-center justify-between text-slate-700">
+                  <span>CGST</span>
+                  <span className="font-medium text-slate-900">
+                    {formatInr(data.cgst_amount ?? itemTotals.cgst)}
+                  </span>
+                </div>
+                <div className="px-3 py-1.5 flex items-center justify-between text-slate-700">
+                  <span>SGST</span>
+                  <span className="font-medium text-slate-900">
+                    {formatInr(data.sgst_amount ?? itemTotals.sgst)}
+                  </span>
+                </div>
+              </>
+            )}
+            {Number(data.service_charge_amount || 0) > 0 && (
+              <div className="px-3 py-1.5 flex items-center justify-between text-slate-700">
+                <span className="truncate pr-2">{snap.serviceChargeLabel || 'Service Charge'}</span>
+                <span className="font-medium text-slate-900 shrink-0">
+                  {formatInr(data.service_charge_amount)}
+                </span>
+              </div>
+            )}
+            {Number(data.packaging_charge_amount || 0) > 0 && (
+              <div className="px-3 py-1.5 flex items-center justify-between text-slate-700">
+                <span className="truncate pr-2">{snap.packagingChargeLabel || 'Packaging Charge'}</span>
+                <span className="font-medium text-slate-900 shrink-0">
+                  {formatInr(data.packaging_charge_amount)}
+                </span>
+              </div>
+            )}
+            {Number(data.delivery_charge_amount || 0) > 0 && (
+              <div className="px-3 py-1.5 flex items-center justify-between text-slate-700">
+                <span className="truncate pr-2">{snap.deliveryChargeLabel || 'Delivery Charge'}</span>
+                <span className="font-medium text-slate-900 shrink-0">
+                  {formatInr(data.delivery_charge_amount)}
+                </span>
+              </div>
+            )}
+            {Number(data.round_off || 0) !== 0 && (
+              <div className="px-3 py-1.5 flex items-center justify-between text-slate-600">
+                <span>Round Off</span>
+                <span>
+                  {Number(data.round_off) > 0
+                    ? `+${formatInr(data.round_off)}`
+                    : formatInr(data.round_off)}
+                </span>
+              </div>
+            )}
           </div>
-        )}
-
-        {Number(data.due_amount || 0) > 0 && (
-          <div className="text-rose-700 font-semibold">
-            Balance Due: {formatInr(data.due_amount)}
-            {data.is_payment_held
-              ? ` · Payment on Hold${data.payment_hold_note ? ` (${data.payment_hold_note})` : ''}`
-              : ' · Pending Settlement'}
+          <div className="px-3 py-2 bg-slate-100 border-t-2 border-slate-900 text-slate-900 flex items-center justify-between">
+            <div>
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-900 leading-tight">
+                Grand Total
+              </div>
+              <div className="text-[9.5px] text-slate-600 leading-tight">
+                Incl. Tax {formatInr(totalTaxAmount)}
+              </div>
+            </div>
+            <div className="text-lg font-extrabold text-slate-900">{formatInr(data.grand_total)}</div>
           </div>
-        )}
-
-        <div>
-          <span>Supply attracts reverse charge : </span>
-          <strong className="text-slate-900">No</strong>
         </div>
       </div>
 
-      {/* Legal Footer & Authorised Signatory */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 pt-2 text-[11px]">
-        <div className="space-y-0.5 text-slate-700">
-          <div className="font-extrabold text-slate-900 uppercase tracking-wide">
-            For {legalEntityName}
-          </div>
-          {snap.gstin && (
-            <div>
-              GSTIN : <span className="font-mono">{snap.gstin}</span>
-            </div>
-          )}
-          {snap.fssaiNumber && (
-            <div>
-              FSSAI : <span className="font-mono">{snap.fssaiNumber}</span>
-            </div>
-          )}
-          {data.cashier_name_snapshot && <div>Billed By : {data.cashier_name_snapshot}</div>}
-          <div className="text-slate-500 pt-1">
-            {snap.receiptFooter || 'Thank you for dining with us!'}
-          </div>
+      {/* Compact Legal Footer & Authorised Signatory */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pt-0.5 text-[11px]">
+        <div className="text-slate-600 leading-snug">
+          <span className="font-bold text-slate-900 uppercase">For {legalEntityName}</span>
+          {data.cashier_name_snapshot && <span> · Billed by {data.cashier_name_snapshot}</span>}
+          <span className="text-slate-500">
+            {' '}· {snap.receiptFooter || 'Thank you for dining with us!'}
+          </span>
         </div>
 
-        <div className="text-right shrink-0 space-y-2 sm:min-w-[180px]">
-          <div className="h-12 border-b border-dashed border-slate-400 flex items-end justify-end pb-1">
-            <span className="text-[10px] italic text-slate-400">Restaurant Stamp / Sign</span>
+        <div className="text-right shrink-0 sm:min-w-[160px]">
+          <div className="h-8 border-b border-dashed border-slate-400 flex items-end justify-end pb-0.5">
+            <span className="text-[9.5px] italic text-slate-400">Stamp / Sign</span>
           </div>
-          <div className="font-bold text-slate-900">Authorised Signatory</div>
+          <div className="font-bold text-slate-900 text-[10.5px] mt-0.5">Authorised Signatory</div>
         </div>
+      </div>
       </div>
     </div>
   );
@@ -833,6 +786,9 @@ export function PrintPreviewModal({
 
   return (
     <>
+      {isA4Invoice && (
+        <style>{`@media print { @page { size: A4 portrait; margin: 7mm; } }`}</style>
+      )}
       <Modal
         isOpen={isOpen}
         onClose={onClose}

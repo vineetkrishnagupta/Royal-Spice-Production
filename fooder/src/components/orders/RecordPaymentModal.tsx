@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Banknote,
   CheckCircle2,
   Clock,
@@ -123,6 +124,7 @@ export function RecordPaymentModal({
   const [holdNote, setHoldNote] = useState('');
   const [releaseTableOnHold, setReleaseTableOnHold] = useState(true);
   const [releaseTableOnPartial, setReleaseTableOnPartial] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const grandTotal = Number(invoice?.grand_total ?? 0);
   const dueAmount = Number(invoice?.due_amount ?? invoice?.grand_total ?? 0);
@@ -157,26 +159,20 @@ export function RecordPaymentModal({
     setHoldNote(invoice.payment_hold_note || '');
     setReleaseTableOnHold(true);
     setReleaseTableOnPartial(false);
+    setSubmitError(null);
   }, [invoice, defaultPaymentMethod]);
 
   const cashMetrics = useMemo(() => {
     const tendered = Number(singleAmount);
     if (!Number.isFinite(tendered) || tendered <= 0) {
-      return { tendered: 0, settledAmount: 0, changeToReturn: 0 };
-    }
-    if (singleMethod === 'cash' && tendered > dueAmount) {
-      return {
-        tendered,
-        settledAmount: Math.max(0, dueAmount),
-        changeToReturn: Math.max(0, tendered - dueAmount)
-      };
+      return { tendered: 0, settledAmount: 0, overAmount: 0 };
     }
     return {
       tendered,
       settledAmount: tendered,
-      changeToReturn: 0
+      overAmount: Math.max(0, tendered - dueAmount)
     };
-  }, [dueAmount, singleAmount, singleMethod]);
+  }, [dueAmount, singleAmount]);
 
   const splitTotal = useMemo(
     () => splitLines.reduce((sum, l) => sum + (Number(l.amount) > 0 ? Number(l.amount) : 0), 0),
@@ -184,19 +180,37 @@ export function RecordPaymentModal({
   );
   const splitDiff = dueAmount - splitTotal;
 
+  const isSingleOverDue = effectivePayMode === 'single' && cashMetrics.overAmount > 0.009;
+  const isSplitOverDue = effectivePayMode === 'split' && splitTotal - dueAmount > 0.009;
+  const isOverDue = isSingleOverDue || isSplitOverDue;
   const currentPayTotal = effectivePayMode === 'split' ? splitTotal : cashMetrics.settledAmount;
   const isPartialAttempt =
     effectivePayMode !== 'hold' && currentPayTotal > 0 && dueAmount - currentPayTotal > 0.01;
   const isBlockedPartial = !canPartialPay && isPartialAttempt;
   const remainingAfterPay = Math.max(0, dueAmount - currentPayTotal);
+  const validQuickCashNotes = useMemo(
+    () => CASH_NOTES.filter((note) => note <= dueAmount + 0.009),
+    [dueAmount]
+  );
 
   const handleSubmit = async (shouldPrint: boolean) => {
     if (!invoice || submitting || effectivePayMode === 'hold') return;
+    setSubmitError(null);
+
+    if (isSingleOverDue) {
+      const msg = `Payment amount (${formatInr(cashMetrics.tendered)}) cannot exceed due balance (${formatInr(dueAmount)}).`;
+      setSubmitError(msg);
+      return;
+    }
+    if (isSplitOverDue) {
+      const msg = `Split total (${formatInr(splitTotal)}) cannot exceed due balance (${formatInr(dueAmount)}).`;
+      setSubmitError(msg);
+      return;
+    }
     if (isBlockedPartial) {
-      showToast(
-        `Full invoice settlement (${formatInr(dueAmount)}) is required; partial payments are disabled.`,
-        'error'
-      );
+      const msg = `Full invoice settlement (${formatInr(dueAmount)}) is required; partial payments are disabled.`;
+      setSubmitError(msg);
+      showToast(msg, 'error');
       return;
     }
 
@@ -220,7 +234,8 @@ export function RecordPaymentModal({
         : [];
 
     if (payloadPayments.length === 0) {
-      showToast('Enter a valid payment amount', 'error');
+      const msg = 'Enter a valid payment amount greater than ₹0.';
+      setSubmitError(msg);
       return;
     }
 
@@ -242,9 +257,7 @@ export function RecordPaymentModal({
         { 'Idempotency-Key': idempKey }
       );
       showToast(
-        cashMetrics.changeToReturn > 0
-          ? `Payment complete! Return ${formatInr(cashMetrics.changeToReturn)} change.`
-          : settledInv.status === 'paid'
+        settledInv.status === 'paid'
           ? 'Payment recorded! Invoice settled.'
           : shouldRelease
           ? `Partial payment recorded & Table freed. Balance ${formatInr(settledInv.due_amount)} on Hold.`
@@ -256,7 +269,9 @@ export function RecordPaymentModal({
       onClose();
       await onSuccess(settledInv, shouldPrint, { releasedTable: shouldRelease });
     } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Payment failed', 'error');
+      const msg = err instanceof ApiError ? err.message : 'Payment failed';
+      setSubmitError(msg);
+      showToast(msg, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -264,6 +279,7 @@ export function RecordPaymentModal({
 
   const handleConfirmHold = async (releaseTable: boolean) => {
     if (!invoice || submitting) return;
+    setSubmitError(null);
     setSubmitting(true);
     try {
       const heldInv = await api.post<any>(`/billing/invoices/${invoice.id}/hold`, {
@@ -283,7 +299,9 @@ export function RecordPaymentModal({
         await onSuccess(heldInv, false, { releasedTable: isDineInTableAttached && releaseTable });
       }
     } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Could not hold payment', 'error');
+      const msg = err instanceof ApiError ? err.message : 'Could not hold payment';
+      setSubmitError(msg);
+      showToast(msg, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -299,6 +317,7 @@ export function RecordPaymentModal({
     >
       {invoice && (
         <form
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             if (effectivePayMode === 'hold') {
@@ -424,9 +443,10 @@ export function RecordPaymentModal({
                         type="button"
                         onClick={() => {
                           setSingleMethod(pm.value);
-                          if (!canPartialPay && pm.value !== 'cash') {
+                          setSubmitError(null);
+                          if (!canPartialPay) {
                             setSingleAmount(dueAmount.toFixed(2));
-                          } else if (!singleAmount || Number(singleAmount) <= 0) {
+                          } else if (!singleAmount || Number(singleAmount) <= 0 || Number(singleAmount) > dueAmount + 0.009) {
                             setSingleAmount(dueAmount.toFixed(2));
                           }
                         }}
@@ -444,36 +464,19 @@ export function RecordPaymentModal({
                 </div>
               </div>
 
-              {/* Cash Quick Notes & Return Change Calculator */}
-              {singleMethod === 'cash' && (
+              {/* Cash Quick Notes (only when partial payments are enabled and note <= due balance) */}
+              {canPartialPay && singleMethod === 'cash' && validQuickCashNotes.length > 0 && (
                 <div className="space-y-2 rounded-xl bg-slate-50 border border-slate-200 p-3">
-                  <div className="flex items-center justify-between text-xs font-bold text-slate-600">
-                    <span>Quick Cash Received</span>
-                    <button
-                      type="button"
-                      onClick={() => setSingleAmount(dueAmount.toFixed(2))}
-                      className="text-orange-600 hover:underline"
-                    >
-                      Exact ({formatInr(dueAmount)})
-                    </button>
-                  </div>
+                  <div className="text-xs font-bold text-slate-600">Quick Cash Amount</div>
                   <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setSingleAmount(dueAmount.toFixed(2))}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition-colors ${
-                        Math.abs(Number(singleAmount) - dueAmount) < 0.01
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      Exact
-                    </button>
-                    {CASH_NOTES.map((note) => (
+                    {validQuickCashNotes.map((note) => (
                       <button
                         key={note}
                         type="button"
-                        onClick={() => setSingleAmount(String(note))}
+                        onClick={() => {
+                          setSingleAmount(String(note));
+                          setSubmitError(null);
+                        }}
                         className={`px-3 py-1.5 rounded-lg border text-xs font-bold tabular-nums transition-colors ${
                           Number(singleAmount) === note
                             ? 'bg-slate-900 text-white border-slate-900'
@@ -488,14 +491,34 @@ export function RecordPaymentModal({
               )}
 
               {/* Amount & Reference Row */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
                 <div className="min-w-0">
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    {singleMethod === 'cash' ? 'Cash Tendered' : 'Payment Amount'}
-                  </label>
+                  <div className="flex items-center justify-between gap-2 h-6 mb-1.5">
+                    <label className="text-xs font-bold text-slate-700 leading-none">
+                      {singleMethod === 'cash' ? 'Cash Amount' : 'Payment Amount'}
+                    </label>
+                    {canPartialPay && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSingleAmount(dueAmount.toFixed(2));
+                          setSubmitError(null);
+                        }}
+                        className={`px-2 py-0.5 rounded-md border text-[10.5px] font-bold leading-tight transition-colors shrink-0 ${
+                          Math.abs(Number(singleAmount) - dueAmount) < 0.01
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-orange-600 border-orange-200 hover:bg-orange-50'
+                        }`}
+                      >
+                        Exact ({formatInr(dueAmount)})
+                      </button>
+                    )}
+                  </div>
                   <div
-                    className={`flex items-center rounded-xl border overflow-hidden ${
-                      !canPartialPay && singleMethod !== 'cash'
+                    className={`flex items-center h-[46px] rounded-xl border overflow-hidden ${
+                      isSingleOverDue
+                        ? 'border-red-500 bg-white ring-2 ring-red-500/15'
+                        : !canPartialPay
                         ? 'border-slate-200 bg-slate-50'
                         : 'border-slate-300 bg-white focus-within:border-slate-900 focus-within:ring-2 focus-within:ring-slate-900/10'
                     }`}
@@ -503,64 +526,72 @@ export function RecordPaymentModal({
                     <span className="pl-3.5 text-slate-400 font-bold text-sm shrink-0">₹</span>
                     <input
                       type="number"
-                      required
-                      min={!canPartialPay ? dueAmount.toFixed(2) : '0.01'}
                       step="0.01"
-                      readOnly={!canPartialPay && singleMethod !== 'cash'}
+                      readOnly={!canPartialPay}
                       value={singleAmount}
-                      onChange={(e) => setSingleAmount(e.target.value)}
-                      className={`w-full min-w-0 min-h-[44px] bg-transparent px-2.5 py-2 text-base font-extrabold text-slate-900 tabular-nums focus:outline-none ${
-                        !canPartialPay && singleMethod !== 'cash' ? 'cursor-not-allowed text-slate-700' : ''
+                      aria-invalid={isSingleOverDue}
+                      onChange={(e) => {
+                        setSingleAmount(e.target.value);
+                        if (submitError) setSubmitError(null);
+                      }}
+                      className={`w-full min-w-0 h-full bg-transparent px-2.5 py-2 text-base font-extrabold text-slate-900 tabular-nums focus:outline-none ${
+                        !canPartialPay ? 'cursor-not-allowed text-slate-700' : ''
                       }`}
                     />
                   </div>
-                  {!canPartialPay && singleMethod !== 'cash' && (
+                  {isSingleOverDue ? (
+                    <p className="mt-1 text-[11px] font-semibold text-red-600">
+                      Amount cannot exceed due balance ({formatInr(dueAmount)}).
+                    </p>
+                  ) : !canPartialPay ? (
                     <p className="mt-1 text-[11px] text-slate-500">
                       Full invoice settlement required
                     </p>
-                  )}
+                  ) : null}
                 </div>
                 <div className="min-w-0">
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    {singleMethod === 'upi'
-                      ? 'UPI Ref / UTR (Optional)'
-                      : singleMethod === 'card'
-                      ? 'Card Auth Code (Optional)'
-                      : 'Reference Note (Optional)'}
-                  </label>
+                  <div className="flex items-center h-6 mb-1.5">
+                    <label className="text-xs font-bold text-slate-700 leading-none">
+                      {singleMethod === 'upi'
+                        ? 'UPI Ref / UTR (Optional)'
+                        : singleMethod === 'card'
+                        ? 'Card Auth Code (Optional)'
+                        : 'Reference Note (Optional)'}
+                    </label>
+                  </div>
                   <input
                     type="text"
                     value={singleRef}
                     onChange={(e) => setSingleRef(e.target.value)}
                     placeholder={singleMethod === 'cash' ? 'Optional remark' : 'UTR / Auth code'}
-                    className="w-full min-w-0 min-h-[46px] rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+                    className="w-full min-w-0 h-[46px] rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                   />
                 </div>
               </div>
 
-              {/* Change / Settlement Preview */}
-              {singleMethod === 'cash' && cashMetrics.changeToReturn > 0 ? (
-                <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 flex items-center justify-between text-xs sm:text-sm">
-                  <span className="font-bold text-emerald-900">
-                    Settling {formatInr(cashMetrics.settledAmount)}
-                  </span>
-                  <span className="font-extrabold text-emerald-700 tabular-nums">
-                    Return Change: {formatInr(cashMetrics.changeToReturn)}
-                  </span>
-                </div>
-              ) : (
-                <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-2.5 flex items-center justify-between text-xs text-slate-600 tabular-nums">
-                  <span>
-                    Settling: <strong className="text-slate-900">{formatInr(cashMetrics.settledAmount)}</strong>
-                  </span>
-                  <span>
-                    Remaining due:{' '}
-                    <strong className={remainingAfterPay < 0.01 ? 'text-emerald-700' : 'text-amber-700'}>
-                      {formatInr(remainingAfterPay)}
-                    </strong>
-                  </span>
-                </div>
-              )}
+              {/* Settlement Preview */}
+              <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-2.5 flex items-center justify-between text-xs text-slate-600 tabular-nums">
+                <span>
+                  Settling:{' '}
+                  <strong className={isSingleOverDue ? 'text-red-600' : 'text-slate-900'}>
+                    {formatInr(cashMetrics.settledAmount)}
+                  </strong>
+                </span>
+                <span>
+                  Remaining due:{' '}
+                  <strong
+                    className={
+                      isSingleOverDue
+                        ? 'text-red-600'
+                        : remainingAfterPay < 0.01
+                        ? 'text-emerald-700'
+                        : 'text-amber-700'
+                    }
+                  >
+                    {formatInr(remainingAfterPay)}
+                  </strong>
+                </span>
+              </div>
             </div>
           ) : effectivePayMode === 'split' ? (
             /* Split Payment Touch Editor */
@@ -650,6 +681,7 @@ export function RecordPaymentModal({
                               const copy = [...splitLines];
                               copy[idx] = { ...copy[idx], amount: e.target.value };
                               setSplitLines(copy);
+                              if (submitError) setSubmitError(null);
                             }}
                             className="w-full min-w-0 bg-transparent px-2 py-2 text-sm font-extrabold text-slate-900 tabular-nums focus:outline-none"
                           />
@@ -847,6 +879,24 @@ export function RecordPaymentModal({
             </div>
           )}
 
+          {/* Inline Split Over-limit Error */}
+          {isSplitOverDue && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 font-semibold flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <span>
+                Split total ({formatInr(splitTotal)}) cannot exceed due balance ({formatInr(dueAmount)}).
+              </span>
+            </div>
+          )}
+
+          {/* Inline Server / Submission Error inside Modal */}
+          {submitError && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 font-semibold flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <span>{submitError}</span>
+            </div>
+          )}
+
           {/* Full settlement required notice when partial payments are disabled */}
           {isBlockedPartial && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 font-medium">
@@ -883,7 +933,7 @@ export function RecordPaymentModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 border-t border-slate-100">
               <button
                 type="button"
-                disabled={submitting || isBlockedPartial || currentPayTotal <= 0}
+                disabled={submitting || isBlockedPartial || isOverDue || currentPayTotal <= 0}
                 onClick={() => handleSubmit(false)}
                 className="min-h-[48px] px-4 py-3 rounded-xl border-2 border-emerald-600 bg-emerald-50 text-emerald-800 font-bold text-sm hover:bg-emerald-100 disabled:opacity-50 inline-flex items-center justify-center gap-2 transition-colors"
               >
@@ -898,7 +948,7 @@ export function RecordPaymentModal({
               </button>
               <button
                 type="submit"
-                disabled={submitting || isBlockedPartial || currentPayTotal <= 0}
+                disabled={submitting || isBlockedPartial || isOverDue || currentPayTotal <= 0}
                 className="min-h-[48px] px-4 py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm hover:bg-emerald-700 disabled:opacity-50 inline-flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
                 <Printer className="w-4 h-4 shrink-0" />

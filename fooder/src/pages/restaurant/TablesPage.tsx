@@ -359,32 +359,6 @@ export function TablesPage() {
                 render: (t) => <span className="text-slate-700 font-medium">{t.floor_section}</span>
               },
               {
-                key: 'encryptedId',
-                header: 'Encrypted Table ID',
-                render: (t) => {
-                  const enc = t.qr_token || '';
-                  if (!enc) return <span className="text-xs text-slate-400">—</span>;
-                  const shortEnc = enc.length > 18 ? `${enc.slice(0, 11)}…${enc.slice(-5)}` : enc;
-                  const isCopied = copiedId === t.id;
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => handleCopyEncryptedId(enc, t.id)}
-                      title={`Copy Encrypted ID: ${enc}`}
-                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-mono text-slate-700"
-                    >
-                      <KeyRound className="w-3 h-3 text-orange-600 shrink-0" />
-                      <span>{shortEnc}</span>
-                      {isCopied ? (
-                        <Check className="w-3 h-3 text-emerald-600 shrink-0" />
-                      ) : (
-                        <Copy className="w-3 h-3 text-slate-400 shrink-0" />
-                      )}
-                    </button>
-                  );
-                }
-              },
-              {
                 key: 'qr',
                 header: 'Table QR',
                 align: 'center',
