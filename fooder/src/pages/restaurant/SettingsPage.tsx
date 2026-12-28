@@ -42,9 +42,8 @@ import { SearchableSelect } from '../../components/ui/SearchableSelect';
 import { Select } from '../../components/ui/Select';
 import { Tabs } from '../../components/ui/Tabs';
 import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
-import { QrCodeDisplay } from '../../components/ui/QrCodeDisplay';
 import { FormSkeleton } from '../../components/ui/StateViews';
-import { buildUpiPaymentUri, isValidUpiId } from '../../utils/upi';
+import { isValidUpiId } from '../../utils/upi';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
@@ -1865,73 +1864,52 @@ export function SettingsPage() {
                       </label>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
-                      <div className="sm:col-span-9 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-sm font-medium text-slate-700 mb-1">
-                            UPI ID (VPA)
-                          </label>
-                          <input
-                            type="text"
-                            disabled={!canEdit}
-                            placeholder="e.g. restokit@okaxis"
-                            value={settings.upi_id || ''}
-                            onChange={(e) => setSettings({ ...settings, upi_id: e.target.value })}
-                            className={`w-full rounded-xl border px-3.5 py-2.5 text-sm font-mono ${
-                              settings.upi_id && !isValidUpiId(settings.upi_id)
-                                ? 'border-red-500 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/20'
-                                : 'border-slate-300'
-                            }`}
-                          />
-                          {settings.upi_id && !isValidUpiId(settings.upi_id) ? (
-                            <p className="mt-1 text-[11px] font-medium text-red-600">
-                              Enter a valid UPI ID (e.g. name@okaxis)
-                            </p>
-                          ) : (
-                            <p className="mt-1 text-[11px] text-slate-400">
-                              Supports GPay, PhonePe, Paytm, BHIM
-                            </p>
-                          )}
-                        </div>
-                        <div>
-                          <label className="block text-sm font-medium text-slate-700 mb-1">
-                            UPI Payee Name <span className="text-slate-400 font-normal">(optional)</span>
-                          </label>
-                          <input
-                            type="text"
-                            disabled={!canEdit}
-                            maxLength={120}
-                            placeholder={tenant.display_name || tenant.name || 'Restaurant Name'}
-                            value={settings.upi_payee_name || ''}
-                            onChange={(e) =>
-                              setSettings({ ...settings, upi_payee_name: e.target.value })
-                            }
-                            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                          />
-                          <p className="mt-1 text-[11px] text-slate-400">
-                            Defaults to restaurant name on the QR.
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-sm font-medium text-slate-700 mb-1">
+                          UPI ID (VPA)
+                        </label>
+                        <input
+                          type="text"
+                          disabled={!canEdit}
+                          placeholder="e.g. restokit@okaxis"
+                          value={settings.upi_id || ''}
+                          onChange={(e) => setSettings({ ...settings, upi_id: e.target.value })}
+                          className={`w-full rounded-xl border px-3.5 py-2.5 text-sm font-mono ${
+                            settings.upi_id && !isValidUpiId(settings.upi_id)
+                              ? 'border-red-500 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/20'
+                              : 'border-slate-300'
+                          }`}
+                        />
+                        {settings.upi_id && !isValidUpiId(settings.upi_id) ? (
+                          <p className="mt-1 text-[11px] font-medium text-red-600">
+                            Enter a valid UPI ID (e.g. name@okaxis)
                           </p>
-                        </div>
+                        ) : (
+                          <p className="mt-1 text-[11px] text-slate-400">
+                            Supports GPay, PhonePe, Paytm, BHIM
+                          </p>
+                        )}
                       </div>
-
-                      {isValidUpiId(settings.upi_id) && (
-                        <div className="sm:col-span-3 flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 gap-1">
-                          <QrCodeDisplay
-                            value={buildUpiPaymentUri({
-                              upiId: settings.upi_id,
-                              payeeName:
-                                settings.upi_payee_name || tenant.display_name || tenant.name,
-                              amount: 100,
-                              note: 'Sample Bill'
-                            })}
-                            size={76}
-                            className="!rounded-lg !border-slate-200 p-0.5"
-                          />
-                          <span className="text-[10px] font-semibold text-slate-500">
-                            Sample ₹100 QR
-                          </span>
-                        </div>
-                      )}
+                      <div>
+                        <label className="block text-sm font-medium text-slate-700 mb-1">
+                          UPI Payee Name <span className="text-slate-400 font-normal">(optional)</span>
+                        </label>
+                        <input
+                          type="text"
+                          disabled={!canEdit}
+                          maxLength={120}
+                          placeholder={tenant.display_name || tenant.name || 'Restaurant Name'}
+                          value={settings.upi_payee_name || ''}
+                          onChange={(e) =>
+                            setSettings({ ...settings, upi_payee_name: e.target.value })
+                          }
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                        />
+                        <p className="mt-1 text-[11px] text-slate-400">
+                          Defaults to restaurant name on the QR.
+                        </p>
+                      </div>
                     </div>
                   </div>
 
