@@ -1,16 +1,16 @@
 import { FaqItem, PublicPlan, TestimonialItem, WebsitePage, WebsiteSettings } from './types';
 
 export const FALLBACK_SETTINGS: WebsiteSettings = {
-  site_name: 'VyaparBite Restaurant POS',
+  site_name: 'RestoKit Pos',
   tagline: 'Fast GST Billing, Kitchen KOT & Table Management Platform',
   description:
     'Complete hospitality management platform built for Indian restaurants, cafes, bakeries, and cloud kitchens.',
   logo_url: null,
   favicon_url: null,
   pos_app_url: process.env.NEXT_PUBLIC_POS_APP_URL || '',
-  company_name: 'VyaparBite Hospitality Technologies Pvt. Ltd.',
-  primary_email: 'hello@vyaparbite.com',
-  support_email: 'support@vyaparbite.com',
+  company_name: 'RestoKit Pos Technologies Pvt. Ltd.',
+  primary_email: 'hello@restokitpos.com',
+  support_email: 'support@restokitpos.com',
   phone: '+91 80000 12345',
   whatsapp_number: '+91 80000 12345',
   address: 'HSR Layout Sector 2, Bengaluru, Karnataka 560102, India',
@@ -172,7 +172,7 @@ export const FALLBACK_SETTINGS: WebsiteSettings = {
       ]
     },
     benefits: {
-      eyebrow: 'Why Outlets Choose VyaparBite',
+      eyebrow: 'Why Outlets Choose RestoKit Pos',
       title: 'Measurable speed at the counter, full visibility at closing',
       items: [
         { metric: '2.4x Faster', label: 'Table & Takeaway Billing', detail: 'Keyboard shortcuts (F2/F9/F10) and optimistic drawer interactions cut checkout time during dinner rushes.' },
@@ -190,7 +190,7 @@ export const FALLBACK_SETTINGS: WebsiteSettings = {
       ]
     },
     screenshots: {
-      eyebrow: 'Inside VyaparBite',
+      eyebrow: 'Inside RestoKit Pos',
       title: 'Crafted interfaces for cashiers, chefs, and owners',
       cards: [
         { tag: 'POS Billing', title: 'Split & Hold Settlement Drawer', description: 'Accept mixed payment modes or put unpaid bills on customer hold.' },
@@ -241,11 +241,11 @@ export const FALLBACK_SETTINGS: WebsiteSettings = {
   },
   default_seo: {
     siteUrl: process.env.NEXT_PUBLIC_SITE_URL || '',
-    defaultTitle: 'VyaparBite Restaurant POS — Fast GST Billing, KOT & Table Management',
+    defaultTitle: 'RestoKit Pos — Fast GST Billing, KOT & Table Management',
     defaultDescription:
       'Complete restaurant POS platform for Indian restaurants, cafes, bakeries, and cloud kitchens.',
     defaultOgImage: '',
-    twitterHandle: '@vyaparbite',
+    twitterHandle: '@restokitpos',
     robotsIndex: true
   }
 };
@@ -255,7 +255,7 @@ export const FALLBACK_PLANS: PublicPlan[] = [
     id: 'fallback-trial',
     name: 'Starter Trial',
     code: 'trial',
-    description: 'Try VyaparBite POS risk-free across counter and kitchen screens.',
+    description: 'Try RestoKit Pos risk-free across counter and kitchen screens.',
     tagline: 'Best for evaluation and single-counter testing',
     ctaLabel: 'Start Free Trial',
     isPopular: false,
@@ -303,7 +303,7 @@ export const FALLBACK_TESTIMONIALS: TestimonialItem[] = [
     company_name: 'Spice Garden Kitchen',
     city: 'Pune',
     quote:
-      'Switching to VyaparBite cut our Friday night queue time in half. Incremental KOTs stop chefs from re-preparing existing table items.',
+      'Switching to RestoKit Pos cut our Friday night queue time in half. Incremental KOTs stop chefs from re-preparing existing table items.',
     rating: 5,
     avatar_url: null
   },
@@ -335,7 +335,7 @@ export const FALLBACK_FAQS: FaqItem[] = [
   {
     id: 'f1',
     category: 'GST & Billing',
-    question: 'Does VyaparBite support both tax-inclusive and tax-exclusive menu pricing?',
+    question: 'Does RestoKit Pos support both tax-inclusive and tax-exclusive menu pricing?',
     answer:
       'Yes. Choose Global GST Included, Global GST Excluded, or Product-Wise Mode in outlet settings with CGST+SGST and IGST support.'
   },
@@ -349,9 +349,9 @@ export const FALLBACK_FAQS: FaqItem[] = [
   {
     id: 'f3',
     category: 'Hardware & Printers',
-    question: 'Do I need proprietary hardware to run VyaparBite?',
+    question: 'Do I need proprietary hardware to run RestoKit Pos?',
     answer:
-      'No. VyaparBite runs in modern desktop and tablet browsers and prints cleanly on standard 58mm/80mm thermal printers and A4 laser printers.'
+      'No. RestoKit Pos runs in modern desktop and tablet browsers and prints cleanly on standard 58mm/80mm thermal printers and A4 laser printers.'
   }
 ];
 
@@ -367,12 +367,12 @@ interface FallbackPageSpec {
 export function makeFallbackPage(slug: string): WebsitePage {
   const pageSpecs: Record<string, FallbackPageSpec> = {
     about: {
-      title: 'About VyaparBite Hospitality Technologies',
+      title: 'About RestoKit Pos',
       eyebrow: 'Our Story & Mission',
       subtitle: 'Built alongside Indian restaurateurs, captains, and chefs to eliminate billing friction.',
       pageType: 'core',
       contentHtml:
-        '<h2>Built for High-Speed Indian Dining</h2><p>VyaparBite streamlines table turnover, kitchen ticket coordination, Indian CGST/SGST compliance, and multi-outlet visibility in a clean, dependable workspace.</p><ul><li>Designed for laptops, touchscreen counters, and tablets.</li><li>Instant 58mm/80mm thermal receipts and formal A4 GST invoices.</li><li>Overnight shift cutoff support for cafes, lounges, and cloud kitchens.</li></ul>',
+        '<h2>Built for High-Speed Indian Dining</h2><p>RestoKit Pos streamlines table turnover, kitchen ticket coordination, Indian CGST/SGST compliance, and multi-outlet visibility in a clean, dependable workspace.</p><ul><li>Designed for laptops, touchscreen counters, and tablets.</li><li>Instant 58mm/80mm thermal receipts and formal A4 GST invoices.</li><li>Overnight shift cutoff support for cafes, lounges, and cloud kitchens.</li></ul>',
       sections: [
         { id: 'ab-1', tag: 'Speed', heading: 'Peak-Hour Reliability', body: 'Keyboard shortcuts and touch-first ordering keep billing queues moving even during weekend surges.' },
         { id: 'ab-2', tag: 'Compliance', heading: 'Accurate GST Math', body: 'Supports GST-included, GST-excluded, and product-wise tax slabs with deterministic server totals.' },
@@ -393,7 +393,7 @@ export function makeFallbackPage(slug: string): WebsitePage {
       ]
     },
     products: {
-      title: 'VyaparBite Product Suite',
+      title: 'RestoKit Pos Product Suite',
       eyebrow: 'Modular Suite',
       subtitle: 'Billing Terminal, Kitchen Display System, Customer CRM, and Multi-Branch Owner Console.',
       pageType: 'core',
@@ -478,7 +478,7 @@ export function makeFallbackPage(slug: string): WebsitePage {
       subtitle: 'Experience rapid billing, incremental KOTs, hold settlements, and GST reports tailored to your menu.',
       pageType: 'core',
       contentHtml:
-        '<h2>See VyaparBite Tailored to Your Menu</h2><p>In a focused 20-minute walkthrough, we configure sample dishes, test thermal/A4 invoice printing, and show multi-branch reporting live.</p>'
+        '<h2>See RestoKit Pos Tailored to Your Menu</h2><p>In a focused 20-minute walkthrough, we configure sample dishes, test thermal/A4 invoice printing, and show multi-branch reporting live.</p>'
     },
     'book-meeting': {
       title: 'Book a Strategy & Rollout Meeting',
@@ -501,13 +501,13 @@ export function makeFallbackPage(slug: string): WebsitePage {
   const subtitle =
     spec?.subtitle ||
     (isLegal
-      ? `Standard transparency policy and customer obligations governing the use of VyaparBite services.`
+      ? `Standard transparency policy and customer obligations governing the use of RestoKit Pos services.`
       : `Comprehensive information and configuration guide for ${title}.`);
 
   const contentHtml =
     spec?.contentHtml ||
     (isLegal
-      ? `<h2>Overview & Scope</h2><p>This ${title} applies to all hospitality businesses, restaurant operators, and visitors using VyaparBite websites and point-of-sale services.</p><h2>Updates & Contact</h2><p>Revisions are published directly on this page with effective dates. Reach our compliance desk via the <a href="/contact">Contact page</a> for questions.</p>`
+      ? `<h2>Overview & Scope</h2><p>This ${title} applies to all hospitality businesses, restaurant operators, and visitors using RestoKit Pos websites and point-of-sale services.</p><h2>Updates & Contact</h2><p>Revisions are published directly on this page with effective dates. Reach our compliance desk via the <a href="/contact">Contact page</a> for questions.</p>`
       : `<p>${subtitle}</p>`);
 
   return {
@@ -525,7 +525,7 @@ export function makeFallbackPage(slug: string): WebsitePage {
     sort_order: 10,
     seo_title: title,
     meta_description: subtitle,
-    meta_keywords: 'restaurant pos, gst billing, kot software, vyaparbite',
+    meta_keywords: 'restaurant pos, gst billing, kot software, restokitpos',
     canonical_url: null,
     og_title: title,
     og_description: subtitle,

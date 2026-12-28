@@ -10,6 +10,7 @@ import React, {
   useState,
   useSyncExternalStore
 } from 'react';
+import { BrandLogoMark } from './BrandLogo';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -92,7 +93,7 @@ interface SaShellStore {
   clear: (ownerId: string) => void;
 }
 
-function createSaShellStore(initialTitle = 'VyaparBite Admin'): SaShellStore {
+function createSaShellStore(initialTitle = 'RestoKit Pos Admin'): SaShellStore {
   let owner: string | null = null;
   let title = initialTitle;
   const listeners = new Set<() => void>();
@@ -114,7 +115,7 @@ function createSaShellStore(initialTitle = 'VyaparBite Admin'): SaShellStore {
     clear: (ownerId) => {
       if (owner === ownerId) {
         owner = null;
-        title = 'VyaparBite Admin';
+        title = 'RestoKit Pos Admin';
         emit();
       }
     }
@@ -304,15 +305,13 @@ function SuperAdminShellView({
         >
           <Link
             to="/"
-            title={`${publicConfig?.app.name || 'VyaparBite'} Admin`}
+            title={`${publicConfig?.app.name || 'RestoKit Pos'} Admin`}
             className={`flex items-center gap-2.5 font-bold text-base tracking-tight min-w-0 ${
               sidebarCollapsed ? 'lg:hidden' : ''
             }`}
           >
-            <span className="w-8 h-8 rounded-lg bg-orange-600 flex items-center justify-center text-white text-xs font-extrabold shrink-0">
-              SA
-            </span>
-            <span className="truncate">{publicConfig?.app.name || 'VyaparBite'} Admin</span>
+            <BrandLogoMark className="w-8 h-8" />
+            <span className="truncate">{publicConfig?.app.name || 'RestoKit Pos'} Admin</span>
           </Link>
           <div className="flex items-center gap-1 shrink-0">
             <button

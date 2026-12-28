@@ -1939,6 +1939,7 @@ ordersRouter.post(
         const remainingRefundable = Decimal.max(new Decimal(0), paidAmt.minus(refundedSoFar));
 
         let issuedRefundAmt = new Decimal(0);
+        let isFullRefundCancel = true;
         if (remainingRefundable.gt(new Decimal('0.009'))) {
           const isOwner = req.auth!.roles.some((r) => r.slug === 'owner');
           if (!isOwner && !req.auth!.permissions.includes('billing:refund_void')) {
@@ -1952,70 +1953,84 @@ ordersRouter.post(
               ? new Decimal(req.body.refundAmount).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
               : remainingRefundable.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 
+          if (targetRefund.lte(new Decimal(0))) {
+            throw new BadRequestError('Full payment refund is required to cancel this order');
+          }
+
           if (targetRefund.gt(remainingRefundable.plus(new Decimal('0.01')))) {
             throw new BadRequestError(
               `Refund amount (₹${targetRefund.toFixed(2)}) exceeds refundable balance (₹${remainingRefundable.toFixed(2)})`
             );
           }
 
-          if (targetRefund.gt(new Decimal(0))) {
-            if (!req.body.refundMethod) {
-              throw new BadRequestError(
-                'Select a refund method (cash / upi / card / other) to refund collected payments'
-              );
-            }
-            const targetInvoice =
-              invoicesRes.rows.find((i) => new Decimal(i.paid_amount || '0').gt(0)) ||
-              invoicesRes.rows[0];
-            if (!targetInvoice) {
-              throw new ConflictError('No active invoice found to record refund against');
-            }
-
-            await client.query(
-              `INSERT INTO refunds (
-                 tenant_id, branch_id, invoice_id, idempotency_key, amount,
-                 refund_method, reason, reference_number, processed_by_user_id
-               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-              [
-                tenantId,
-                targetInvoice.branch_id || ord.branch_id,
-                targetInvoice.id,
-                `cancel-ref-${ord.id}-${Date.now()}`,
-                targetRefund.toFixed(2),
-                req.body.refundMethod,
-                req.body.reason,
-                req.body.refundReference ?? null,
-                req.auth!.userId
-              ]
+          if (!req.body.refundMethod) {
+            throw new BadRequestError(
+              'Select a refund method (cash / upi / card / other) to refund collected payments'
             );
-            issuedRefundAmt = targetRefund;
+          }
+          const targetInvoice =
+            invoicesRes.rows.find((i) => new Decimal(i.paid_amount || '0').gt(0)) ||
+            invoicesRes.rows[0];
+          if (!targetInvoice) {
+            throw new ConflictError('No active invoice found to record refund against');
+          }
 
+          isFullRefundCancel = targetRefund.gte(remainingRefundable.minus(new Decimal('0.01')));
+
+          await client.query(
+            `INSERT INTO refunds (
+               tenant_id, branch_id, invoice_id, idempotency_key, amount,
+               refund_method, reason, reference_number, processed_by_user_id
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [
+              tenantId,
+              targetInvoice.branch_id || ord.branch_id,
+              targetInvoice.id,
+              `cancel-ref-${ord.id}-${Date.now()}`,
+              targetRefund.toFixed(2),
+              req.body.refundMethod,
+              req.body.reason,
+              req.body.refundReference ?? null,
+              req.auth!.userId
+            ]
+          );
+          issuedRefundAmt = targetRefund;
+
+          if (isFullRefundCancel) {
             const invRefundedAfter = refundedSoFar.plus(targetRefund);
             if (invRefundedAfter.gte(new Decimal(targetInvoice.paid_amount || '0').minus(new Decimal('0.009')))) {
               await client.query(
-                `UPDATE invoices SET status = 'refunded' WHERE id = $1 AND tenant_id = $2`,
+                `UPDATE invoices SET status = 'refunded', due_amount = 0.00 WHERE id = $1 AND tenant_id = $2`,
                 [targetInvoice.id, tenantId]
               );
             }
+          }
 
-            await writeAuditLog(client, {
-              tenantId,
-              actorUserId: req.auth!.userId,
-              actorUsername: req.auth!.username,
-              actorScope: 'tenant_user',
-              action: 'REFUND_ISSUED',
-              entityType: 'invoice',
-              entityId: targetInvoice.id,
-              summary: `Issued ₹${targetRefund.toFixed(2)} ${req.body.refundMethod.toUpperCase()} refund while cancelling order ${ord.order_number}: ${req.body.reason}`,
-              metadata: {
-                orderId: ord.id,
-                invoiceNumber: targetInvoice.invoice_number,
-                amount: targetRefund.toFixed(2),
-                refundMethod: req.body.refundMethod,
-                reason: req.body.reason
-              },
-              ipAddress: req.ip
-            });
+          await writeAuditLog(client, {
+            tenantId,
+            actorUserId: req.auth!.userId,
+            actorUsername: req.auth!.username,
+            actorScope: 'tenant_user',
+            action: 'REFUND_ISSUED',
+            entityType: 'invoice',
+            entityId: targetInvoice.id,
+            summary: isFullRefundCancel
+              ? `Issued ₹${targetRefund.toFixed(2)} ${req.body.refundMethod.toUpperCase()} full refund while cancelling order ${ord.order_number}: ${req.body.reason}`
+              : `Issued ₹${targetRefund.toFixed(2)} ${req.body.refundMethod.toUpperCase()} partial refund on order ${ord.order_number} (order kept active): ${req.body.reason}`,
+            metadata: {
+              orderId: ord.id,
+              invoiceNumber: targetInvoice.invoice_number,
+              amount: targetRefund.toFixed(2),
+              refundMethod: req.body.refundMethod,
+              reason: req.body.reason,
+              partialRefundOnly: !isFullRefundCancel
+            },
+            ipAddress: req.ip
+          });
+
+          // Partial refund must NOT cancel the order, KOTs, or release the table
+          if (!isFullRefundCancel) {
+            return fetchHydratedOrder(client, tenantId, ord.id);
           }
         }
 

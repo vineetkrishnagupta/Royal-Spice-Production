@@ -7,14 +7,14 @@ import './globals.css';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { settings } = await getBootstrapData();
-  const favicon = resolveCmsMediaUrl(settings.favicon_url);
+  const favicon = resolveCmsMediaUrl(settings.favicon_url) || '/logo.svg';
   return {
     title: {
       default: settings.default_seo?.defaultTitle || settings.site_name,
       template: `%s | ${settings.site_name}`
     },
     description: settings.default_seo?.defaultDescription || settings.description,
-    icons: favicon ? { icon: favicon, shortcut: favicon, apple: favicon } : undefined
+    icons: { icon: favicon, shortcut: favicon, apple: favicon }
   };
 }
 

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { WebsiteSettings } from '@/lib/types';
 import { resolvePosAppUrl } from '@/lib/websiteApi';
+import { BrandLogoMark } from './ui/BrandLogo';
 import { CmsImage } from './CmsImage';
 import { useWebsiteTheme } from './ThemeProvider';
 
@@ -81,9 +82,7 @@ export function DynamicHeader({ settings }: { settings: WebsiteSettings }) {
                 className="w-9 h-9 rounded-xl object-contain shrink-0"
               />
             ) : (
-              <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 text-white text-xs font-extrabold flex items-center justify-center shadow-sm shrink-0">
-                {initials || 'VB'}
-              </span>
+              <BrandLogoMark className="w-9 h-9" />
             )}
             <span className="truncate dark:text-white">{settings.site_name}</span>
           </Link>

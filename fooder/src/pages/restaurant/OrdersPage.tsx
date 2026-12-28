@@ -81,7 +81,7 @@ function deriveOrdersSummary(rows: any[], raw?: Partial<OrdersSummary> | null): 
       if (o.status !== 'paid' && o.status !== 'cancelled') acc.openOrders += 1;
       if (o.status === 'billed') acc.billedOrders += 1;
       if (o.status === 'partially_paid') acc.partiallyPaidOrders += 1;
-      if (o.is_payment_held && ['billed', 'partially_paid'].includes(o.status) && Number(o.due_amount || 0) > 0) {
+      if (o.is_payment_held && o.status === 'billed' && Number(o.paid_amount || 0) <= 0.009 && Number(o.due_amount || 0) > 0) {
         acc.holdOrders += 1;
       }
       if (o.status === 'paid') acc.paidOrders += 1;
@@ -154,6 +154,15 @@ export function OrdersPage() {
   const [kotStatusFilter, setKotStatusFilter] = useState('');
   const [kotTypeFilter, setKotTypeFilter] = useState('');
   const [kotStationFilter, setKotStationFilter] = useState('');
+  const [configuredStations, setConfiguredStations] = useState<string[]>(() => {
+    const cached =
+      api.peek<any[]>('/menu/kitchen-stations?activeOnly=true') ||
+      api.peek<any[]>('/menu/kitchen-stations') ||
+      [];
+    return cached
+      .filter((st) => st && st.name && st.is_active !== false)
+      .map((st) => String(st.name));
+  });
   const [kotsDateRange, setKotsDateRange] = useState<DateRangeValue>({ from: '', to: '' });
 
   const [printState, setPrintState] = useState<{ open: boolean; docType: PrintDocType; data: any }>({
@@ -250,9 +259,27 @@ export function OrdersPage() {
     loadKotsHistory();
   }, [loadKotsHistory]);
 
+  useEffect(() => {
+    api
+      .get<any[]>('/menu/kitchen-stations?activeOnly=true', { staleTimeMs: 30_000 })
+      .then((rows) => {
+        if (Array.isArray(rows)) {
+          setConfiguredStations(
+            rows
+              .filter((st) => st && st.name && st.is_active !== false)
+              .map((st) => String(st.name))
+          );
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
   const kotStations = useMemo(
-    () => Array.from(new Set(kots.map((k) => k.station_name).filter(Boolean))).sort(),
-    [kots]
+    () =>
+      Array.from(
+        new Set([...configuredStations, ...kots.map((k) => k.station_name).filter(Boolean)])
+      ).sort((a, b) => a.localeCompare(b)),
+    [configuredStations, kots]
   );
 
   const kotSummary = useMemo(() => {
@@ -560,7 +587,8 @@ export function OrdersPage() {
                 render: (o) => {
                   const isHeld =
                     Boolean(o.is_payment_held) &&
-                    ['billed', 'partially_paid'].includes(o.status) &&
+                    o.status === 'billed' &&
+                    Number(o.paid_amount || 0) <= 0.009 &&
                     Number(o.due_amount || 0) > 0;
                   const refundedAmt = Number(o.refunded_total || 0);
                   const paidAmt = Number(o.paid_amount || 0);
@@ -677,6 +705,7 @@ export function OrdersPage() {
                         hidden: !(
                           o.active_invoice_id &&
                           hasPermission('billing:refund_void') &&
+                          !(o.status !== 'cancelled' && o.status !== 'draft' && hasPermission('pos:cancel_order')) &&
                           Number(o.paid_amount || 0) - Number(o.refunded_total || 0) > 0.009
                         ),
                         onClick: () => openRefund(o.active_invoice_id)
@@ -689,11 +718,7 @@ export function OrdersPage() {
                             : 'Cancel Order',
                         icon: <XCircle className="w-3.5 h-3.5" />,
                         variant: 'danger',
-                        dividerBefore: !(
-                          o.active_invoice_id &&
-                          hasPermission('billing:refund_void') &&
-                          Number(o.paid_amount || 0) - Number(o.refunded_total || 0) > 0.009
-                        ),
+                        dividerBefore: true,
                         hidden: !(
                           o.status !== 'cancelled' &&
                           o.status !== 'draft' &&

@@ -26,13 +26,23 @@ const REFUND_PRESETS = [
   'Duplicate payment'
 ];
 
+const CANCEL_REFUND_PRESETS = [
+  'Guest changed mind',
+  'Duplicate order',
+  'Wrong table',
+  'Out of stock',
+  'Guest walked out'
+];
+
 interface RefundModalProps {
-  invoice: any;
+  invoice?: any;
+  /** When opened from Cancel Order on an order with collected payments */
+  order?: any;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (updated?: any) => void;
 }
 
-export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
+export function RefundModal({ invoice, order, onClose, onSuccess }: RefundModalProps) {
   const { showToast } = useToast();
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
@@ -43,9 +53,12 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
   });
   const [errors, setErrors] = useState<{ amount?: string; reason?: string }>({});
 
-  const grandTotal = Number(invoice?.grand_total || 0);
-  const paidAmount = Number(invoice?.paid_amount || 0);
-  const refundedSoFar = Number(invoice?.refunded_total || 0);
+  const isOrderCancelMode = Boolean(!invoice && order);
+  const target = invoice || order;
+
+  const grandTotal = Number(target?.grand_total || 0);
+  const paidAmount = Number(target?.paid_amount || 0);
+  const refundedSoFar = Number(target?.refunded_total || 0);
   const refundableBalance = Math.max(0, Number((paidAmount - refundedSoFar).toFixed(2)));
   const parsedAmount = Number(form.amount);
   const hasValidAmount =
@@ -53,16 +66,16 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
     Number.isFinite(parsedAmount) &&
     parsedAmount > 0 &&
     parsedAmount <= refundableBalance + 0.009;
-  const willAutoCancelPaidOrder =
-    invoice?.order_status === 'paid' &&
-    refundableBalance > 0 &&
-    hasValidAmount &&
-    parsedAmount >= refundableBalance - 0.009;
+  const isFullRefundSelected =
+    refundableBalance > 0 && hasValidAmount && parsedAmount >= refundableBalance - 0.009;
+  const willCancelOrder = isOrderCancelMode
+    ? isFullRefundSelected
+    : invoice?.order_status === 'paid' && isFullRefundSelected;
 
   useEffect(() => {
-    if (!invoice) return;
-    const paid = Number(invoice.paid_amount || 0);
-    const refunded = Number(invoice.refunded_total || 0);
+    if (!target) return;
+    const paid = Number(target.paid_amount || 0);
+    const refunded = Number(target.refunded_total || 0);
     const refundable = Math.max(0, Number((paid - refunded).toFixed(2)));
     setForm({
       amount: refundable > 0 ? refundable.toFixed(2) : '',
@@ -71,11 +84,11 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
       reason: ''
     });
     setErrors({});
-  }, [invoice]);
+  }, [invoice?.id, order?.id]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!invoice || submitting) return;
+    if (!target || submitting) return;
 
     const nextErrors: { amount?: string; reason?: string } = {};
     if (form.amount.trim() === '' || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
@@ -96,30 +109,48 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
 
     setErrors({});
     setSubmitting(true);
-    const idemp = generateIdempotencyKey();
     try {
-      const updatedInv = await api.post<any>(
-        '/billing/refunds',
-        {
-          invoiceId: invoice.id,
-          idempotencyKey: idemp,
-          amount: Number(parsedAmount.toFixed(2)),
-          refundMethod: form.refundMethod,
+      if (isOrderCancelMode) {
+        const updatedOrder = await api.post<any>(`/orders/${order.id}/cancel`, {
           reason: cleanReason,
-          referenceNumber: form.referenceNumber.trim() || null
-        },
-        { 'Idempotency-Key': idemp }
-      );
-      const autoCancelled =
-        invoice?.order_status !== 'cancelled' && updatedInv?.order_status === 'cancelled';
-      showToast(
-        autoCancelled
-          ? `Full refund of ${formatInr(parsedAmount)} recorded & order cancelled`
-          : `Refund of ${formatInr(parsedAmount)} recorded`,
-        'success'
-      );
-      onClose();
-      onSuccess();
+          refundAmount: Number(parsedAmount.toFixed(2)),
+          refundMethod: form.refundMethod,
+          refundReference: form.referenceNumber.trim() || null
+        });
+        const cancelled = updatedOrder?.status === 'cancelled';
+        showToast(
+          cancelled
+            ? `Full refund of ${formatInr(parsedAmount)} issued & order cancelled`
+            : `Partial refund of ${formatInr(parsedAmount)} issued (order stays active)`,
+          cancelled ? 'info' : 'success'
+        );
+        onClose();
+        onSuccess(updatedOrder);
+      } else {
+        const idemp = generateIdempotencyKey();
+        const updatedInv = await api.post<any>(
+          '/billing/refunds',
+          {
+            invoiceId: invoice.id,
+            idempotencyKey: idemp,
+            amount: Number(parsedAmount.toFixed(2)),
+            refundMethod: form.refundMethod,
+            reason: cleanReason,
+            referenceNumber: form.referenceNumber.trim() || null
+          },
+          { 'Idempotency-Key': idemp }
+        );
+        const autoCancelled =
+          invoice?.order_status !== 'cancelled' && updatedInv?.order_status === 'cancelled';
+        showToast(
+          autoCancelled
+            ? `Full refund of ${formatInr(parsedAmount)} recorded & order cancelled`
+            : `Refund of ${formatInr(parsedAmount)} recorded`,
+          'success'
+        );
+        onClose();
+        onSuccess(updatedInv);
+      }
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Refund failed', 'error');
     } finally {
@@ -128,15 +159,24 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
   };
 
   const subtitleParts = [
-    invoice?.order_number ? `Order ${invoice.order_number}` : null,
+    target?.order_number ? `Order ${target.order_number}` : null,
+    isOrderCancelMode && order?.table_number ? `Table ${order.table_number}` : null,
     grandTotal > 0 ? `Grand Total ${formatInr(grandTotal)}` : null
   ].filter(Boolean);
 
+  const modalTitle = willCancelOrder
+    ? 'Cancel Order & Issue Refund'
+    : invoice?.invoice_number
+    ? `Issue Refund — ${invoice.invoice_number}`
+    : 'Issue Refund';
+
+  const presets = isOrderCancelMode ? CANCEL_REFUND_PRESETS : REFUND_PRESETS;
+
   return (
     <Modal
-      isOpen={Boolean(invoice)}
+      isOpen={Boolean(target)}
       onClose={onClose}
-      title={`Issue Refund — ${invoice?.invoice_number || ''}`}
+      title={modalTitle}
       subtitle={subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined}
       size="md"
     >
@@ -149,7 +189,13 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
                 Refundable Balance
               </span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">
-                {refundableBalance > 0 ? 'Refund' : 'No Balance'}
+                {refundableBalance > 0
+                  ? willCancelOrder
+                    ? 'Full Refund'
+                    : hasValidAmount
+                    ? 'Partial Refund'
+                    : 'Refund'
+                  : 'No Balance'}
               </span>
             </div>
             <div className="text-2xl font-extrabold text-slate-900 tabular-nums mt-0.5">
@@ -267,7 +313,7 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
         <div className="space-y-2">
           <label className="block text-xs font-bold text-slate-700">Reason *</label>
           <div className="flex flex-wrap gap-1.5">
-            {REFUND_PRESETS.map((preset) => (
+            {presets.map((preset) => (
               <button
                 key={preset}
                 type="button"
@@ -294,7 +340,7 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
                 setForm({ ...form, reason: e.target.value });
                 if (errors.reason) setErrors((prev) => ({ ...prev, reason: undefined }));
               }}
-              placeholder="e.g. Wrong order billed"
+              placeholder={isOrderCancelMode ? 'e.g. Guest walked out' : 'e.g. Wrong order billed'}
               aria-invalid={Boolean(errors.reason)}
               className={`w-full min-h-[42px] rounded-xl border bg-white px-3.5 py-2 text-sm focus:outline-none focus:ring-2 ${
                 errors.reason
@@ -308,16 +354,24 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
           </div>
         </div>
 
-        {/* Notice when full refund auto-cancels a paid order */}
-        {willAutoCancelPaidOrder && (
+        {/* Dynamic Status Notice: Full refund cancels order vs Partial refund keeps order active */}
+        {willCancelOrder ? (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <span>
+              Full refund will automatically mark this order as <strong>Cancelled</strong>, cancel
+              pending kitchen items, and release any occupied table.
+            </span>
+          </div>
+        ) : hasValidAmount && !isFullRefundSelected ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <span>
-              Full refund on a paid order will automatically mark this order as{' '}
-              <strong>Cancelled</strong>.
+              <strong>Partial refund only:</strong> This order will stay active and will{' '}
+              <strong>NOT</strong> be cancelled. Full refund is required to cancel.
             </span>
           </div>
-        )}
+        ) : null}
 
         {/* Footer Actions */}
         <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
@@ -327,7 +381,7 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
             onClick={onClose}
             className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
-            Cancel
+            {isOrderCancelMode ? 'Keep Order' : 'Cancel'}
           </button>
           <button
             type="submit"
@@ -338,6 +392,8 @@ export function RefundModal({ invoice, onClose, onSuccess }: RefundModalProps) {
             <span>
               {submitting
                 ? 'Processing...'
+                : willCancelOrder && hasValidAmount
+                ? `Cancel & Refund ${formatInr(parsedAmount)}`
                 : hasValidAmount
                 ? `Refund ${formatInr(parsedAmount)}`
                 : 'Process Refund'}

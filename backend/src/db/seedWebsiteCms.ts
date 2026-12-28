@@ -52,7 +52,7 @@ export const DEFAULT_HEADER_CTAS = {
 export const DEFAULT_FOOTER_CONFIG = {
   showNewsletter: true,
   newsletterTitle: 'Hospitality & Product Updates',
-  newsletterDescription: 'Receive practical guides on GST invoicing, faster kitchen turnarounds, and new VyaparBite releases.',
+  newsletterDescription: 'Receive practical guides on GST invoicing, faster kitchen turnarounds, and new RestoKit Pos releases.',
   columns: [
     {
       id: 'col-product',
@@ -91,10 +91,10 @@ export const DEFAULT_FOOTER_CONFIG = {
 };
 
 export const DEFAULT_SOCIAL_LINKS = [
-  { id: 'soc-yt', platform: 'youtube', label: 'YouTube', url: 'https://youtube.com/@vyaparbite', isEnabled: true },
-  { id: 'soc-li', platform: 'linkedin', label: 'LinkedIn', url: 'https://linkedin.com/company/vyaparbite', isEnabled: true },
-  { id: 'soc-ig', platform: 'instagram', label: 'Instagram', url: 'https://instagram.com/vyaparbite', isEnabled: true },
-  { id: 'soc-x', platform: 'twitter', label: 'X / Twitter', url: 'https://x.com/vyaparbite', isEnabled: true }
+  { id: 'soc-yt', platform: 'youtube', label: 'YouTube', url: 'https://youtube.com/@restokitpos', isEnabled: true },
+  { id: 'soc-li', platform: 'linkedin', label: 'LinkedIn', url: 'https://linkedin.com/company/restokitpos', isEnabled: true },
+  { id: 'soc-ig', platform: 'instagram', label: 'Instagram', url: 'https://instagram.com/restokitpos', isEnabled: true },
+  { id: 'soc-x', platform: 'twitter', label: 'X / Twitter', url: 'https://x.com/restokitpos', isEnabled: true }
 ];
 
 export const DEFAULT_HOME_SECTIONS = {
@@ -163,7 +163,7 @@ export const DEFAULT_HOME_SECTIONS = {
     ]
   },
   benefits: {
-    eyebrow: 'Why Restaurants Switch to VyaparBite',
+    eyebrow: 'Why Restaurants Switch to RestoKit Pos',
     title: 'Measurable speed at the counter, zero leakage at closing',
     items: [
       { metric: '2.4x Faster', label: 'Table & Takeaway Billing', detail: 'Keyboard shortcuts (F2/F9/F10), quick-add items, and one-tap Bill & Pay trim queue times during weekend rushes.' },
@@ -181,7 +181,7 @@ export const DEFAULT_HOME_SECTIONS = {
     ]
   },
   screenshots: {
-    eyebrow: 'Inside VyaparBite',
+    eyebrow: 'Inside RestoKit Pos',
     title: 'Crafted interfaces for cashiers, chefs, and owners',
     cards: [
       { tag: 'POS Billing', title: 'Split & Hold Settlement Drawer', description: 'Split bills across UPI, Cash, and Card or place unpaid orders on hold with instant Customer ledger tracking.' },
@@ -235,41 +235,41 @@ export const DEFAULT_HOME_SECTIONS = {
 
 export const DEFAULT_SEO = {
   siteUrl: env.WEBSITE_URL.replace(/\/+$/, ''),
-  defaultTitle: 'VyaparBite Restaurant POS — Complete Billing, KOT & Table Management Platform',
+  defaultTitle: 'RestoKit Pos — Complete Billing, KOT & Table Management Platform',
   defaultDescription:
     'Modern cloud restaurant POS for Indian restaurants, cafes, bakeries & cloud kitchens. Fast GST billing, Kitchen Display, overnight business-day reset, CRM & reports.',
   defaultOgImage: '',
-  twitterHandle: '@vyaparbite',
+  twitterHandle: '@restokitpos',
   robotsIndex: true
 };
 
 const SEED_PAGES = [
   {
     slug: 'home',
-    title: 'VyaparBite Restaurant POS — Billing, KOT & Table Management',
+    title: 'RestoKit Pos — Billing, KOT & Table Management',
     pageType: 'core',
     summary: 'Complete hospitality POS, KDS, CRM, GST billing, and analytics platform.',
-    seoTitle: 'VyaparBite Restaurant POS — Fast GST Billing, KOT & Table Management',
+    seoTitle: 'RestoKit Pos — Fast GST Billing, KOT & Table Management',
     metaDescription:
       'Run dining tables, takeaway & delivery orders, Kitchen Display tickets, Indian GST invoices, and staff HR in one modern restaurant POS platform.',
     metaKeywords: 'restaurant pos india, kot software, gst restaurant billing, kds system, dining table pos',
     sortOrder: 1,
-    contentHtml: '<p>VyaparBite Restaurant POS unifies front-of-house ordering, station Kitchen Order Tickets, GST-compliant invoicing, customer hold ledgers, and staff management.</p>'
+    contentHtml: '<p>RestoKit Pos unifies front-of-house ordering, station Kitchen Order Tickets, GST-compliant invoicing, customer hold ledgers, and staff management.</p>'
   },
   {
     slug: 'about',
-    title: 'About VyaparBite Hospitality Technologies',
+    title: 'About RestoKit Pos',
     pageType: 'core',
     summary: 'Built from ground reality to replace fragile desktop billing counters with reliable, cloud-backed hospitality infrastructure.',
     heroEyebrow: 'About Us',
     heroSubtitle: 'We build dependable software that helps independent and multi-outlet Indian restaurants operate with clarity, speed, and financial accuracy.',
-    seoTitle: 'About Us — VyaparBite Restaurant POS',
-    metaDescription: 'Learn how VyaparBite empowers restaurants, cafes, bakeries, and cloud kitchens across India with fast billing, clean GST accounting, and kitchen precision.',
+    seoTitle: 'About Us — RestoKit Pos',
+    metaDescription: 'Learn how RestoKit Pos empowers restaurants, cafes, bakeries, and cloud kitchens across India with fast billing, clean GST accounting, and kitchen precision.',
     sortOrder: 2,
     contentHtml: `
-      <h2>Why We Built VyaparBite</h2>
+      <h2>Why We Built RestoKit Pos</h2>
       <p>Hospitality teams spend peak dinner hours juggling dine-in table changes, takeaway queues, delivery pickups, and kitchen add-ons. Traditional billing software slows counters down, fails silently on unstable connections, or mixes daily kitchen numbers when shifts run past midnight.</p>
-      <p>VyaparBite was architected from the ground up with isolated tenant security, decimal-exact GST calculations, configurable business-day cutoffs (such as 6:00 PM to 3:00 AM venues), and clean print outputs across 58mm thermal, 80mm thermal, and formal A4 invoices.</p>
+      <p>RestoKit Pos was architected from the ground up with isolated tenant security, decimal-exact GST calculations, configurable business-day cutoffs (such as 6:00 PM to 3:00 AM venues), and clean print outputs across 58mm thermal, 80mm thermal, and formal A4 invoices.</p>
       <h3>Our Core Engineering Principles</h3>
       <ul>
         <li><strong>Accuracy First:</strong> Every subtotal, item discount, service charge, and CGST/SGST/IGST split is verified server-side.</li>
@@ -285,7 +285,7 @@ const SEED_PAGES = [
     summary: 'Explore POS ordering, station KOT routing, GST billing modes, split/hold settlements, CRM, HR, and analytics.',
     heroEyebrow: 'Complete Feature Suite',
     heroSubtitle: 'Every module works together out of the box—from table seating to CA-ready GST CSV exports.',
-    seoTitle: 'Features — VyaparBite Restaurant POS',
+    seoTitle: 'Features — RestoKit Pos',
     metaDescription: 'Discover incremental KOT tickets, business-day cutoff numbering, split & hold payments, Customer 360 CRM, staff biodata PDFs, and interactive reports.',
     sortOrder: 3,
     contentHtml: `
@@ -310,16 +310,16 @@ const SEED_PAGES = [
   },
   {
     slug: 'products',
-    title: 'The VyaparBite Product Ecosystem',
+    title: 'The RestoKit Pos Product Ecosystem',
     pageType: 'core',
     summary: 'Three synchronized experiences: Restaurant POS Terminal, Kitchen Display Screen, and Multi-Branch Owner Back-Office.',
     heroEyebrow: 'Products',
     heroSubtitle: 'One unified platform powering front counters, kitchen passes, and executive oversight.',
-    seoTitle: 'Products — VyaparBite POS, KDS & Owner Analytics',
-    metaDescription: 'Explore VyaparBite POS Billing Terminal, Paperless Kitchen Display System, Thermal Print Engine, and Owner Back-Office Analytics.',
+    seoTitle: 'Products — RestoKit Pos, KDS & Owner Analytics',
+    metaDescription: 'Explore RestoKit Pos Billing Terminal, Paperless Kitchen Display System, Thermal Print Engine, and Owner Back-Office Analytics.',
     sortOrder: 4,
     contentHtml: `
-      <h2 id="pos">1. VyaparBite POS Terminal</h2>
+      <h2 id="pos">1. RestoKit Pos Terminal</h2>
       <p>Fast, touch-ready ordering across Dine-In, Takeaway, and Delivery channels with real-time floor lock safety, customer CRM capture, and instant GST receipt printing.</p>
       <h2 id="kds">2. Kitchen Display &amp; Station Ticket Router</h2>
       <p>Dedicated chef screens synchronized to counter edits, displaying order source, table tags, modifiers, kitchen notes, and real-time prep durations.</p>
@@ -334,8 +334,8 @@ const SEED_PAGES = [
     summary: 'Adaptable workflows for fine dining, cafes, bakeries, QSR counters, and multi-brand cloud kitchens.',
     heroEyebrow: 'Industry Solutions',
     heroSubtitle: 'Configure your POS landing view, tap behavior, tax rules, and shift timings to match how your team actually serves.',
-    seoTitle: 'Restaurant & Hospitality Solutions — VyaparBite POS',
-    metaDescription: 'See how full-service restaurants, cafes, bakeries, QSR counters, and late-night lounges run efficiently on VyaparBite.',
+    seoTitle: 'Restaurant & Hospitality Solutions — RestoKit Pos',
+    metaDescription: 'See how full-service restaurants, cafes, bakeries, QSR counters, and late-night lounges run efficiently on RestoKit Pos.',
     sortOrder: 5,
     contentHtml: `
       <h2>Full-Service Dine-In Restaurants &amp; Lounges</h2>
@@ -353,8 +353,8 @@ const SEED_PAGES = [
     summary: 'Straightforward subscription plans scaled by users, branches, tables, and monthly order capacity.',
     heroEyebrow: 'Plans & Pricing',
     heroSubtitle: 'Every plan includes GST billing, incremental KOTs, reports, and isolated tenant data security.',
-    seoTitle: 'Pricing Plans — VyaparBite Restaurant POS',
-    metaDescription: 'Compare VyaparBite Restaurant POS plans with transparent INR pricing, free trial onboarding, multi-branch options, and full GST & KOT features.',
+    seoTitle: 'Pricing Plans — RestoKit Pos',
+    metaDescription: 'Compare RestoKit Pos plans with transparent INR pricing, free trial onboarding, multi-branch options, and full GST & KOT features.',
     sortOrder: 6,
     contentHtml: '<p>Choose the plan aligned with your current outlet footprint and upgrade seamlessly whenever you add new branches, tables, or cashier terminals.</p>'
   },
@@ -365,8 +365,8 @@ const SEED_PAGES = [
     summary: 'Questions about GST billing, multi-branch rollout, CSV menu migration, or enterprise support? Reach out directly.',
     heroEyebrow: 'Contact Us',
     heroSubtitle: 'Talk directly with our hospitality onboarding specialists—no automated ticketing mazes.',
-    seoTitle: 'Contact Us — VyaparBite Restaurant POS',
-    metaDescription: 'Get in touch with VyaparBite sales and onboarding specialists via phone, WhatsApp, email, or the inquiry form.',
+    seoTitle: 'Contact Us — RestoKit Pos',
+    metaDescription: 'Get in touch with RestoKit Pos sales and onboarding specialists via phone, WhatsApp, email, or the inquiry form.',
     sortOrder: 7,
     contentHtml: '<p>Fill out the inquiry form or reach us directly via phone, WhatsApp, or email during business hours. All submissions go straight to our onboarding desk for timely follow-up.</p>'
   },
@@ -377,8 +377,8 @@ const SEED_PAGES = [
     summary: 'Clear answers covering printers, GST modes, offline resilience guidelines, overnight timings, and data security.',
     heroEyebrow: 'FAQ',
     heroSubtitle: 'Everything restaurant owners and accountants commonly ask before switching.',
-    seoTitle: 'FAQ — VyaparBite Restaurant POS',
-    metaDescription: 'Find answers about VyaparBite thermal printer support, CGST/SGST & IGST invoicing, overnight 6 PM–3 AM resets, and trial onboarding.',
+    seoTitle: 'FAQ — RestoKit Pos',
+    metaDescription: 'Find answers about RestoKit Pos thermal printer support, CGST/SGST & IGST invoicing, overnight 6 PM–3 AM resets, and trial onboarding.',
     sortOrder: 8,
     contentHtml: '<p>Browse categorized answers below. Need custom workflow advice? Book a live demo or contact our support team anytime.</p>'
   },
@@ -389,8 +389,8 @@ const SEED_PAGES = [
     summary: 'Step-by-step product documentation covering GST configuration, CSV bulk uploads, thermal printer setup, and KDS workflows.',
     heroEyebrow: 'Documentation',
     heroSubtitle: 'Practical guides for owners, managers, cashiers, and kitchen leads.',
-    seoTitle: 'Documentation & User Guides — VyaparBite POS',
-    metaDescription: 'Official VyaparBite setup guides for 58mm/80mm/A4 printing, GST pricing modes, CSV templates, and business-day cutoff configuration.',
+    seoTitle: 'Documentation & User Guides — RestoKit Pos',
+    metaDescription: 'Official RestoKit Pos setup guides for 58mm/80mm/A4 printing, GST pricing modes, CSV templates, and business-day cutoff configuration.',
     sortOrder: 9,
     sectionsJson: [
       { title: 'Quick Start & Onboarding', slug: 'onboarding', description: 'Configure outlet address, GSTIN, default GST slabs, and branch codes in 5 minutes.', items: ['Account Registration & Outlet Code', 'Setting Up Dining Hall & Tables via CSV', 'Creating Cashier, Captain & Chef Roles'] },
@@ -407,7 +407,7 @@ const SEED_PAGES = [
     summary: 'Troubleshooting playbooks and quick answers for counter staff, managers, and system admins.',
     heroEyebrow: 'Help Center',
     heroSubtitle: 'Solve everyday operational questions quickly without interrupting service.',
-    seoTitle: 'Help Center — VyaparBite Restaurant POS',
+    seoTitle: 'Help Center — RestoKit Pos',
     metaDescription: 'Quick troubleshooting guides for KOT reprints, voiding billed items, settling customer hold bills, and resetting staff passwords.',
     sortOrder: 10,
     contentHtml: `
@@ -427,8 +427,8 @@ const SEED_PAGES = [
     summary: 'Reach priority phone, WhatsApp, or email support with your Restaurant Code for fast resolution.',
     heroEyebrow: 'Support Desk',
     heroSubtitle: 'Real engineers and POS specialists ready to help your outlet stay online through peak service hours.',
-    seoTitle: 'Customer Support — VyaparBite Restaurant POS',
-    metaDescription: 'Submit a priority support ticket or connect via WhatsApp and phone with the VyaparBite Restaurant POS engineering support desk.',
+    seoTitle: 'Customer Support — RestoKit Pos',
+    metaDescription: 'Submit a priority support ticket or connect via WhatsApp and phone with the RestoKit Pos engineering support desk.',
     sortOrder: 11,
     contentHtml: '<p>When submitting a support request, please include your Restaurant Code and a short description of the screen or invoice number so our specialists can assist faster.</p>'
   },
@@ -439,8 +439,8 @@ const SEED_PAGES = [
     summary: 'See live POS ordering, incremental KOTs, A4 tax invoices, and multi-outlet analytics tailored to your menu.',
     heroEyebrow: 'Live Product Demo',
     heroSubtitle: 'A 20-minute guided walkthrough focused on your restaurant format, printer hardware, and GST setup.',
-    seoTitle: 'Request a Demo — VyaparBite Restaurant POS',
-    metaDescription: 'Schedule a live walkthrough of VyaparBite POS, Kitchen Display, GST billing, and Customer CRM for your restaurant or cafe.',
+    seoTitle: 'Request a Demo — RestoKit Pos',
+    metaDescription: 'Schedule a live walkthrough of RestoKit Pos, Kitchen Display, GST billing, and Customer CRM for your restaurant or cafe.',
     sortOrder: 12,
     contentHtml: '<p>Share your outlet details below and our product specialist will prepare a customized live environment matching your restaurant workflow.</p>'
   },
@@ -451,8 +451,8 @@ const SEED_PAGES = [
     summary: 'Pick a convenient date and IST time slot for multi-branch planning, CSV migration, or custom setup.',
     heroEyebrow: 'Book a Meeting',
     heroSubtitle: 'Connect one-on-one with our rollout architects for multi-outlet deployments and custom configurations.',
-    seoTitle: 'Book a Meeting — VyaparBite Restaurant POS',
-    metaDescription: 'Choose your preferred date and time slot to meet the VyaparBite implementation team.',
+    seoTitle: 'Book a Meeting — RestoKit Pos',
+    metaDescription: 'Choose your preferred date and time slot to meet the RestoKit Pos implementation team.',
     sortOrder: 13,
     contentHtml: '<p>Select your preferred date, time slot, and team size below to schedule a direct onboarding call.</p>'
   },
@@ -461,11 +461,11 @@ const SEED_PAGES = [
     slug: 'privacy-policy',
     title: 'Privacy Policy',
     pageType: 'legal',
-    summary: 'How VyaparBite collects, stores, isolates, and protects restaurant account and operational data.',
+    summary: 'How RestoKit Pos collects, stores, isolates, and protects restaurant account and operational data.',
     heroEyebrow: 'Legal Documentation',
-    heroSubtitle: 'Effective Date: 1 December 2026 · Applies to VyaparBite public website and POS platform.',
-    seoTitle: 'Privacy Policy — VyaparBite Restaurant POS',
-    metaDescription: 'Read VyaparBite Hospitality Technologies privacy policy detailing data isolation, security controls, and user rights.',
+    heroSubtitle: 'Effective Date: 1 December 2026 · Applies to RestoKit Pos public website and POS platform.',
+    seoTitle: 'Privacy Policy — RestoKit Pos',
+    metaDescription: 'Read RestoKit Pos privacy policy detailing data isolation, security controls, and user rights.',
     sortOrder: 21,
     contentHtml: `
       <h2>1. Information We Collect</h2>
@@ -482,21 +482,21 @@ const SEED_PAGES = [
     slug: 'terms-and-conditions',
     title: 'Terms and Conditions',
     pageType: 'legal',
-    summary: 'Terms governing use of the VyaparBite website, restaurant POS platform, and subscription plans.',
+    summary: 'Terms governing use of the RestoKit Pos website, restaurant POS platform, and subscription plans.',
     heroEyebrow: 'Legal Documentation',
     heroSubtitle: 'Effective Date: 1 December 2026',
-    seoTitle: 'Terms and Conditions — VyaparBite Restaurant POS',
-    metaDescription: 'Review the terms and conditions governing subscription plans, billing accuracy, and acceptable use of VyaparBite POS.',
+    seoTitle: 'Terms and Conditions — RestoKit Pos',
+    metaDescription: 'Review the terms and conditions governing subscription plans, billing accuracy, and acceptable use of RestoKit Pos.',
     sortOrder: 22,
     contentHtml: `
       <h2>1. Platform Access &amp; Accounts</h2>
       <p>Account owners are responsible for safeguarding administrator credentials and assigning accurate role permissions to cashiers, captains, managers, and kitchen staff.</p>
       <h2>2. GST &amp; Regulatory Verification</h2>
-      <p>VyaparBite provides flexible GST rates, CGST/SGST/IGST calculations, and invoice numbering templates configurable by each business. Restaurant owners must verify tax rates, HSN codes, and statutory compliance with a qualified Chartered Accountant.</p>
+      <p>RestoKit Pos provides flexible GST rates, CGST/SGST/IGST calculations, and invoice numbering templates configurable by each business. Restaurant owners must verify tax rates, HSN codes, and statutory compliance with a qualified Chartered Accountant.</p>
       <h2>3. Subscriptions &amp; Plan Limits</h2>
       <p>Subscription plans specify user, branch, dining table, and monthly order capacities. Exceeding limits prompts plan upgrade; grace periods apply before workspace restrictions take effect.</p>
       <h2>4. Limitation of Liability</h2>
-      <p>While we maintain high reliability, VyaparBite is provided on a commercially reasonable availability basis without liability for indirect business losses arising from local power, network, or hardware outages.</p>
+      <p>While we maintain high reliability, RestoKit Pos is provided on a commercially reasonable availability basis without liability for indirect business losses arising from local power, network, or hardware outages.</p>
     `
   },
   {
@@ -506,12 +506,12 @@ const SEED_PAGES = [
     summary: 'How essential session cookies and theme preference cookies operate across our platform.',
     heroEyebrow: 'Legal Documentation',
     heroSubtitle: 'Effective Date: 1 December 2026',
-    seoTitle: 'Cookie Policy — VyaparBite Restaurant POS',
-    metaDescription: 'Learn how VyaparBite uses strictly necessary authentication and display preference cookies without third-party ad tracking.',
+    seoTitle: 'Cookie Policy — RestoKit Pos',
+    metaDescription: 'Learn how RestoKit Pos uses strictly necessary authentication and display preference cookies without third-party ad tracking.',
     sortOrder: 23,
     contentHtml: `
       <h2>1. Strictly Necessary Cookies</h2>
-      <p>VyaparBite uses secure HTTP-only session cookies to maintain authenticated POS and Super Admin sessions cleanly and protect against unauthorized token access.</p>
+      <p>RestoKit Pos uses secure HTTP-only session cookies to maintain authenticated POS and Super Admin sessions cleanly and protect against unauthorized token access.</p>
       <h2>2. Interface Preferences</h2>
       <p>We store light or dark theme preferences cleanly so pages render comfortably in bright dining counters or dim evening bars without flash.</p>
       <h2>3. Managing Cookies</h2>
@@ -525,8 +525,8 @@ const SEED_PAGES = [
     summary: 'Guidelines for restaurant subscription renewals, plan downgrades, and refund eligibility.',
     heroEyebrow: 'Legal Documentation',
     heroSubtitle: 'Effective Date: 1 December 2026',
-    seoTitle: 'Refund and Cancellation Policy — VyaparBite Restaurant POS',
-    metaDescription: 'Understand subscription cancellation windows, trial periods, and refund processing timelines at VyaparBite.',
+    seoTitle: 'Refund and Cancellation Policy — RestoKit Pos',
+    metaDescription: 'Understand subscription cancellation windows, trial periods, and refund processing timelines at RestoKit Pos.',
     sortOrder: 24,
     contentHtml: `
       <h2>1. Free Trial Period</h2>
@@ -544,12 +544,12 @@ const SEED_PAGES = [
     summary: 'Important notices regarding restaurant tax filings, hardware compatibility, and operational responsibility.',
     heroEyebrow: 'Legal Documentation',
     heroSubtitle: 'Effective Date: 1 December 2026',
-    seoTitle: 'Disclaimer — VyaparBite Restaurant POS',
+    seoTitle: 'Disclaimer — RestoKit Pos',
     metaDescription: 'Legal disclaimer clarifying tax calculation responsibility and third-party printer compatibility.',
     sortOrder: 25,
     contentHtml: `
       <h2>Tax &amp; Accounting Notice</h2>
-      <p>VyaparBite generates invoices, GST breakdowns, and reports based strictly on menu tax slabs, HSN settings, and pricing rules entered by your restaurant. VyaparBite is not a chartered accountancy or government GST portal filing service; businesses should consult tax advisors before submitting statutory returns.</p>
+      <p>RestoKit Pos generates invoices, GST breakdowns, and reports based strictly on menu tax slabs, HSN settings, and pricing rules entered by your restaurant. RestoKit Pos is not a chartered accountancy or government GST portal filing service; businesses should consult tax advisors before submitting statutory returns.</p>
       <h2>Hardware &amp; Network Connectivity</h2>
       <p>Printing depends on OS drivers and thermal hardware supplied by the restaurant. Always verify sample 58mm, 80mm, and A4 test prints during onboarding.</p>
     `
@@ -561,12 +561,12 @@ const SEED_PAGES = [
     summary: 'Instant digital provisioning timelines and hardware guidance (no physical courier dispatch required for software).',
     heroEyebrow: 'Legal Documentation',
     heroSubtitle: 'Effective Date: 1 December 2026',
-    seoTitle: 'Shipping and Delivery Policy — VyaparBite Restaurant POS',
-    metaDescription: 'Details on digital cloud activation timelines for VyaparBite software subscriptions.',
+    seoTitle: 'Shipping and Delivery Policy — RestoKit Pos',
+    metaDescription: 'Details on digital cloud activation timelines for RestoKit Pos software subscriptions.',
     sortOrder: 26,
     contentHtml: `
       <h2>Digital Account Activation</h2>
-      <p>VyaparBite Restaurant POS is a digitally delivered cloud software platform. Upon registration or subscription confirmation, tenant workspaces and login credentials are provisioned immediately within minutes—no physical shipping charges or courier delays apply.</p>
+      <p>RestoKit Pos is a digitally delivered cloud software platform. Upon registration or subscription confirmation, tenant workspaces and login credentials are provisioned immediately within minutes—no physical shipping charges or courier delays apply.</p>
       <h2>Optional Onboarding Assistance</h2>
       <p>Menu CSV setup and remote thermal printer calibration sessions are delivered online according to the scheduled meeting slot selected by your team.</p>
     `
@@ -578,8 +578,8 @@ const SEED_PAGES = [
     summary: 'Security standards, prohibited conduct, and responsible platform usage guidelines.',
     heroEyebrow: 'Legal Documentation',
     heroSubtitle: 'Effective Date: 1 December 2026',
-    seoTitle: 'Acceptable Use Policy — VyaparBite Restaurant POS',
-    metaDescription: 'Permitted and prohibited uses of VyaparBite POS terminals, APIs, file uploads, and public forms.',
+    seoTitle: 'Acceptable Use Policy — RestoKit Pos',
+    metaDescription: 'Permitted and prohibited uses of RestoKit Pos terminals, APIs, file uploads, and public forms.',
     sortOrder: 27,
     contentHtml: `
       <h2>Responsible Platform Conduct</h2>
@@ -595,12 +595,12 @@ const SEED_PAGES = [
     summary: 'Data controller and processor responsibilities for restaurant guest CRM and employee records.',
     heroEyebrow: 'Legal Documentation',
     heroSubtitle: 'Effective Date: 1 December 2026',
-    seoTitle: 'Data Processing Policy — VyaparBite Restaurant POS',
-    metaDescription: 'Technical and organizational safeguards governing personal data processed within VyaparBite.',
+    seoTitle: 'Data Processing Policy — RestoKit Pos',
+    metaDescription: 'Technical and organizational safeguards governing personal data processed within RestoKit Pos.',
     sortOrder: 28,
     contentHtml: `
       <h2>1. Roles &amp; Scope</h2>
-      <p>Each registered restaurant remains the Data Controller for its customer CRM contacts, order records, and employee biodata profiles. VyaparBite processes this information solely on the tenant’s instructions via the POS and Admin applications.</p>
+      <p>Each registered restaurant remains the Data Controller for its customer CRM contacts, order records, and employee biodata profiles. RestoKit Pos processes this information solely on the tenant’s instructions via the POS and Admin applications.</p>
       <h2>2. Security Measures</h2>
       <p>Technical safeguards include tenant-scoped Row Level Security, role-based access permissions, sanitized HTML outputs, encrypted session credentials, and immutable financial invoice records.</p>
     `
@@ -634,13 +634,13 @@ const SEED_BLOG_POSTS = [
     readingTimeMinutes: 5,
     isFeatured: true,
     tags: ['kot-kds', 'late-night-shifts'],
-    seoTitle: 'Prevent Midnight KOT Resets in 6 PM – 3 AM Restaurants | VyaparBite',
+    seoTitle: 'Prevent Midnight KOT Resets in 6 PM – 3 AM Restaurants | RestoKit Pos',
     metaDescription: 'Configure overnight business-day cutoffs cleanly so KOT and Order token numbers stay unified through late-night dinner and bar rushes.',
     contentHtml: `
       <h2>The 12:00 AM Problem in Indian Nightlife &amp; Late Dining</h2>
       <p>Across Bengaluru, Mumbai, Delhi NCR, and Pune, late-night cafes, dhabas, and dining lounges commonly serve from 6:00 PM until 3:00 AM. Standard software tied to raw calendar dates resets KOT and Order numbers right at midnight—suddenly creating two #1 tickets during the busiest rush.</p>
       <h2>Dual Numbering: Daily Main Ticket + Continuous Running Serial</h2>
-      <p>VyaparBite solves this permanently with two synchronized mechanics:</p>
+      <p>RestoKit Pos solves this permanently with two synchronized mechanics:</p>
       <ul>
         <li><strong>Configurable Business-Day Cutoff:</strong> Set opening time (18:00), closing time (03:00), and reset cutoff (04:00 AM IST). Any order placed at 1:45 AM stays seamlessly on the same business shift.</li>
         <li><strong>Always-Unique Lifetime Serial (#1, #2, #3...):</strong> Even as daily KOTs reset to 1 each morning/afternoon, every order and KOT carries a day-independent serial for unambiguous audit lookup.</li>
@@ -659,7 +659,7 @@ const SEED_BLOG_POSTS = [
     isFeatured: false,
     tags: ['gst-billing'],
     seoTitle: 'GST Included vs Excluded vs Product-Wise Guide for Indian Restaurants',
-    metaDescription: 'Learn how 5% restaurant GST, MRP-inclusive packaged beverages, and HSN 996331 invoices work smoothly in VyaparBite POS.',
+    metaDescription: 'Learn how 5% restaurant GST, MRP-inclusive packaged beverages, and HSN 996331 invoices work smoothly in RestoKit Pos.',
     contentHtml: `
       <h2>Choosing the Right Menu Pricing Mode</h2>
       <p>Most QSR counters prefer displaying round menu prices (e.g., ₹200 inclusive of 5% GST) so walk-in customers pay exact change. Fine dining venues often apply 5% GST on top of base menu prices.</p>
@@ -671,13 +671,13 @@ const SEED_BLOG_POSTS = [
     slug: 'customer-360-hold-order-ledgers-and-staff-biodata-pdfs',
     title: 'Introducing Customer 360 Hold Ledgers & Printable Staff Biodata Sheets',
     excerpt: 'Track repeat guest top dishes, clear held bills effortlessly across date ranges, and export HR-ready A4 staff biodata PDFs.',
-    authorName: 'VyaparBite Product Team',
+    authorName: 'RestoKit Pos Product Team',
     authorRole: 'Product & Design',
     readingTimeMinutes: 4,
     isFeatured: false,
     tags: ['customer-crm', 'thermal-printing'],
-    seoTitle: 'Customer 360 Hold Ledgers & Staff Biodata PDFs | VyaparBite Update',
-    metaDescription: 'Explore VyaparBite latest upgrades: hold payment settlement by date range, Customer Activity Timelines, and 1:1 cropped Staff Biodata PDFs.',
+    seoTitle: 'Customer 360 Hold Ledgers & Staff Biodata PDFs | RestoKit Pos Update',
+    metaDescription: 'Explore RestoKit Pos latest upgrades: hold payment settlement by date range, Customer Activity Timelines, and 1:1 cropped Staff Biodata PDFs.',
     contentHtml: `
       <h2>Clear Hold Bills Faster While Turning Tables</h2>
       <p>Waitstaff no longer need to keep a table blocked while regular corporate guests settle bills at reception later. Choose <strong>Hold &amp; Free Table</strong> at checkout and settle one or multiple pending hold bills together inside Customer 360.</p>
@@ -696,7 +696,7 @@ const SEED_BLOG_POSTS = [
     isFeatured: false,
     tags: ['thermal-printing', 'cafe-qsr'],
     seoTitle: '58mm & 80mm Thermal Receipt Setup Guide for Restaurants',
-    metaDescription: 'Best practices for configuring header branding, station KOT slips, reprint watermarks, and paper widths in VyaparBite.',
+    metaDescription: 'Best practices for configuring header branding, station KOT slips, reprint watermarks, and paper widths in RestoKit Pos.',
     contentHtml: `
       <h2>Separate Layouts for Chefs vs Guests</h2>
       <p>Kitchen tickets never need GST breakdowns or rupee totals—they need bold dish names, variant pills, modifiers, table numbers, and clear item notes. Keeping KOT layouts focused eliminates plating delays.</p>
@@ -710,7 +710,7 @@ const SEED_TESTIMONIALS = [
     authorRole: 'Founder & Managing Partner',
     companyName: 'Spice Garden Kitchen',
     city: 'Bengaluru',
-    quote: 'Moving our 28-table hall to VyaparBite cut weekend billing bottlenecks immediately. Station KOTs reach Tandoor and Bar separately without extra clicks, and our CA loves the clean HSN 996331 reports.',
+    quote: 'Moving our 28-table hall to RestoKit Pos cut weekend billing bottlenecks immediately. Station KOTs reach Tandoor and Bar separately without extra clicks, and our CA loves the clean HSN 996331 reports.',
     rating: 5,
     sortOrder: 1
   },
@@ -764,7 +764,7 @@ const SEED_TESTIMONIALS = [
 const SEED_FAQS = [
   {
     category: 'GST & Billing',
-    question: 'Does VyaparBite support both 5% non-AC/standard GST and item-wise MRP/GST slabs?',
+    question: 'Does RestoKit Pos support both 5% non-AC/standard GST and item-wise MRP/GST slabs?',
     answer: 'Yes. In Settings -> GST & Billing Rules you can configure multiple tax slabs (0%, 5%, 18%, 40%), switch between Intra-State (CGST + SGST) and Inter-State (IGST), and manage Product-Wise Included or Excluded GST on each dish.',
     sortOrder: 1
   },
@@ -776,8 +776,8 @@ const SEED_FAQS = [
   },
   {
     category: 'Printing & Hardware',
-    question: 'Which printers work with VyaparBite Restaurant POS?',
-    answer: 'VyaparBite formats receipts natively for 58mm thermal, 80mm thermal, and A4 sheets directly through standard desktop and tablet printer drivers—no proprietary thermal bridge licensing required.',
+    question: 'Which printers work with RestoKit Pos?',
+    answer: 'RestoKit Pos formats receipts natively for 58mm thermal, 80mm thermal, and A4 sheets directly through standard desktop and tablet printer drivers—no proprietary thermal bridge licensing required.',
     sortOrder: 3
   },
   {

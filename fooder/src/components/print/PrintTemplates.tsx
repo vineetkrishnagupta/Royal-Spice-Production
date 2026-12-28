@@ -396,8 +396,10 @@ export function PrintPreviewModal({
             {Number(data.due_amount || 0) > 0 && (
               <div className="text-rose-700 font-semibold">
                 Due: {formatInr(data.due_amount)}
-                {data.is_payment_held
+                {data.is_payment_held && Number(data.paid_amount || 0) <= 0.009
                   ? ` · On Hold${data.payment_hold_note ? ` (${data.payment_hold_note})` : ''}`
+                  : Number(data.paid_amount || 0) > 0.009
+                  ? ' · Partially Paid'
                   : ' · Pending'}
               </div>
             )}

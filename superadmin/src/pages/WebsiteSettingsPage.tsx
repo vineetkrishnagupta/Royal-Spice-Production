@@ -970,7 +970,7 @@ export function WebsiteSettingsPage() {
                 onChange={(e) =>
                   setForm({ ...form, defaultSeo: { ...form.defaultSeo, siteUrl: e.target.value } })
                 }
-                placeholder="https://vyaparbite.com"
+                placeholder="https://restokitpos.com"
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono bg-white"
               />
             </div>
@@ -1019,7 +1019,7 @@ export function WebsiteSettingsPage() {
                       defaultSeo: { ...form.defaultSeo, twitterHandle: e.target.value }
                     })
                   }
-                  placeholder="@vyaparbite"
+                  placeholder="@restokitpos"
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
                 />
               </div>

@@ -507,6 +507,10 @@ export async function createOfficialOrderInTx(
 export async function fetchHydratedOrder(client: PoolClient, tenantId: string, orderId: string) {
   const ordRes = await client.query(
     `SELECT o.*, dt.table_number, dt.floor_section, b.name AS branch_name,
+            EXISTS (
+              SELECT 1 FROM dining_tables adt
+              WHERE adt.active_order_id = o.id AND adt.tenant_id = o.tenant_id
+            ) AS has_active_table,
             c.tags AS customer_tags,
             u.full_name AS created_by_name,
             cu.full_name AS cancelled_by_name
@@ -573,7 +577,12 @@ export async function fetchHydratedOrder(client: PoolClient, tenantId: string, o
             o.payment_hold_note,
             o.payment_held_at,
             o.table_id,
-            o.status AS order_status
+            o.status AS order_status,
+            EXISTS (
+              SELECT 1 FROM dining_tables adt
+              WHERE adt.active_order_id = o.id AND adt.tenant_id = o.tenant_id
+            ) AS has_active_table,
+            (SELECT COALESCE(SUM(rf.amount), 0) FROM refunds rf WHERE rf.invoice_id = i.id AND rf.tenant_id = i.tenant_id) AS refunded_total
      FROM invoices i
      JOIN orders o ON o.id = i.order_id AND o.tenant_id = i.tenant_id
      WHERE i.order_id = $1 AND i.tenant_id = $2

@@ -13,15 +13,15 @@ describe('Website CMS HTML Sanitizer, JSON-LD Validator & Defaults', () => {
   it('sanitizes dangerous scripts, event handlers, and javascript URIs while preserving rich text', () => {
     const dirty = `
       <h2>Terms Overview</h2>
-      <p onclick="alert(1)">Welcome to <strong>VyaparBite</strong>.</p>
+      <p onclick="alert(1)">Welcome to <strong>RestoKit Pos</strong>.</p>
       <script>fetch("https://evil.test")</script>
       <iframe src="https://evil.test"></iframe>
       <a href="javascript:alert(2)" target="_blank">Bad Link</a>
-      <a href="https://vyaparbite.com/pricing" target="_blank">Pricing</a>
+      <a href="https://restokitpos.com/pricing" target="_blank">Pricing</a>
     `;
     const clean = sanitizeHtmlContent(dirty);
     expect(clean).toContain('<h2>Terms Overview</h2>');
-    expect(clean).toContain('<strong>VyaparBite</strong>');
+    expect(clean).toContain('<strong>RestoKit Pos</strong>');
     expect(clean).not.toContain('<script');
     expect(clean).not.toContain('<iframe');
     expect(clean).not.toContain('onclick=');

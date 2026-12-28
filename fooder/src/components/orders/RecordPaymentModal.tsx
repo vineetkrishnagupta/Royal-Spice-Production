@@ -129,7 +129,16 @@ export function RecordPaymentModal({
   const grandTotal = Number(invoice?.grand_total ?? 0);
   const dueAmount = Number(invoice?.due_amount ?? invoice?.grand_total ?? 0);
   const alreadyPaid = Math.max(0, grandTotal - dueAmount);
-  const canHoldPay = allowHold && canPartialPay && !invoice?.is_payment_held && dueAmount > 0.01;
+  const isPartiallyPaid =
+    alreadyPaid > 0.01 ||
+    invoice?.status === 'partially_paid' ||
+    invoice?.order_status === 'partially_paid';
+  const canHoldPay =
+    allowHold &&
+    canPartialPay &&
+    !invoice?.is_payment_held &&
+    !isPartiallyPaid &&
+    dueAmount > 0.01;
   const effectivePayMode: 'single' | 'split' | 'hold' =
     !canHoldPay && payMode === 'hold'
       ? 'single'
@@ -138,7 +147,11 @@ export function RecordPaymentModal({
       : payMode;
   const isDineInTableAttached = Boolean(
     invoice?.order_type === 'dine_in' &&
-      (hasActiveTable !== undefined ? hasActiveTable : Boolean(invoice?.table_number_snapshot))
+      (invoice?.has_active_table !== undefined
+        ? invoice.has_active_table
+        : hasActiveTable !== undefined
+        ? hasActiveTable
+        : Boolean(invoice?.table_number_snapshot))
   );
 
   useEffect(() => {
@@ -239,7 +252,7 @@ export function RecordPaymentModal({
       return;
     }
 
-    const shouldHoldRem = isPartialAttempt && (releaseTableOnPartial || Boolean(holdNote.trim()) || !isDineInTableAttached);
+    const shouldHoldRem = isPartialAttempt && isDineInTableAttached && releaseTableOnPartial;
     const shouldRelease = isPartialAttempt && isDineInTableAttached && releaseTableOnPartial;
 
     setSubmitting(true);
@@ -250,7 +263,7 @@ export function RecordPaymentModal({
           invoiceId: invoice.id,
           idempotencyKey: idempKey,
           holdRemaining: shouldHoldRem,
-          holdNote: holdNote.trim() || null,
+          holdNote: shouldHoldRem ? holdNote.trim() || null : null,
           releaseTable: shouldRelease,
           payments: payloadPayments
         },
@@ -337,17 +350,17 @@ export function RecordPaymentModal({
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                    invoice.is_payment_held
-                      ? 'bg-indigo-100 text-indigo-800'
-                      : alreadyPaid > 0.01
+                    alreadyPaid > 0.01 || invoice.status === 'partially_paid'
                       ? 'bg-amber-100 text-amber-800'
+                      : invoice.is_payment_held
+                      ? 'bg-indigo-100 text-indigo-800'
                       : 'bg-slate-200 text-slate-700'
                   }`}
                 >
-                  {invoice.is_payment_held
-                    ? 'On Hold'
-                    : alreadyPaid > 0.01
+                  {alreadyPaid > 0.01 || invoice.status === 'partially_paid'
                     ? 'Partially Paid'
+                    : invoice.is_payment_held
+                    ? 'On Hold'
                     : 'Pending Payment'}
                 </span>
               </div>
@@ -838,35 +851,31 @@ export function RecordPaymentModal({
             </div>
           )}
 
-          {/* Partial Payment Table Rule & Optional Hold/Free Toggle (when partial payments are enabled) */}
-          {canPartialPay && isPartialAttempt && (
+          {/* Partial Payment Table Rule & Optional Hold/Free Toggle (only when table is still actively occupied) */}
+          {canPartialPay && isPartialAttempt && isDineInTableAttached && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2.5 text-xs">
               <div className="flex items-start justify-between gap-2 text-amber-950">
                 <span className="font-bold">
                   Partial Payment: {formatInr(remainingAfterPay)} will remain due
                 </span>
-                {isDineInTableAttached && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/80 border border-amber-200 text-amber-900 shrink-0">
-                    {releaseTableOnPartial ? 'Table Will Free' : 'Table Stays Occupied'}
-                  </span>
-                )}
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/80 border border-amber-200 text-amber-900 shrink-0">
+                  {releaseTableOnPartial ? 'Table Will Free' : 'Table Stays Occupied'}
+                </span>
               </div>
 
-              {isDineInTableAttached && (
-                <label className="flex items-start gap-2 cursor-pointer text-amber-900 select-none">
-                  <input
-                    type="checkbox"
-                    checked={releaseTableOnPartial}
-                    onChange={(e) => setReleaseTableOnPartial(e.target.checked)}
-                    className="mt-0.5 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
-                  />
-                  <span>
-                    <strong>Hold remaining balance &amp; free Table</strong> (check only if guest has vacated the table)
-                  </span>
-                </label>
-              )}
+              <label className="flex items-start gap-2 cursor-pointer text-amber-900 select-none">
+                <input
+                  type="checkbox"
+                  checked={releaseTableOnPartial}
+                  onChange={(e) => setReleaseTableOnPartial(e.target.checked)}
+                  className="mt-0.5 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                />
+                <span>
+                  <strong>Hold remaining balance &amp; free Table</strong> (check only if guest has vacated the table)
+                </span>
+              </label>
 
-              {(releaseTableOnPartial || !isDineInTableAttached) && (
+              {releaseTableOnPartial && (
                 <input
                   type="text"
                   maxLength={250}

@@ -115,7 +115,7 @@ export function SeoSchemaFields({
             type="text"
             value={value.canonicalUrl}
             onChange={(e) => onChange({ ...value, canonicalUrl: e.target.value })}
-            placeholder="https://vyaparbite.com/features"
+            placeholder="https://restokitpos.com/features"
             className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
           />
         </div>

@@ -64,6 +64,15 @@ export function KitchenDisplayPage() {
   const [completedTickets, setCompletedTickets] = useState<any[]>(
     () => api.peek<any[]>('/kot?status=completed&limit=50&posVisibleOnly=true') || []
   );
+  const [configuredStations, setConfiguredStations] = useState<string[]>(() => {
+    const cached =
+      api.peek<any[]>('/menu/kitchen-stations?activeOnly=true') ||
+      api.peek<any[]>('/menu/kitchen-stations') ||
+      [];
+    return cached
+      .filter((st) => st && st.name && st.is_active !== false)
+      .map((st) => String(st.name));
+  });
   const [loading, setLoading] = useState(() => !api.peek<any[]>(initialActiveKey));
   const [refreshing, setRefreshing] = useState(false);
   const [printTicket, setPrintTicket] = useState<any>(null);
@@ -80,7 +89,7 @@ export function KitchenDisplayPage() {
 
   const [orderTypeFilter, setOrderTypeFilter] = useState<KdsOrderTypeFilter>('all');
   const [statusFilter, setStatusFilter] = useState<KdsStatusFilter>('active');
-  const [stationFilter, setStationFilter] = useState('');
+  const stationFilter = searchParams.get('station') || '';
   const [search, setSearch] = useState('');
 
   const handleSetViewMode = (mode: KdsViewMode) => {
@@ -89,16 +98,35 @@ export function KitchenDisplayPage() {
     setSearchParams(next, { replace: true });
   };
 
+  const handleSetStationFilter = (station: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (station) {
+      next.set('station', station);
+    } else {
+      next.delete('station');
+    }
+    setSearchParams(next, { replace: true });
+  };
+
   const loadKots = async (manual = false, forceRefresh = manual) => {
     if (manual) setRefreshing(true);
     try {
       const opts = forceRefresh ? { forceRefresh: true } : { staleTimeMs: 4_000 };
-      const [activeData, completedData] = await Promise.all([
+      const stationOpts = forceRefresh ? { forceRefresh: true } : { staleTimeMs: 30_000 };
+      const [activeData, completedData, stationRows] = await Promise.all([
         api.get<any[]>(buildKotQuery('activeOnly=true'), opts),
-        api.get<any[]>(buildKotQuery('status=completed&limit=50'), opts).catch(() => [])
+        api.get<any[]>(buildKotQuery('status=completed&limit=50'), opts).catch(() => []),
+        api.get<any[]>('/menu/kitchen-stations?activeOnly=true', stationOpts).catch(() => null)
       ]);
       setTickets(activeData || []);
       setCompletedTickets(completedData || []);
+      if (Array.isArray(stationRows)) {
+        setConfiguredStations(
+          stationRows
+            .filter((st) => st && st.name && st.is_active !== false)
+            .map((st) => String(st.name))
+        );
+      }
       setNowMs(Date.now());
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to load kitchen tickets', 'error');
@@ -147,8 +175,10 @@ export function KitchenDisplayPage() {
 
   const stations = useMemo(() => {
     const all = [...tickets, ...completedTickets];
-    return Array.from(new Set(all.map((t) => t.station_name).filter(Boolean))).sort();
-  }, [tickets, completedTickets]);
+    return Array.from(
+      new Set([...configuredStations, ...all.map((t) => t.station_name).filter(Boolean)])
+    ).sort((a, b) => a.localeCompare(b));
+  }, [configuredStations, tickets, completedTickets]);
 
   // Apply station, search, and orderType filters uniformly
   const applyNonStatusFilters = useMemo(() => {
@@ -219,7 +249,7 @@ export function KitchenDisplayPage() {
   const resetFilters = () => {
     setOrderTypeFilter('all');
     setStatusFilter('active');
-    setStationFilter('');
+    handleSetStationFilter('');
     setSearch('');
     setDateRange({ from: '', to: '' });
   };
@@ -232,7 +262,7 @@ export function KitchenDisplayPage() {
           <Select
             size="sm"
             value={stationFilter}
-            onChange={(val) => setStationFilter(val)}
+            onChange={(val) => handleSetStationFilter(val)}
             ariaLabel="Filter by kitchen station"
             className="w-44 shrink-0"
             buttonClassName="min-h-[40px] text-xs font-semibold"

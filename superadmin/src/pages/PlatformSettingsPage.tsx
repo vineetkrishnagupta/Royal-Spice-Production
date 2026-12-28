@@ -23,7 +23,7 @@ export function PlatformSettingsPage() {
     gracePeriodDays: '7',
     requireEmailOnRegistration: false,
     allowSelfRegistration: true,
-    platformName: 'VyaparBite Restaurant POS',
+    platformName: 'RestoKit Pos',
     supportEmail: 'support@example.com'
   });
   const [pwForm, setPwForm] = useState({
@@ -55,7 +55,7 @@ export function PlatformSettingsPage() {
         gracePeriodDays: String(map.get('grace_period_days')?.days ?? 7),
         requireEmailOnRegistration: Boolean(map.get('registration')?.requireEmail),
         allowSelfRegistration: map.get('registration')?.allowSelfRegistration !== false,
-        platformName: map.get('platform_branding')?.name || 'VyaparBite Restaurant POS',
+        platformName: map.get('platform_branding')?.name || 'RestoKit Pos',
         supportEmail: map.get('platform_branding')?.supportEmail || 'support@example.com'
       });
       setAuditLogs(logsRes.items || []);

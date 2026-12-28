@@ -156,7 +156,8 @@ export function OrderDetailsPage() {
         is_payment_held: invoice.is_payment_held ?? order.is_payment_held,
         payment_hold_note: invoice.payment_hold_note ?? order.payment_hold_note,
         payment_held_at: invoice.payment_held_at ?? order.payment_held_at,
-        table_id: invoice.table_id ?? order.table_id
+        table_id: invoice.table_id ?? order.table_id,
+        has_active_table: invoice.has_active_table ?? order.has_active_table
       });
       return;
     }
@@ -275,7 +276,8 @@ export function OrderDetailsPage() {
   const refundableBalance = Math.max(0, Number(order?.paid_amount || 0) - totalRefunded);
   const isOrderHeld =
     Boolean(order?.is_payment_held) &&
-    ['billed', 'partially_paid'].includes(order?.status || '') &&
+    order?.status === 'billed' &&
+    Number(order?.paid_amount || 0) <= 0.009 &&
     Number(order?.due_amount || 0) > 0;
   const canCancelOrder =
     Boolean(order && order.status !== 'cancelled') &&
@@ -462,7 +464,7 @@ export function OrderDetailsPage() {
                     <span className="hidden 2xl:inline">Record Payment</span>
                   </button>
                 )}
-                {activeInvoice && canRefund && refundableBalance > 0.009 && (
+                {activeInvoice && canRefund && !canCancelOrder && refundableBalance > 0.009 && (
                   <button
                     type="button"
                     onClick={() => handleOpenRefund(activeInvoice.id)}
@@ -1250,16 +1252,22 @@ export function OrderDetailsPage() {
                                     <span className="hidden sm:inline">Bill</span>
                                   </button>
                                 )}
-                                {canRefund && inv.status !== 'void' && invRefundable > 0 && (
+                                {inv.status !== 'void' &&
+                                  invRefundable > 0 &&
+                                  (canCancelOrder || canRefund) && (
                                   <button
                                     type="button"
-                                    onClick={() => handleOpenRefund(inv.id)}
-                                    title="Issue Refund"
-                                    aria-label="Issue Refund"
+                                    onClick={() =>
+                                      canCancelOrder ? setCancelOrderOpen(true) : handleOpenRefund(inv.id)
+                                    }
+                                    title={canCancelOrder ? 'Cancel & Refund' : 'Issue Refund'}
+                                    aria-label={canCancelOrder ? 'Cancel & Refund' : 'Issue Refund'}
                                     className="inline-flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-semibold"
                                   >
                                     <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                                    <span className="hidden sm:inline">Refund</span>
+                                    <span className="hidden sm:inline">
+                                      {canCancelOrder ? 'Cancel & Refund' : 'Refund'}
+                                    </span>
                                   </button>
                                 )}
                               </div>
@@ -1608,8 +1616,12 @@ export function OrderDetailsPage() {
 
       <RecordPaymentModal
         invoice={paymentTarget}
-        allowHold={!order?.is_payment_held}
-        hasActiveTable={Boolean(order?.table_id)}
+        allowHold={
+          !order?.is_payment_held &&
+          order?.status !== 'partially_paid' &&
+          Number(order?.paid_amount || 0) <= 0.009
+        }
+        hasActiveTable={Boolean(order?.has_active_table)}
         enableSplitPayments={publicConfig?.features.enableSplitPayments !== false}
         onClose={() => setPaymentTarget(null)}
         onPreviewBill={(inv) => setPrintState({ open: true, docType: 'invoice', data: inv })}

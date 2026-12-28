@@ -18,6 +18,10 @@ export async function fetchHydratedInvoice(
             o.delivery_address, o.order_notes, o.discount_reason,
             o.is_payment_held, o.payment_hold_note, o.payment_held_at, o.table_id,
             o.status AS order_status,
+            EXISTS (
+              SELECT 1 FROM dining_tables dt
+              WHERE dt.active_order_id = o.id AND dt.tenant_id = o.tenant_id
+            ) AS has_active_table,
             (SELECT COALESCE(SUM(r.amount), 0) FROM refunds r WHERE r.invoice_id = i.id) AS refunded_total
      FROM invoices i
      JOIN orders o ON o.id = i.order_id
@@ -348,8 +352,12 @@ export async function applyInvoicePayment(
   );
   const inv = invRes.rows[0];
   if (!inv) throw new NotFoundError('Invoice not found');
-  if (['void', 'refunded', 'paid'].includes(inv.status)) {
+  const currentDue = new Decimal(inv.due_amount);
+  if (inv.status === 'void' || inv.status === 'paid') {
     throw new ConflictError(`Invoice is already ${inv.status}`);
+  }
+  if (inv.status === 'refunded' && currentDue.lte(new Decimal('0.01'))) {
+    throw new ConflictError('Invoice is already refunded');
   }
 
   const settingsRes = await client.query<{
@@ -371,7 +379,6 @@ export async function applyInvoicePayment(
     totalBatch = totalBatch.plus(new Decimal(p.amount).toDecimalPlaces(2, Decimal.ROUND_HALF_UP));
   }
 
-  const currentDue = new Decimal(inv.due_amount);
   if (totalBatch.gt(currentDue.plus(new Decimal('0.01')))) {
     throw new BadRequestError(
       `Payment total (₹${totalBatch.toFixed(2)}) exceeds due balance (₹${currentDue.toFixed(2)})`
@@ -427,10 +434,10 @@ export async function applyInvoicePayment(
          due_amount = $2,
          status = $3,
          closed_at = CASE WHEN $4 THEN NOW() ELSE closed_at END,
-         is_payment_held = CASE WHEN $4 THEN FALSE WHEN $7 THEN TRUE ELSE is_payment_held END,
-         payment_hold_note = CASE WHEN $4 THEN NULL WHEN $7 THEN COALESCE($8, payment_hold_note) ELSE payment_hold_note END,
-         payment_held_at = CASE WHEN $4 THEN NULL WHEN $7 THEN NOW() ELSE payment_held_at END,
-         payment_held_by_user_id = CASE WHEN $4 THEN NULL WHEN $7 THEN $9 ELSE payment_held_by_user_id END
+         is_payment_held = CASE WHEN $4 THEN FALSE WHEN $7 THEN TRUE ELSE FALSE END,
+         payment_hold_note = CASE WHEN $4 THEN NULL::text WHEN $7 THEN COALESCE($8::text, payment_hold_note) ELSE NULL::text END,
+         payment_held_at = CASE WHEN $4 THEN NULL::timestamptz WHEN $7 THEN NOW() ELSE NULL::timestamptz END,
+         payment_held_by_user_id = CASE WHEN $4 THEN NULL::uuid WHEN $7 THEN $9::uuid ELSE NULL::uuid END
      WHERE id = $5 AND tenant_id = $6`,
     [
       nextPaid.toFixed(2),

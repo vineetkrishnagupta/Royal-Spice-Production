@@ -10,6 +10,7 @@ import React, {
   useState,
   useSyncExternalStore
 } from 'react';
+import { BrandLogoMark } from './BrandLogo';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -122,7 +123,7 @@ interface AppShellStore {
   clear: (ownerId: string) => void;
 }
 
-function createAppShellStore(initialTitle = 'VyaparBite POS'): AppShellStore {
+function createAppShellStore(initialTitle = 'RestoKit Pos'): AppShellStore {
   let snapshot: ShellSlotsSnapshot = {
     ownerId: null,
     title: initialTitle,
@@ -157,7 +158,7 @@ function createAppShellStore(initialTitle = 'VyaparBite POS'): AppShellStore {
       if (snapshot.ownerId === ownerId) {
         snapshot = {
           ownerId: null,
-          title: 'VyaparBite POS',
+          title: 'RestoKit Pos',
           headerCenter: undefined,
           rightPanel: undefined
         };
@@ -402,7 +403,7 @@ function AppLayoutShellView({
   const backofficeTarget =
     navItems[0]?.to || '/app/dashboard';
 
-  const systemName = publicConfig?.branding?.name || publicConfig?.app.name || 'VyaparBite POS';
+  const systemName = publicConfig?.branding?.name || publicConfig?.app.name || 'RestoKit Pos';
   const fooderName = session?.tenant?.displayName || session?.tenant?.name || systemName;
   const fooderAddress = session?.tenant?.address?.trim() || null;
   const outletName = session?.branchName?.trim() || null;
@@ -672,9 +673,7 @@ function AppLayoutShellView({
                 title={systemName}
                 className={`flex items-center gap-2.5 min-w-0 ${sidebarCollapsed ? 'lg:hidden' : ''}`}
               >
-                <span className="w-8 h-8 rounded-lg bg-orange-600 flex items-center justify-center text-white text-xs font-extrabold shrink-0">
-                  VB
-                </span>
+                <BrandLogoMark className="w-8 h-8" />
                 <span className={`font-bold text-base tracking-tight truncate ${sidebarTheme.headerTitle}`}>
                   {systemName}
                 </span>

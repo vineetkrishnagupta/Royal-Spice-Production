@@ -458,7 +458,7 @@ publicWebsiteRouter.post('/newsletter', publicLeadLimiter, validateBody(Newslett
       success: true,
       data: {
         subscriber: sub,
-        message: 'Subscribed successfully for VyaparBite product updates.'
+        message: 'Subscribed successfully for RestoKit Pos product updates.'
       }
     });
   } catch (err) {

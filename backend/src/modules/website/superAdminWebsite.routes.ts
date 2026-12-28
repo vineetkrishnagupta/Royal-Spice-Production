@@ -632,7 +632,7 @@ const BlogPostSchema = z.object({
   contentHtml: z.string().default(''),
   featuredImageUrl: z.string().trim().max(1000).optional().nullable(),
   featuredImageAlt: z.string().trim().max(220).optional().nullable(),
-  authorName: z.string().trim().min(2).max(120).default('VyaparBite Editorial Team'),
+  authorName: z.string().trim().min(2).max(120).default('RestoKit Pos Editorial Team'),
   authorRole: z.string().trim().max(120).optional().nullable(),
   authorAvatarUrl: z.string().trim().max(1000).optional().nullable(),
   tags: z.array(z.string().trim().toLowerCase()).optional().default([]),

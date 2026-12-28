@@ -80,7 +80,7 @@ export function DashboardPreviewTabs({
               <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
               <span className="ml-2 text-xs font-mono text-slate-400">
-                VyaparBite Workspace · {activeTab.label}
+                RestoKit Pos Workspace · {activeTab.label}
               </span>
             </div>
             <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">

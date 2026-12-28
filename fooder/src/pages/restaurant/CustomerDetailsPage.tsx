@@ -476,7 +476,8 @@ export function CustomerDetailsPage() {
       if (orderStatusFilter === 'hold') {
         const isHeld =
           Boolean(o.is_payment_held) &&
-          ['billed', 'partially_paid'].includes(o.status) &&
+          o.status === 'billed' &&
+          Number(o.paid_amount || 0) <= 0.009 &&
           Number(o.due_amount || 0) > 0;
         if (!isHeld) return false;
       } else if (orderStatusFilter === 'open') {
@@ -1076,7 +1077,10 @@ export function CustomerDetailsPage() {
                     >
                       {o.status?.replace('_', ' ')}
                     </span>
-                    {o.is_payment_held && Number(o.due_amount || 0) > 0 && (
+                    {o.is_payment_held &&
+                      o.status !== 'partially_paid' &&
+                      Number(o.paid_amount || 0) <= 0.009 &&
+                      Number(o.due_amount || 0) > 0 && (
                       <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold uppercase">
                         On Hold
                       </span>
@@ -2276,7 +2280,11 @@ export function CustomerDetailsPage() {
       <RecordPaymentModal
         invoice={paymentTarget}
         enableSplitPayments={publicConfig?.features.enableSplitPayments !== false}
-        allowHold={activeTab !== 'hold'}
+        allowHold={
+          activeTab !== 'hold' &&
+          paymentTarget?.status !== 'partially_paid' &&
+          Number(paymentTarget?.paid_amount || 0) <= 0.009
+        }
         defaultPaymentMethod={session?.tenant?.posSettings?.defaultPaymentMethod || 'upi'}
         onClose={() => setPaymentTarget(null)}
         onPreviewBill={(inv) => setPrintState({ open: true, docType: 'invoice', data: inv })}

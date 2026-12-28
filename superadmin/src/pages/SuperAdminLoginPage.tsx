@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Shield } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
+import { BrandLogoMark } from '../components/ui/BrandLogo';
 import { useAuth } from '../app/AuthContext';
 import { preloadSuperAdminChunk } from '../app/routeLoaders';
 import { api, ApiError } from '../services/api';
@@ -43,13 +44,11 @@ export function SuperAdminLoginPage() {
   };
 
   if (isInitializing || session?.scope === 'super_admin') {
-    const appName = publicConfig?.app.name || 'VyaparBite Super Admin';
+    const appName = publicConfig?.app.name || 'RestoKit Pos Super Admin';
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
         <div className="flex flex-col items-center gap-3.5 rounded-2xl border border-slate-800 bg-slate-900 px-8 py-7 shadow-xl max-w-xs w-full text-center">
-          <div className="w-11 h-11 rounded-2xl bg-orange-600 text-white flex items-center justify-center shadow-sm">
-            <Shield className="w-5 h-5" />
-          </div>
+          <BrandLogoMark className="w-11 h-11" />
           <div className="w-7 h-7 border-[3px] border-orange-500 border-t-transparent rounded-full animate-spin" />
           <div>
             <p className="text-sm font-bold text-white">
@@ -66,11 +65,9 @@ export function SuperAdminLoginPage() {
     <div className="min-h-screen bg-slate-950 flex flex-col justify-center py-12 px-4 sm:px-6">
       <div className="max-w-md w-full mx-auto">
         <div className="text-center mb-6">
-          <div className="w-12 h-12 mx-auto rounded-2xl bg-orange-600 text-white flex items-center justify-center shadow-lg">
-            <Shield className="w-6 h-6" />
-          </div>
+          <BrandLogoMark className="w-12 h-12 mx-auto shadow-lg" />
           <h1 className="mt-4 text-2xl font-bold text-white">
-            {publicConfig?.app.name || 'VyaparBite'} Super Admin
+            {publicConfig?.app.name || 'RestoKit Pos'} Super Admin
           </h1>
           <p className="text-sm text-slate-400 mt-1">
             Platform operator portal — authorized administrators only

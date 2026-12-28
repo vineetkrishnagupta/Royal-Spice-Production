@@ -394,8 +394,9 @@ billingRouter.post(
           branch_id: string;
           invoice_number: string;
           paid_amount: string;
+          due_amount: string;
         }>(
-          `SELECT id, order_id, branch_id, invoice_number, paid_amount FROM invoices WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          `SELECT id, order_id, branch_id, invoice_number, paid_amount, due_amount FROM invoices WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
           [req.body.invoiceId, req.auth!.tenantId]
         );
         const inv = invRes.rows[0];
@@ -431,7 +432,9 @@ billingRouter.post(
         );
 
         const totalRefundedAfter = refundedSoFar.plus(reqAmt);
-        const isInvoiceFullyRefunded = totalRefundedAfter.gte(new Decimal(inv.paid_amount));
+        const isInvoiceFullyRefunded =
+          totalRefundedAfter.gte(new Decimal(inv.paid_amount)) &&
+          new Decimal(inv.due_amount).lte(new Decimal('0.01'));
         if (isInvoiceFullyRefunded) {
           await client.query(`UPDATE invoices SET status = 'refunded' WHERE id = $1 AND tenant_id = $2`, [
             inv.id,

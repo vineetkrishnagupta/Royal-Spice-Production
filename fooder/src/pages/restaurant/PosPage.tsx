@@ -1961,6 +1961,24 @@ export function PosPage() {
     if (collectingOrderId) return;
     setCollectingOrderId(orderId);
     try {
+      // Check for an existing active invoice first so billed/partially_paid/held orders
+      // open payment directly instead of failing in /orders/checkout.
+      const detail = await api.get<any>(`/orders/${orderId}`);
+      if (['paid', 'cancelled'].includes(detail?.status)) {
+        showToast(`Order is already ${String(detail.status).replace('_', ' ')}`, 'error');
+        await loadWorkspace();
+        return;
+      }
+      const existingInv = Array.isArray(detail?.invoices)
+        ? detail.invoices.find((inv: any) => inv.status !== 'void')
+        : null;
+      if (existingInv) {
+        const hydratedInv = await api.get<any>(`/billing/invoices/${existingInv.id}`);
+        setActiveInvoice(hydratedInv);
+        setPayModalOpen(true);
+        return;
+      }
+
       const idempKey = makeCheckoutIdempKey();
       const res = await api.post<{ order: any; kotTickets: any[]; invoice: any }>(
         '/orders/checkout',
@@ -2178,7 +2196,9 @@ export function PosPage() {
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-orange-100 text-orange-800 shrink-0 leading-none">
                     {String(committedOrder.status || '').replace('_', ' ')}
                   </span>
-                  {committedOrder.is_payment_held && (
+                  {committedOrder.is_payment_held &&
+                    committedOrder.status !== 'partially_paid' &&
+                    Number(committedOrder.paid_amount || 0) <= 0.009 && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-800 shrink-0 leading-none">
                       <PauseCircle className="w-3 h-3" /> Hold
                     </span>
@@ -2600,7 +2620,10 @@ export function PosPage() {
                     <div className="flex items-center gap-1.5 font-bold">
                       <PauseCircle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
                       <span>
-                        {selectedOrder.is_payment_held
+                        {selectedOrder.status === 'partially_paid' ||
+                        Number(selectedOrder.paid_amount || 0) > 0.009
+                          ? 'Partially Paid'
+                          : selectedOrder.is_payment_held
                           ? 'Payment On Hold'
                           : 'Partially Paid'}
                       </span>
@@ -3265,7 +3288,7 @@ export function PosPage() {
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,155px),1fr))] sm:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-3 sm:gap-4">
+                      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,170px),1fr))] sm:grid-cols-[repeat(auto-fill,minmax(196px,1fr))] gap-3.5">
                         {tables
                           .filter((t) => (t.floor_section || 'Main Hall') === section)
                           .map((t) => {
@@ -3279,114 +3302,178 @@ export function PosPage() {
                             const linkedOrder = t.active_order_id
                               ? activeOrders.find((o) => o.id === t.active_order_id)
                               : null;
-                            const isHeld = Boolean(linkedOrder?.is_payment_held ?? t.active_order_payment_held);
-                            const isPartial = linkedOrder?.status === 'partially_paid';
+                            const isPartial = linkedOrder?.status === 'partially_paid' || Number(linkedOrder?.paid_amount || 0) > 0.009;
+                            const isHeld =
+                              !isPartial &&
+                              Boolean(linkedOrder?.is_payment_held ?? t.active_order_payment_held);
                             const isBilled = linkedOrder?.status === 'billed';
                             const paidAmt = Number(linkedOrder?.paid_amount || 0);
                             const dueAmt = Number(linkedOrder?.due_amount ?? t.active_order_total ?? 0);
                             const holdNote = linkedOrder?.payment_hold_note || t.active_order_hold_note || '';
                             const useAmberSurface = isOccupied && (isPartial || isHeld);
 
-                            const badgeLabel = isOccupied
+                            const elapsedMins =
+                              isOccupied &&
+                              posSettings?.showTableElapsedTimer !== false &&
+                              linkedOrder?.created_at
+                                ? Math.max(
+                                    1,
+                                    Math.floor(
+                                      (Date.now() - new Date(linkedOrder.created_at).getTime()) / 60000
+                                    )
+                                  )
+                                : 0;
+                            const elapsedLabel =
+                              elapsedMins >= 60
+                                ? `${Math.floor(elapsedMins / 60)}h ${String(elapsedMins % 60).padStart(2, '0')}m`
+                                : `${elapsedMins}m`;
+
+                            const statusLabel = isOccupied
                               ? isHeld
                                 ? 'On Hold'
                                 : isPartial
                                 ? 'Partial'
                                 : isBilled
                                 ? 'Billed'
-                                : 'Occupied'
+                                : 'Running'
                               : hasDraft
                               ? 'Draft'
-                              : t.status;
-                            const badgeStyle = isOccupied
-                              ? isPartial || isHeld
-                                ? 'bg-amber-600 text-white'
-                                : 'bg-rose-600 text-white'
-                              : hasDraft
-                              ? 'bg-slate-900 text-white'
                               : isReserved
-                              ? 'bg-blue-600 text-white'
+                              ? 'Reserved'
                               : isCleaning
-                              ? 'bg-amber-600 text-white'
-                              : 'bg-emerald-100 text-emerald-800';
+                              ? 'Cleaning'
+                              : 'Free';
 
                             const cardSurface = isOccupied
                               ? useAmberSurface
-                                ? 'bg-amber-50/75 border-amber-300 hover:border-amber-500 text-slate-900'
-                                : 'bg-rose-50/80 border-rose-300 hover:border-rose-500 text-slate-900'
+                                ? 'bg-amber-50/90 border-amber-200 hover:bg-amber-100/70 hover:border-amber-300'
+                                : isBilled
+                                ? 'bg-rose-50 border-rose-200 hover:bg-rose-100/75 hover:border-rose-300'
+                                : 'bg-rose-50/60 border-rose-200/90 hover:bg-rose-50 hover:border-rose-300'
                               : hasDraft
-                              ? 'bg-amber-50/60 border-amber-300 hover:border-orange-500 text-slate-900'
+                              ? 'bg-orange-50/80 border-orange-200 hover:bg-orange-100/60 hover:border-orange-300'
                               : isReserved
-                              ? 'bg-blue-50/80 border-blue-300 hover:border-blue-500 text-slate-900'
+                              ? 'bg-blue-50/80 border-blue-200 hover:bg-blue-100/60 hover:border-blue-300'
                               : isCleaning
-                              ? 'bg-amber-50/75 border-amber-300 hover:border-amber-500 text-slate-900'
-                              : 'bg-white border-emerald-300 hover:border-emerald-500 text-slate-900';
+                              ? 'bg-slate-50 border-dashed border-slate-300 hover:bg-amber-50/40 hover:border-amber-300'
+                              : 'bg-white border-slate-200 hover:bg-emerald-50/35 hover:border-emerald-300';
+
+                            const statusTagClass = isOccupied
+                              ? useAmberSurface
+                                ? 'bg-amber-600 text-white'
+                                : isBilled
+                                ? 'bg-rose-600 text-white'
+                                : 'bg-rose-100 text-rose-700'
+                              : '';
+
+                            const dotColor = hasDraft
+                              ? 'bg-orange-500'
+                              : isReserved
+                              ? 'bg-blue-500'
+                              : isCleaning
+                              ? 'bg-amber-500'
+                              : 'bg-emerald-500';
+
+                            const dotTextColor = hasDraft
+                              ? 'text-orange-700'
+                              : isReserved
+                              ? 'text-blue-700'
+                              : isCleaning
+                              ? 'text-amber-700'
+                              : 'text-emerald-700';
 
                             return (
                               <button
                                 key={t.id}
                                 type="button"
                                 onClick={() => handleTableClick(t)}
-                                className={`w-full min-w-0 text-left rounded-2xl border-2 p-3.5 sm:p-4 transition-all hover:shadow-md active:scale-[0.98] flex flex-col justify-between min-h-[144px] sm:min-h-[152px] ${cardSurface}`}
+                                className={`group w-full min-w-0 text-left rounded-xl border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_4px_12px_rgba(15,23,42,0.07)] transition-all duration-150 active:scale-[0.98] flex flex-col justify-between min-h-[132px] text-slate-900 ${cardSurface}`}
                               >
+                                {/* Top Zone: Table # + Quiet Status / Timer */}
                                 <div className="space-y-1.5">
-                                  {/* Row 1: Table # + Single Concise Status Badge */}
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xl sm:text-2xl font-extrabold tracking-tight truncate min-w-0">
+                                    <span className="text-[22px] font-extrabold leading-none tracking-tight text-slate-900 truncate min-w-0">
                                       {t.table_number}
                                     </span>
-                                    <span
-                                      className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase whitespace-nowrap shrink-0 ${badgeStyle}`}
-                                    >
-                                      {badgeLabel}
-                                    </span>
+
+                                    {isOccupied ? (
+                                      elapsedMins > 0 ? (
+                                        <span
+                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/90 border text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0 ${
+                                            useAmberSurface
+                                              ? 'border-amber-200/80 text-amber-800'
+                                              : 'border-rose-200/80 text-rose-700'
+                                          }`}
+                                        >
+                                          <Clock className="w-3 h-3 shrink-0 opacity-75" />
+                                          {elapsedLabel}
+                                        </span>
+                                      ) : null
+                                    ) : (
+                                      <span
+                                        className={`inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap shrink-0 ${dotTextColor}`}
+                                      >
+                                        <span className={`w-2 h-2 rounded-full ${dotColor}`} />
+                                        {statusLabel}
+                                      </span>
+                                    )}
                                   </div>
 
-                                  {/* Row 2: Seats & Elapsed Table Timer */}
-                                  <div className="flex items-center justify-between gap-1.5">
-                                    <span className="text-xs font-medium text-slate-500 inline-flex items-center gap-1 whitespace-nowrap">
-                                      <Users className="w-3.5 h-3.5 shrink-0" />
-                                      <span>{t.capacity} Seats</span>
-                                    </span>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      {isOccupied &&
-                                        posSettings?.showTableElapsedTimer !== false &&
-                                        linkedOrder?.created_at && (
-                                          <span className="px-1.5 py-0.5 rounded bg-black/5 text-[10px] font-bold text-slate-600 tabular-nums whitespace-nowrap">
-                                            {Math.max(
-                                              1,
-                                              Math.floor(
-                                                (Date.now() - new Date(linkedOrder.created_at).getTime()) / 60000
-                                              )
-                                            )}m
-                                          </span>
-                                        )}
-                                      {isOccupied && isPartial && isHeld && (
-                                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-orange-100 text-orange-800 whitespace-nowrap">
-                                          Partial
+                                  {/* Meta Line */}
+                                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 min-w-0">
+                                    {t.active_order_id ? (
+                                      <>
+                                        <span className="font-mono text-slate-600 truncate">
+                                          {t.active_order_number}
                                         </span>
-                                      )}
-                                    </div>
+                                        <span className="text-slate-300 shrink-0">·</span>
+                                        <span className="inline-flex items-center gap-1 shrink-0">
+                                          <Users className="w-3.5 h-3.5 text-slate-400" />
+                                          {t.capacity}
+                                        </span>
+                                      </>
+                                    ) : hasDraft && tableDraft ? (
+                                      <span className="truncate text-orange-700/80">
+                                        {tableDraft.items.reduce(
+                                          (s: number, it: any) => s + Number(it.quantity || 0),
+                                          0
+                                        )}{' '}
+                                        items · {t.capacity} seats
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1.5 text-slate-400">
+                                        <Users className="w-3.5 h-3.5 shrink-0" />
+                                        <span>{t.capacity} seats</span>
+                                      </span>
+                                    )}
                                   </div>
                                 </div>
 
-                                <div className="mt-3 pt-2.5 border-t border-black/10 space-y-1">
+                                {/* Bottom Zone: Amount + Status OR Quiet Action */}
+                                <div className="mt-auto pt-3.5">
                                   {t.active_order_id ? (
-                                    <>
-                                      <div className="flex items-center justify-between gap-2 text-xs font-bold">
-                                        <span className="text-slate-700 truncate">
-                                          {t.active_order_number}
-                                        </span>
+                                    <div className="space-y-1.5">
+                                      <div className="flex items-center justify-between gap-2">
                                         <span
-                                          className={`text-sm font-extrabold tabular-nums shrink-0 ${
-                                            useAmberSurface ? 'text-slate-900' : 'text-rose-700'
+                                          className={`text-[18px] font-extrabold leading-none tabular-nums tracking-tight shrink-0 ${
+                                            useAmberSurface
+                                              ? 'text-amber-900'
+                                              : isBilled
+                                              ? 'text-rose-700'
+                                              : 'text-slate-900'
                                           }`}
                                         >
                                           {formatInr(t.active_order_total)}
                                         </span>
+                                        <span
+                                          className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded whitespace-nowrap shrink-0 leading-tight ${statusTagClass}`}
+                                        >
+                                          {statusLabel}
+                                        </span>
                                       </div>
+
                                       {(paidAmt > 0 || isPartial) && (
-                                        <div className="flex items-center justify-between gap-1.5 text-[11px] font-bold tabular-nums">
+                                        <div className="pt-1.5 border-t border-amber-200/70 flex items-center justify-between gap-1 text-[11px] font-bold tabular-nums">
                                           <span className="text-emerald-700 truncate">
                                             Paid {formatInr(paidAmt)}
                                           </span>
@@ -3395,25 +3482,51 @@ export function PosPage() {
                                           </span>
                                         </div>
                                       )}
+
                                       {isHeld && paidAmt <= 0 && (
-                                        <div className="text-[11px] font-semibold text-amber-800 truncate flex items-center gap-1">
+                                        <div className="pt-1.5 border-t border-amber-200/70 text-[11px] font-semibold text-amber-800 truncate flex items-center gap-1">
                                           <Clock className="w-3 h-3 shrink-0" />
                                           <span className="truncate">{holdNote || 'Payment On Hold'}</span>
                                         </div>
                                       )}
-                                    </>
+                                    </div>
                                   ) : hasDraft && tableDraft ? (
-                                    <div className="flex items-center justify-between gap-2 text-xs font-bold">
-                                      <span className="text-slate-700 truncate">
-                                        {tableDraft.items.reduce((s: number, it: any) => s + Number(it.quantity || 0), 0)} item(s) saved
-                                      </span>
-                                      <span className="text-sm font-extrabold tabular-nums text-orange-700 shrink-0">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-[18px] font-extrabold leading-none tabular-nums text-orange-700 shrink-0">
                                         {formatInr(tableDraft.grand_total)}
+                                      </span>
+                                      <span className="text-xs font-semibold text-orange-700/90 group-hover:underline">
+                                        Resume
                                       </span>
                                     </div>
                                   ) : (
-                                    <div className="text-xs font-semibold text-emerald-700">
-                                      Tap to open menu →
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span
+                                        className={`text-xs font-medium transition-colors ${
+                                          isReserved
+                                            ? 'text-blue-700/90'
+                                            : isCleaning
+                                            ? 'text-slate-600 group-hover:text-amber-700'
+                                            : 'text-slate-400 group-hover:text-emerald-700'
+                                        }`}
+                                      >
+                                        {isReserved
+                                          ? 'Seat guests'
+                                          : isCleaning
+                                          ? 'Mark ready'
+                                          : 'New order'}
+                                      </span>
+                                      <span
+                                        className={`w-7 h-7 rounded-lg inline-flex items-center justify-center transition-colors shrink-0 ${
+                                          isReserved
+                                            ? 'bg-blue-100 text-blue-700 group-hover:bg-blue-600 group-hover:text-white'
+                                            : isCleaning
+                                            ? 'bg-slate-200/70 text-slate-600 group-hover:bg-amber-500 group-hover:text-white'
+                                            : 'bg-slate-100 text-slate-400 group-hover:bg-emerald-600 group-hover:text-white'
+                                        }`}
+                                      >
+                                        <Plus className="w-4 h-4" />
+                                      </span>
                                     </div>
                                   )}
                                 </div>
@@ -3544,6 +3657,8 @@ export function PosPage() {
                     {filteredHoldBills.map((ao) => {
                       const paidAmt = Number(ao.paid_amount || 0);
                       const dueAmt = Number(ao.due_amount ?? ao.grand_total ?? 0);
+                      const isPartialBill = ao.status === 'partially_paid' || paidAmt > 0.009;
+                      const isHeldBill = Boolean(ao.is_payment_held) && !isPartialBill;
                       return (
                         <div key={ao.id} className="px-4 py-3 hover:bg-amber-50/40 transition-colors space-y-2">
                           <div className="flex items-start justify-between gap-2">
@@ -3557,12 +3672,12 @@ export function PosPage() {
                                     : ao.order_type}
                                 </span>
                                 <span className="text-xs font-extrabold text-slate-900">{ao.order_number}</span>
-                                {ao.is_payment_held && (
+                                {isHeldBill && (
                                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
                                     <PauseCircle className="w-3 h-3" /> On Hold
                                   </span>
                                 )}
-                                {ao.status === 'partially_paid' && (
+                                {isPartialBill && (
                                   <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-800">
                                     Partial
                                   </span>
@@ -3572,7 +3687,7 @@ export function PosPage() {
                                 {ao.customer_name || 'Walk-in Customer'}
                                 {ao.customer_phone ? ` · ${ao.customer_phone}` : ''}
                               </div>
-                              {ao.payment_hold_note && (
+                              {isHeldBill && ao.payment_hold_note && (
                                 <div className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-2 py-1 truncate">
                                   {ao.payment_hold_note}
                                 </div>
@@ -3682,7 +3797,10 @@ export function PosPage() {
                             >
                               {String(ao.status || '').replace('_', ' ')}
                             </span>
-                            {ao.is_payment_held && !isClosed && (
+                            {ao.is_payment_held &&
+                              !isClosed &&
+                              ao.status !== 'partially_paid' &&
+                              Number(ao.paid_amount || 0) <= 0.009 && (
                               <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
                                 Hold
                               </span>
@@ -4258,13 +4376,17 @@ export function PosPage() {
             : null
         }
         onClose={() => setCancelModalOpen(false)}
-        onSuccess={() => {
+        onSuccess={(updatedOrder) => {
           setCancelModalOpen(false);
-          resetOrderSession(null);
-          setSelectedTableId('');
-          setMobileCartOpen(false);
-          setPosView('tables');
-          loadWorkspace();
+          if (updatedOrder?.status === 'cancelled') {
+            resetOrderSession(null);
+            setSelectedTableId('');
+            setMobileCartOpen(false);
+            setPosView('tables');
+            loadWorkspace();
+          } else {
+            loadWorkspace(updatedOrder?.id || committedOrder?.id);
+          }
         }}
       />
 
@@ -4288,7 +4410,13 @@ export function PosPage() {
       <RecordPaymentModal
         invoice={payModalOpen ? activeInvoice : null}
         enableSplitPayments={publicConfig?.features.enableSplitPayments !== false}
-        hasActiveTable={Boolean(activeInvoice?.table_id || committedOrder?.table_id)}
+        hasActiveTable={
+          activeInvoice?.has_active_table !== undefined
+            ? Boolean(activeInvoice.has_active_table)
+            : committedOrder?.has_active_table !== undefined
+            ? Boolean(committedOrder.has_active_table)
+            : false
+        }
         defaultPaymentMethod={posSettings?.defaultPaymentMethod || 'upi'}
         onClose={() => setPayModalOpen(false)}
         onPreviewBill={(inv) => setPrintState({ open: true, type: 'invoice', data: inv })}

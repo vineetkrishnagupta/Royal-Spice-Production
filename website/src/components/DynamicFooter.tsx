@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { WebsiteSettings } from '@/lib/types';
 import { API_PUBLIC_BASE } from '@/lib/websiteApi';
+import { BrandLogoMark } from './ui/BrandLogo';
 import { CmsImage } from './CmsImage';
 
 const LEGAL_LINKS = [
@@ -142,9 +143,7 @@ export function DynamicFooter({ settings }: { settings: WebsiteSettings }) {
                   className="w-9 h-9 rounded-xl object-contain"
                 />
               ) : (
-                <span className="w-9 h-9 rounded-xl bg-orange-600 text-white text-xs font-extrabold flex items-center justify-center">
-                  {initials || 'VB'}
-                </span>
+                <BrandLogoMark className="w-9 h-9" />
               )}
               <span>{settings.site_name}</span>
             </Link>

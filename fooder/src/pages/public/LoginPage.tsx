@@ -11,6 +11,7 @@ import {
   Lock,
   User
 } from 'lucide-react';
+import { BrandLogoMark } from '../../components/ui/BrandLogo';
 import { useAuth } from '../../app/AuthContext';
 import { preloadFooderChunk } from '../../app/routeLoaders';
 import { AuthShell } from '../../components/auth/AuthShell';
@@ -98,13 +99,11 @@ export function LoginPage() {
   };
 
   if (isInitializing || session) {
-    const appName = publicConfig?.app.name || 'VyaparBite Restaurant POS';
+    const appName = publicConfig?.app.name || 'RestoKit Pos';
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
         <div className="flex flex-col items-center gap-3.5 rounded-2xl border border-slate-200/90 bg-white px-8 py-7 shadow-sm max-w-xs w-full text-center animate-ui-fade">
-          <div className="w-11 h-11 rounded-2xl bg-orange-600 text-white font-extrabold text-sm flex items-center justify-center shadow-sm">
-            VB
-          </div>
+          <BrandLogoMark className="w-11 h-11" />
           <div className="w-7 h-7 border-[3px] border-orange-500 border-t-transparent rounded-full animate-spin" />
           <div>
             <p className="text-sm font-bold text-slate-900">

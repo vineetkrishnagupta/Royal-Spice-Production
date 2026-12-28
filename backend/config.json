@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "VyaparBite Restaurant POS",
+    "name": "RestoKit Pos",
     "defaultCurrency": "INR",
     "defaultTimeZone": "Asia/Kolkata",
     "defaultLocale": "en-IN",

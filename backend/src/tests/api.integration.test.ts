@@ -1585,9 +1585,9 @@ describe('Restaurant POS Platform End-to-End Integration & Acceptance Tests', ()
     const patchRes = await request(app)
       .patch('/api/v1/super-admin/website/settings')
       .set('Authorization', `Bearer ${superAdminToken}`)
-      .send({ siteName: 'VyaparBite Live Smoke Brand' });
+      .send({ siteName: 'RestoKit Pos Live Smoke Brand' });
     expect(patchRes.status).toBe(200);
-    expect(patchRes.body.data.site_name).toBe('VyaparBite Live Smoke Brand');
+    expect(patchRes.body.data.site_name).toBe('RestoKit Pos Live Smoke Brand');
 
     await request(app)
       .patch('/api/v1/super-admin/website/settings')

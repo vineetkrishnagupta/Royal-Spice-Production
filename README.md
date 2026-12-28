@@ -1,4 +1,4 @@
-# VyaparBite Restaurant POS Platform (4 Separate Deployable Projects)
+# RestoKit Pos Platform (4 Separate Deployable Projects)
 
 An India-focused, multi-tenant **Restaurant POS Platform** structured as **four independent deployable projects** covering **Public Website**, **Fooder POS App**, **Super Admin Console & Website CMS**, and **Backend API**:
 

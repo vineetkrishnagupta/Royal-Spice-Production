@@ -1,8 +1,8 @@
 {
-  "name": "vyaparbite-public-website",
+  "name": "restokit-pos-website",
   "version": "1.0.0",
   "private": true,
-  "description": "VyaparBite Restaurant POS Public Product Website built with Next.js App Router",
+  "description": "RestoKit Pos Public Product Website built with Next.js App Router",
   "scripts": {
     "dev": "rm -rf .next && next dev -p 3000",
     "build": "rm -rf .next && next build",

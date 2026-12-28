@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ChefHat, CheckCircle2, Receipt, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
+import { BrandLogoMark } from '../ui/BrandLogo';
 
 interface AuthShellProps {
   mode: 'login' | 'register' | 'forgot' | 'reset';
@@ -21,7 +22,7 @@ export function AuthShell({
   children
 }: AuthShellProps) {
   const { publicConfig } = useAuth();
-  const appName = publicConfig?.app.name || 'VyaparBite Restaurant POS';
+  const appName = publicConfig?.app.name || 'RestoKit Pos';
   const showModeTabs = mode === 'login' || mode === 'register';
 
   const heroTitle =
@@ -54,9 +55,7 @@ export function AuthShell({
         {/* Brand Header */}
         <div className="relative z-10 flex items-center justify-between gap-3">
           <Link to="/login" className="inline-flex items-center gap-2.5 group min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-orange-600 text-white flex items-center justify-center text-sm font-extrabold shadow-sm shrink-0 group-hover:scale-[1.03] transition-transform">
-              VB
-            </span>
+            <BrandLogoMark className="w-9 h-9 group-hover:scale-[1.03] transition-transform" />
             <span className="font-bold text-base xl:text-lg tracking-tight text-white truncate">
               {appName}
             </span>
