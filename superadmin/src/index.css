@@ -344,6 +344,26 @@ html[data-theme-mode="dark"] .ui-shimmer {
   border-radius: 9999px;
 }
 
+/* Unified input focus border & soft ring */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not(.bg-transparent):not(.border-0):focus,
+textarea:not(.bg-transparent):not(.border-0):focus,
+select:not(.bg-transparent):not(.border-0):focus {
+  outline: none;
+  border-color: rgb(var(--accent-500));
+  box-shadow: 0 0 0 2px rgb(var(--accent-500) / 0.2);
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not(.bg-transparent):not(.border-0):focus[aria-invalid="true"],
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not(.bg-transparent):not(.border-0):focus.border-red-500,
+textarea:not(.bg-transparent):not(.border-0):focus[aria-invalid="true"],
+textarea:not(.bg-transparent):not(.border-0):focus.border-red-500,
+select:not(.bg-transparent):not(.border-0):focus[aria-invalid="true"],
+select:not(.bg-transparent):not(.border-0):focus.border-red-500 {
+  outline: none;
+  border-color: #ef4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.2);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

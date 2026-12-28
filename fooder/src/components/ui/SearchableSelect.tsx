@@ -140,8 +140,8 @@ export function SearchableSelect({
           error
             ? 'border-red-400 focus:border-red-500 ring-1 ring-red-200'
             : open
-            ? 'border-orange-500 ring-2 ring-orange-500/15'
-            : 'border-slate-300 hover:border-slate-400'
+            ? 'border-orange-500 ring-2 ring-orange-500/20'
+            : 'border-slate-300 hover:border-slate-400 focus-visible:border-orange-500 focus-visible:ring-2 focus-visible:ring-orange-500/20'
         } ${disabled ? 'opacity-60 cursor-not-allowed bg-slate-50' : 'cursor-pointer'}`}
       >
         <span className={`truncate ${value ? 'text-slate-900 font-medium' : 'text-slate-400'}`}>

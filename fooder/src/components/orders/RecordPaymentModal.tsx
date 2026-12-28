@@ -533,7 +533,7 @@ export function RecordPaymentModal({
                         ? 'border-red-500 bg-white ring-2 ring-red-500/15'
                         : !canPartialPay
                         ? 'border-slate-200 bg-slate-50'
-                        : 'border-slate-300 bg-white focus-within:border-slate-900 focus-within:ring-2 focus-within:ring-slate-900/10'
+                        : 'border-slate-300 bg-white focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/20'
                     }`}
                   >
                     <span className="pl-3.5 text-slate-400 font-bold text-sm shrink-0">₹</span>
@@ -682,7 +682,7 @@ export function RecordPaymentModal({
 
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                       <div className="sm:col-span-5 min-w-0">
-                        <div className="flex items-center w-full min-h-[42px] rounded-xl border border-slate-300 bg-slate-50/60 focus-within:bg-white focus-within:border-slate-900 focus-within:ring-2 focus-within:ring-slate-900/10 overflow-hidden">
+                        <div className="flex items-center w-full min-h-[42px] rounded-xl border border-slate-300 bg-slate-50/60 focus-within:bg-white focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/20 overflow-hidden">
                           <span className="pl-3 text-slate-400 font-bold text-sm shrink-0">₹</span>
                           <input
                             type="number"
