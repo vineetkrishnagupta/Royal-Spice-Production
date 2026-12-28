@@ -18,6 +18,9 @@ export async function fetchHydratedInvoice(
             o.delivery_address, o.order_notes, o.discount_reason,
             o.is_payment_held, o.payment_hold_note, o.payment_held_at, o.table_id,
             o.status AS order_status,
+            rs.upi_id AS live_upi_id,
+            rs.upi_payee_name AS live_upi_payee_name,
+            rs.show_upi_qr_on_bill AS live_show_upi_qr_on_bill,
             EXISTS (
               SELECT 1 FROM dining_tables dt
               WHERE dt.active_order_id = o.id AND dt.tenant_id = o.tenant_id
@@ -25,6 +28,7 @@ export async function fetchHydratedInvoice(
             (SELECT COALESCE(SUM(r.amount), 0) FROM refunds r WHERE r.invoice_id = i.id) AS refunded_total
      FROM invoices i
      JOIN orders o ON o.id = i.order_id
+     LEFT JOIN restaurant_settings rs ON rs.tenant_id = i.tenant_id
      WHERE i.id = $1 AND i.tenant_id = $2`,
     [invoiceId, tenantId]
   );
@@ -184,7 +188,10 @@ export async function generateOrGetOrderInvoice(
     deliveryChargeLabel: settings.delivery_charge_label || 'Delivery Charge',
     logoUrl: settings.show_logo_on_receipt ? settings.logo_url : null,
     paperWidth: settings.print_paper_width,
-    showReprintWatermark: settings.show_reprint_watermark
+    showReprintWatermark: settings.show_reprint_watermark,
+    upiId: settings.upi_id || null,
+    upiPayeeName: settings.upi_payee_name || null,
+    showUpiQrOnBill: Boolean(settings.show_upi_qr_on_bill)
   };
 
   const invInsert = await client.query<{ id: string }>(

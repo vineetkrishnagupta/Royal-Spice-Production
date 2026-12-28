@@ -578,6 +578,9 @@ export async function fetchHydratedOrder(client: PoolClient, tenantId: string, o
             o.payment_held_at,
             o.table_id,
             o.status AS order_status,
+            rs.upi_id AS live_upi_id,
+            rs.upi_payee_name AS live_upi_payee_name,
+            rs.show_upi_qr_on_bill AS live_show_upi_qr_on_bill,
             EXISTS (
               SELECT 1 FROM dining_tables adt
               WHERE adt.active_order_id = o.id AND adt.tenant_id = o.tenant_id
@@ -585,6 +588,7 @@ export async function fetchHydratedOrder(client: PoolClient, tenantId: string, o
             (SELECT COALESCE(SUM(rf.amount), 0) FROM refunds rf WHERE rf.invoice_id = i.id AND rf.tenant_id = i.tenant_id) AS refunded_total
      FROM invoices i
      JOIN orders o ON o.id = i.order_id AND o.tenant_id = i.tenant_id
+     LEFT JOIN restaurant_settings rs ON rs.tenant_id = i.tenant_id
      WHERE i.order_id = $1 AND i.tenant_id = $2
      ORDER BY i.created_at DESC`,
     [orderId, tenantId]

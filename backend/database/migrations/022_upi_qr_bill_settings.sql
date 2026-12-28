@@ -1,0 +1,4 @@
+ALTER TABLE restaurant_settings
+  ADD COLUMN IF NOT EXISTS upi_id TEXT,
+  ADD COLUMN IF NOT EXISTS upi_payee_name TEXT,
+  ADD COLUMN IF NOT EXISTS show_upi_qr_on_bill BOOLEAN NOT NULL DEFAULT FALSE;

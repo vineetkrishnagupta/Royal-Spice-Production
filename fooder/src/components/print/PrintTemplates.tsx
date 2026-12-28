@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Printer } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import { QrCodeDisplay } from '../ui/QrCodeDisplay';
 import {
   computeDisplayBillTotals,
   formatDateTimeIst,
@@ -10,6 +11,7 @@ import {
   formatPlaceOfSupply
 } from '../../utils/format';
 import { resolveAssetUrl } from '../../services/api';
+import { buildUpiPaymentUri, isValidUpiId } from '../../utils/upi';
 
 export type PrintDocType = 'invoice' | 'kot' | 'token';
 
@@ -109,6 +111,36 @@ export function PrintPreviewModal({
           )
           .join(', ')
       : null;
+
+  const effectiveUpiQrEnabled =
+    data.live_show_upi_qr_on_bill !== undefined && data.live_show_upi_qr_on_bill !== null
+      ? Boolean(data.live_show_upi_qr_on_bill)
+      : Boolean(snap.showUpiQrOnBill);
+  const effectiveUpiId = String(data.live_upi_id ?? snap.upiId ?? '').trim();
+  const effectiveUpiPayeeName =
+    String(data.live_upi_payee_name ?? snap.upiPayeeName ?? restaurantDisplayName).trim() ||
+    restaurantDisplayName;
+  const isSettledOrClosedBill =
+    ['paid', 'void', 'cancelled'].includes(String(data.status || '')) ||
+    (String(data.status || '') === 'refunded' && Number(data.due_amount || 0) <= 0.009);
+  const upiPayableAmount =
+    Number(data.due_amount || 0) > 0.009
+      ? Number(data.due_amount)
+      : Number(data.grand_total || 0);
+  const showBillUpiQr =
+    docType === 'invoice' &&
+    effectiveUpiQrEnabled &&
+    isValidUpiId(effectiveUpiId) &&
+    !isSettledOrClosedBill &&
+    upiPayableAmount > 0.009;
+  const billUpiUri = showBillUpiQr
+    ? buildUpiPaymentUri({
+        upiId: effectiveUpiId,
+        payeeName: effectiveUpiPayeeName,
+        amount: upiPayableAmount,
+        note: data.invoice_number || data.order_number || ''
+      })
+    : '';
 
   const isA4Invoice = docType === 'invoice' && paperWidth === 'A4';
 
@@ -408,6 +440,27 @@ export function PrintPreviewModal({
               <span>Reverse charge: </span>
               <strong className="text-slate-900">No</strong>
             </div>
+
+            {showBillUpiQr && (
+              <div className="pt-2">
+                <div className="inline-flex items-center gap-3 rounded-md border border-slate-300 bg-white p-2">
+                  <QrCodeDisplay
+                    value={billUpiUri}
+                    size={76}
+                    className="!rounded-none !border-0 shrink-0"
+                  />
+                  <div className="space-y-0.5 text-[10.5px] leading-snug">
+                    <div className="font-extrabold uppercase tracking-wide text-slate-900">
+                      Scan to Pay · {formatInr(upiPayableAmount)}
+                    </div>
+                    <div className="font-mono text-slate-700 break-all">{effectiveUpiId}</div>
+                    <div className="text-[9.5px] text-slate-500">
+                      GPay · PhonePe · Paytm · BHIM
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -683,6 +736,22 @@ export function PrintPreviewModal({
                   <span>{formatInr(data.due_amount)}</span>
                 </div>
               )}
+            </div>
+          )}
+
+          {showBillUpiQr && (
+            <div className="pt-2 border-t border-dashed border-black text-center space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wide">
+                Scan to Pay · {formatInr(upiPayableAmount)}
+              </div>
+              <div className="flex justify-center">
+                <QrCodeDisplay
+                  value={billUpiUri}
+                  size={paperWidth === '58mm' ? 112 : 128}
+                  className="!rounded-none !border-0"
+                />
+              </div>
+              <div className="text-[9.5px] font-mono break-all">UPI: {effectiveUpiId}</div>
             </div>
           )}
 

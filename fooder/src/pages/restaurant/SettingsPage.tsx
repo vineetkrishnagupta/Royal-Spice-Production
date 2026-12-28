@@ -42,7 +42,9 @@ import { SearchableSelect } from '../../components/ui/SearchableSelect';
 import { Select } from '../../components/ui/Select';
 import { Tabs } from '../../components/ui/Tabs';
 import { ImageCropResizeModal } from '../../components/ui/ImageCropResizeModal';
+import { QrCodeDisplay } from '../../components/ui/QrCodeDisplay';
 import { FormSkeleton } from '../../components/ui/StateViews';
+import { buildUpiPaymentUri, isValidUpiId } from '../../utils/upi';
 import { useToast } from '../../components/ui/ToastContext';
 import { useAuth } from '../../app/AuthContext';
 import { api, ApiError, resolveAssetUrl } from '../../services/api';
@@ -757,6 +759,16 @@ export function SettingsPage() {
       return;
     }
 
+    const cleanUpiId = String(settings.upi_id || '').trim();
+    if (cleanUpiId && !isValidUpiId(cleanUpiId)) {
+      showToast('Enter a valid UPI ID (e.g. restaurant@okaxis)', 'error');
+      return;
+    }
+    if (settings.show_upi_qr_on_bill && !cleanUpiId) {
+      showToast('Add a valid UPI ID before enabling UPI QR on bills', 'error');
+      return;
+    }
+
     setSaving(true);
     try {
       await api.patch('/restaurant/profile', {
@@ -803,7 +815,10 @@ export function SettingsPage() {
         allowPartialPayments: Boolean(settings.allow_partial_payments),
         printPaperWidth: settings.print_paper_width || '80mm',
         showLogoOnReceipt: Boolean(settings.show_logo_on_receipt),
-        showReprintWatermark: Boolean(settings.show_reprint_watermark)
+        showReprintWatermark: Boolean(settings.show_reprint_watermark),
+        upiId: String(settings.upi_id || '').trim() || null,
+        upiPayeeName: String(settings.upi_payee_name || '').trim() || null,
+        showUpiQrOnBill: Boolean(settings.show_upi_qr_on_bill)
       });
       showToast('Settings updated', 'success');
       await refreshMe();
@@ -1825,7 +1840,102 @@ export function SettingsPage() {
                     </div>
                   </div>
 
-                  {/* Section 5: Billing & Receipt Preferences */}
+                  {/* Section 5: UPI Payment & Bill QR Code */}
+                  <div className="border-t border-slate-100 pt-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-sm font-semibold text-slate-800">
+                          UPI ID &amp; Payment QR on Bill
+                        </div>
+                        <p className="text-xs text-slate-500">
+                          Prints a scannable amount-linked UPI QR code on unpaid/partial A4 &amp; thermal bills.
+                        </p>
+                      </div>
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          disabled={!canEdit}
+                          checked={Boolean(settings.show_upi_qr_on_bill)}
+                          onChange={(e) =>
+                            setSettings({ ...settings, show_upi_qr_on_bill: e.target.checked })
+                          }
+                          className="rounded border-slate-300 text-orange-600"
+                        />
+                        <span>Show QR on Bill</span>
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+                      <div className="sm:col-span-9 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-sm font-medium text-slate-700 mb-1">
+                            UPI ID (VPA)
+                          </label>
+                          <input
+                            type="text"
+                            disabled={!canEdit}
+                            placeholder="e.g. restokit@okaxis"
+                            value={settings.upi_id || ''}
+                            onChange={(e) => setSettings({ ...settings, upi_id: e.target.value })}
+                            className={`w-full rounded-xl border px-3.5 py-2.5 text-sm font-mono ${
+                              settings.upi_id && !isValidUpiId(settings.upi_id)
+                                ? 'border-red-500 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/20'
+                                : 'border-slate-300'
+                            }`}
+                          />
+                          {settings.upi_id && !isValidUpiId(settings.upi_id) ? (
+                            <p className="mt-1 text-[11px] font-medium text-red-600">
+                              Enter a valid UPI ID (e.g. name@okaxis)
+                            </p>
+                          ) : (
+                            <p className="mt-1 text-[11px] text-slate-400">
+                              Supports GPay, PhonePe, Paytm, BHIM
+                            </p>
+                          )}
+                        </div>
+                        <div>
+                          <label className="block text-sm font-medium text-slate-700 mb-1">
+                            UPI Payee Name <span className="text-slate-400 font-normal">(optional)</span>
+                          </label>
+                          <input
+                            type="text"
+                            disabled={!canEdit}
+                            maxLength={120}
+                            placeholder={tenant.display_name || tenant.name || 'Restaurant Name'}
+                            value={settings.upi_payee_name || ''}
+                            onChange={(e) =>
+                              setSettings({ ...settings, upi_payee_name: e.target.value })
+                            }
+                            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                          />
+                          <p className="mt-1 text-[11px] text-slate-400">
+                            Defaults to restaurant name on the QR.
+                          </p>
+                        </div>
+                      </div>
+
+                      {isValidUpiId(settings.upi_id) && (
+                        <div className="sm:col-span-3 flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 gap-1">
+                          <QrCodeDisplay
+                            value={buildUpiPaymentUri({
+                              upiId: settings.upi_id,
+                              payeeName:
+                                settings.upi_payee_name || tenant.display_name || tenant.name,
+                              amount: 100,
+                              note: 'Sample Bill'
+                            })}
+                            size={76}
+                            className="!rounded-lg !border-slate-200 p-0.5"
+                          />
+                          <span className="text-[10px] font-semibold text-slate-500">
+                            Sample ₹100 QR
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Section 6: Billing & Receipt Preferences */}
                   <div className="border-t border-slate-100 pt-4 space-y-3">
                     <div className="text-sm font-semibold text-slate-800">
                       Payment &amp; Bill Print Preferences
@@ -1924,6 +2034,16 @@ export function SettingsPage() {
                           ? settings.delivery_charge_type === 'percent'
                             ? `${settings.delivery_charge_value ?? 0}%`
                             : `₹${settings.delivery_charge_value ?? 0}`
+                          : 'Off'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 py-1.5 border-b border-slate-100">
+                      <span className="text-slate-400">UPI QR on Bill</span>
+                      <span className="font-semibold text-slate-900 truncate max-w-[170px]">
+                        {settings.show_upi_qr_on_bill
+                          ? isValidUpiId(settings.upi_id)
+                            ? settings.upi_id
+                            : 'UPI ID Missing'
                           : 'Off'}
                       </span>
                     </div>

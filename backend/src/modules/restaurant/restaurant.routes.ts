@@ -126,6 +126,18 @@ const UpdateProfileSchema = z.object({
   printPaperWidth: z.enum(['58mm', '80mm', 'A4']).optional(),
   showLogoOnReceipt: z.boolean().optional(),
   showReprintWatermark: z.boolean().optional(),
+  upiId: z
+    .string()
+    .trim()
+    .max(120)
+    .refine(
+      (v) => v === '' || /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/.test(v),
+      'Enter a valid UPI ID (e.g. name@okaxis)'
+    )
+    .optional()
+    .nullable(),
+  upiPayeeName: z.string().trim().max(120).optional().nullable(),
+  showUpiQrOnBill: z.boolean().optional(),
   uiThemeMode: z.enum(['light', 'dark']).optional(),
   uiThemeAccent: z.enum(['orange', 'indigo', 'emerald', 'blue', 'rose', 'amber', 'teal', 'violet']).optional(),
   uiThemeSidebar: z.enum(['dark', 'light', 'brand']).optional()
@@ -162,8 +174,10 @@ restaurantRouter.patch(
           fssai_number: string | null;
           receipt_header: string | null;
           receipt_footer: string | null;
+          upi_id: string | null;
+          upi_payee_name: string | null;
         }>(
-          `SELECT address, city, state, pin_code, phone, email, gstin, fssai_number, receipt_header, receipt_footer
+          `SELECT address, city, state, pin_code, phone, email, gstin, fssai_number, receipt_header, receipt_footer, upi_id, upi_payee_name
            FROM restaurant_settings WHERE tenant_id = $1`,
           [req.auth!.tenantId]
         );
@@ -221,8 +235,11 @@ restaurantRouter.patch(
                delivery_charge_free_above = CASE
                  WHEN $41::boolean THEN $42::numeric
                  ELSE delivery_charge_free_above
-               END
-           WHERE tenant_id = $43
+               END,
+               upi_id = $43,
+               upi_payee_name = $44,
+               show_upi_qr_on_bill = COALESCE($45, show_upi_qr_on_bill)
+           WHERE tenant_id = $46
            RETURNING *`,
           [
             resolveNullable(b.address, 'address'),
@@ -267,6 +284,9 @@ restaurantRouter.patch(
             b.deliveryChargeLabel ?? null,
             b.deliveryChargeFreeAbove !== undefined,
             b.deliveryChargeFreeAbove === null ? null : b.deliveryChargeFreeAbove ?? null,
+            resolveNullable(b.upiId, 'upi_id'),
+            resolveNullable(b.upiPayeeName, 'upi_payee_name'),
+            b.showUpiQrOnBill ?? null,
             req.auth!.tenantId
           ]
         );

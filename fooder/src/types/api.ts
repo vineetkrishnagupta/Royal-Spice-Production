@@ -126,6 +126,9 @@ export interface BillingSettingsConfig {
   enableRoundOff: boolean;
   allowPartialPayments?: boolean;
   allowSplitPayments?: boolean;
+  upiId?: string | null;
+  upiPayeeName?: string | null;
+  showUpiQrOnBill?: boolean;
 }
 
 export interface SessionData {

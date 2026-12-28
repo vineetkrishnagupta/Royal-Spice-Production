@@ -19,6 +19,9 @@ export interface BillingSettingsConfig {
   enableRoundOff: boolean;
   allowPartialPayments: boolean;
   allowSplitPayments: boolean;
+  upiId: string | null;
+  upiPayeeName: string | null;
+  showUpiQrOnBill: boolean;
 }
 
 export function normalizeBillingSettings(raw: Record<string, unknown> | null | undefined): BillingSettingsConfig {
@@ -49,6 +52,9 @@ export function normalizeBillingSettings(raw: Record<string, unknown> | null | u
     deliveryChargeFreeAbove: freeAbove,
     enableRoundOff: r.enable_round_off !== undefined ? Boolean(r.enable_round_off) : true,
     allowPartialPayments: r.allow_partial_payments !== undefined ? Boolean(r.allow_partial_payments) : true,
-    allowSplitPayments: r.allow_split_payments !== undefined ? Boolean(r.allow_split_payments) : true
+    allowSplitPayments: r.allow_split_payments !== undefined ? Boolean(r.allow_split_payments) : true,
+    upiId: r.upi_id ? String(r.upi_id) : null,
+    upiPayeeName: r.upi_payee_name ? String(r.upi_payee_name) : null,
+    showUpiQrOnBill: Boolean(r.show_upi_qr_on_bill)
   };
 }
